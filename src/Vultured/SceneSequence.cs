@@ -99,6 +99,9 @@ public sealed record SceneSequence(TransformTrack[] Tracks, bool Loop = false, b
         return (left, right, b > a ? Math.Clamp((seconds - a) / (b - a), 0, 1) : 0);
     }
 
+    /// <summary>Goes back to where a recording has the clock. The nodes are part of the recording themselves.</summary>
+    internal void Return(float cursor, bool playing) => (Cursor, Playing) = (cursor, playing);
+
     private static Node? Find(Node node, Guid id)
     {
         if (node.Id == id) return node;

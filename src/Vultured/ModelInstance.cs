@@ -81,6 +81,13 @@ public sealed class ModelInstance
     /// <summary>The scene nodes the clips move.</summary>
     internal bool IsBone(Node node) => (_bones ??= [.. _poses.Values.Select(rest => rest.Node)]).Contains(node);
     private HashSet<Node>? _bones;
+    /// <summary>Whether the pose it holds now moves <paramref name="node"/>.</summary>
+    internal bool Animates(Node node)
+    {
+        _ids ??= _poses.ToDictionary(static entry => entry.Value.Node, static entry => entry.Key);
+        return _ids.TryGetValue(node, out var id) && NodePose.Animated[id] != PoseParts.None;
+    }
+    private Dictionary<Node, int>? _ids;
     /// <summary>The bone at or above <paramref name="node"/> whose place <see cref="Reach"/> knows in every pose, or null.</summary>
     internal Node? KnownBone(Node node)
     {

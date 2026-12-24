@@ -34,14 +34,16 @@ internal sealed class GltfScene
 
     /// <param name="roots">The nodes to export with everything below them. A node below another one of the list is exported once.</param>
     /// <param name="terrain">The scene whose terrain is exported too, or null.</param>
-    public static GltfExport Export(string name, IReadOnlyList<Node> roots, GltfSource source, GltfExportSettings? settings = null, Scene? terrain = null)
+    /// <param name="clip">Makes one more clip from the number each node got and what was taken from the topmost positions.</param>
+    public static GltfExport Export(string name, IReadOnlyList<Node> roots, GltfSource source, GltfExportSettings? settings = null, Scene? terrain = null,
+        Func<IReadOnlyDictionary<Node, int>, Vector3, AnimationClip>? clip = null)
     {
         settings ??= new();
         settings.Validate();
-        return GltfWriter.Write(new GltfScene(source, settings).Collect(name, roots, terrain), settings);
+        return GltfWriter.Write(new GltfScene(source, settings).Collect(name, roots, terrain, clip), settings);
     }
 
-    private ImportedModel Collect(string name, IReadOnlyList<Node> roots, Scene? terrain)
+    private ImportedModel Collect(string name, IReadOnlyList<Node> roots, Scene? terrain, Func<IReadOnlyDictionary<Node, int>, Vector3, AnimationClip>? clip)
     {
         var chosen = roots.Distinct().Where(node => !roots.Any(other => other != node && IsBelow(node, other))).ToArray();
         // The wrapper comes first, and its children are known at the end.
@@ -62,6 +64,7 @@ internal sealed class GltfScene
             if (canvas is { Quad: { } quad } screen) AddCanvas(node, id, quad, screen.Surface);
         }
         if (_settings.Animations) foreach (var instance in _instances.Values.OfType<Instance>().ToArray()) AddClips(instance);
+        if (clip is not null) _clips.Add(clip(_ids, origin));
         return new(name, _nodes, turned ? [0] : top, _meshes, _materials, _images, _skins, _clips)
         {
             Cameras = _cameras, Lights = _lights, Variants = _variants, Notes = _notes,

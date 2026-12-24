@@ -358,6 +358,28 @@ internal sealed class SceneBreakables(Scene scene)
         static Vector3 Vector(JsonNode? json) => (Vector3)ScriptValue.Read(ScriptFieldKind.Vector3, json);
     }
 
+    /// <summary>
+    /// Goes back to the pieces an object had left at an earlier moment. The debris that has any of them goes; the other
+    /// debris stays.
+    /// </summary>
+    public void Rejoin(Breakable breakable, int[] attached)
+    {
+        foreach (var debris in DebrisOf(breakable).ToArray())
+            if (debris.Pieces.Exists(attached.Contains)) Remove(debris);
+        if (breakable.Rest is { } rest) MakeWhole(rest);
+        _wholes.Remove(breakable);
+        breakable.Graph = null;
+        if (attached.Length < breakable.PieceCount) Restore(breakable, attached, []);
+    }
+
+    /// <summary>Removes the debris at a node; false when there is none.</summary>
+    public bool RemoveDebris(Node node)
+    {
+        if (_debris.Find(debris => debris.Node == node) is not { } gone) return false;
+        Remove(gone);
+        return true;
+    }
+
     public void ClearDebris()
     {
         foreach (var debris in _debris.ToArray()) Remove(debris);

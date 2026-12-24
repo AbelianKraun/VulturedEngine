@@ -63,6 +63,9 @@ public sealed class SplineFollower(Spline spline)
         Finished = false;
     }
 
+    /// <summary>Goes back to where a recording has it.</summary>
+    internal void Return(float distance, int direction, bool finished) => (Distance, Direction, Finished) = (distance, direction, finished);
+
     /// <summary>The curve's frame at the current distance.</summary>
     public SplineFrame Frame => Spline.GetFrameAtDistance(Distance);
 

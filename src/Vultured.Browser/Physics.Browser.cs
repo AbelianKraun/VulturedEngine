@@ -62,6 +62,13 @@ public sealed class CharacterController
         }
     }
 
+    /// <summary>The speed it keeps between moves, for a rewind. Here a character only keeps its fall.</summary>
+    internal (Vector3 Horizontal, float Vertical, bool Grounded) Motion
+    {
+        get => (Vector3.Zero, _character.VerticalSpeed, _character.Grounded);
+        set => _character.Return(value.Vertical, value.Grounded);
+    }
+
     /// <summary>Queues a jump for the next <see cref="Move"/>.</summary>
     public void Jump() => _jump = true;
 

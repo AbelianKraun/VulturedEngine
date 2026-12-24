@@ -9,6 +9,7 @@ public sealed class Time
     private readonly Time? _game;
     private float _scale = 1;
     private bool _scaled;
+    private int _holds;
 
     public Time() { }
 
@@ -48,6 +49,23 @@ public sealed class Time
         }
     }
 
+    /// <summary>
+    /// Whether a <see cref="Recorder"/> or a <see cref="Replay"/> shows another moment, so that the game stands still:
+    /// <see cref="Delta"/> is 0 as with a <see cref="Scale"/> of 0, and <see cref="UnscaledDelta"/> goes on.
+    /// </summary>
+    public bool IsHeld => _game?.IsHeld ?? _holds > 0;
+
+    /// <summary>What cameras move by: they go on while a recording is shown, but not while the game is paused.</summary>
+    internal float CameraDelta => IsHeld ? UnscaledDelta : Delta;
+
+    internal void Hold()
+    {
+        _holds++;
+        Delta = 0;
+    }
+
+    internal void Release() => _holds--;
+
     /// <summary>Frames presented so far.</summary>
     public long FrameCount { get; private set; }
 
@@ -80,10 +98,11 @@ public sealed class Time
             UnscaledDelta = (float)deltaSeconds;
             UnscaledTotal += deltaSeconds;
         }
-        Delta = UnscaledDelta * _scale;
+        var scale = _holds > 0 ? 0 : _scale;
+        Delta = UnscaledDelta * scale;
         // Until the first change of scale both totals are the same number, so reproducible runs stay exact.
-        _scaled |= _scale != 1;
-        Total = _scaled ? Total + (UnscaledTotal - previous) * _scale : UnscaledTotal;
+        _scaled |= scale != 1;
+        Total = _scaled ? Total + (UnscaledTotal - previous) * scale : UnscaledTotal;
 
         _fpsWindowSeconds += UnscaledDelta;
         _fpsWindowFrames++;

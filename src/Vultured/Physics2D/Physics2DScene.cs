@@ -60,27 +60,27 @@ internal sealed class Physics2DScene(Scene scene, CollisionMatrix? matrix, Surfa
         /// <summary>Puts the node at a pose in the plane. Its depth and its tilt out of the plane stay.</summary>
         public void Write(in Pose2 pose, bool turns, Vector2? scale = null)
         {
-            var parent = node.Parent?.WorldMatrix ?? Matrix4x4.Identity;
-            if (_written == pose && parent.IsIdentity) return;
-            if (!Placement2D.TryRead(node, out var now, scale)) return;
-            var world = node.WorldMatrix;
-            var position = new Vector3(pose.P, world.M43);
-            var turn = turns ? pose.Q.Then(now.Pose.Q.Inverse).Angle : 0;
-            if (parent.IsIdentity)
-            {
-                node.Transform.Position = position;
-                if (turn != 0) node.Transform.Rotation = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.UnitZ, turn) * node.Transform.Rotation);
-            }
-            else
-            {
-                if (!Matrix4x4.Invert(parent, out var inverse)) return;
-                node.Transform.Position = Vector3.Transform(position, inverse);
-                if (turn != 0 && Matrix4x4.Decompose(parent, out _, out var above, out _))
-                    node.Transform.Rotation = Quaternion.Normalize(Quaternion.Inverse(above) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, turn)
-                        * above * node.Transform.Rotation);
-            }
+            if (_written == pose && node.Parent?.WorldMatrix.IsIdentity != false) return;
+            if (Local(pose, turns, scale) is not { } local) return;
+            node.Transform.Position = local.Position;
+            if (local.Rotation != node.Transform.Rotation) node.Transform.Rotation = local.Rotation;
             Take();
             _written = pose;
+        }
+
+        /// <summary>The local transform that puts the node at a pose in the plane, or null when it has no extent there.</summary>
+        public (Vector3 Position, Quaternion Rotation)? Local(in Pose2 pose, bool turns, Vector2? scale)
+        {
+            if (!Placement2D.TryRead(node, out var now, scale)) return null;
+            var parent = node.Parent?.WorldMatrix ?? Matrix4x4.Identity;
+            var position = new Vector3(pose.P, node.WorldMatrix.M43);
+            var rotation = node.Transform.Rotation;
+            var turn = turns ? pose.Q.Then(now.Pose.Q.Inverse).Angle : 0;
+            if (parent.IsIdentity) return (position, turn == 0 ? rotation : Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.UnitZ, turn) * rotation));
+            if (!Matrix4x4.Invert(parent, out var inverse)) return null;
+            if (turn != 0 && Matrix4x4.Decompose(parent, out _, out var above, out _))
+                rotation = Quaternion.Normalize(Quaternion.Inverse(above) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, turn) * above * rotation);
+            return (Vector3.Transform(position, inverse), rotation);
         }
     }
 
@@ -169,6 +169,26 @@ internal sealed class Physics2DScene(Scene scene, CollisionMatrix? matrix, Surfa
         foreach (var entry in _characters.Values)
             if (entry.Controller is { Body.IsDestroyed: false } controller && !entry.Follower.Changed)
                 entry.Follower.Write(new(controller.GetInterpolatedPosition(alpha), Rot2.Identity), turns: false);
+    }
+
+    /// <summary>The local transform the node of a dynamic body will show for where the last step left it.</summary>
+    internal (Vector3 Position, Quaternion Rotation)? NodePose(Node node) =>
+        _bodies.TryGetValue(node, out var entry) && entry.Body is { } body ? entry.Follower.Local(body.Pose, turns: true, entry.Scale) : null;
+
+    /// <summary>Puts the body or character of a node that was moved already at a pose, as a rewind does. It keeps its velocity.</summary>
+    internal void Place(Node node, Pose2 pose)
+    {
+        if (_bodies.TryGetValue(node, out var entry) && entry.Body is { IsDestroyed: false } body)
+        {
+            if (body.Pose != pose) body.SetPose(pose);
+            entry.Follower.Take();
+            if (Placement2D.TryRead(node, out var place, entry.Scale)) entry.Seen = place;
+        }
+        if (_characters.TryGetValue(node, out var character) && character.Controller is { Body.IsDestroyed: false } controller)
+        {
+            controller.Position = pose.P;
+            character.Follower.Take();
+        }
     }
 
     /// <summary>Walks and jumps the characters that listen to the keyboard. Null while something else has it.</summary>

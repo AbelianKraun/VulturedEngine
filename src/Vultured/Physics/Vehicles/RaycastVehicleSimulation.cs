@@ -51,6 +51,18 @@ internal sealed class RaycastVehicleSimulation : VehicleSimulation
         foreach (var state in Vehicle.Wheels) state.AngularVelocity = 0;
     }
 
+    public override void Write(RecordWriter state)
+    {
+        state.Write(_engineOmega);
+        state.Write(_gear);
+        state.Write(_targetGear);
+        state.Write(_shiftTimer);
+        state.Write(_steer);
+    }
+
+    public override void Read(RecordReader state) =>
+        (_engineOmega, _gear, _targetGear, _shiftTimer, _steer) = (state.ReadFloat(), state.ReadInt(), state.ReadInt(), state.ReadFloat(), state.ReadFloat());
+
     public override void Step(float dt)
     {
         var vehicle = Vehicle;

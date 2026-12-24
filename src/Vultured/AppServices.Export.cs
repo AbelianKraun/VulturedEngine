@@ -18,11 +18,13 @@ public sealed partial class AppServices
 
     /// <summary>Exports several nodes, each with everything below it, into one model.</summary>
     /// <inheritdoc cref="ExportGltf(Node, GltfExportSettings)"/>
-    public GltfExport ExportGltf(IReadOnlyList<Node> nodes, GltfExportSettings? settings = null)
+    public GltfExport ExportGltf(IReadOnlyList<Node> nodes, GltfExportSettings? settings = null) => ExportGltf(nodes, settings, null);
+
+    internal GltfExport ExportGltf(IReadOnlyList<Node> nodes, GltfExportSettings? settings, Func<IReadOnlyDictionary<Node, int>, Vector3, AnimationClip>? clip)
     {
         ArgumentNullException.ThrowIfNull(nodes);
         if (nodes.Count == 0) throw new ArgumentException("There is no node to export.", nameof(nodes));
-        return GltfScene.Export(nodes[0].Name, nodes, new LiveGltfSource(this), settings);
+        return GltfScene.Export(nodes[0].Name, nodes, new LiveGltfSource(this), settings, clip: clip);
     }
 
     /// <summary>Exports the whole scene. On desktop its terrain comes along as a mesh, with its layers in one texture.</summary>

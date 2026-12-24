@@ -3,6 +3,8 @@ namespace Vultured.Editor;
 
 internal enum EditorIcon : ushort
 {
+    ArrowRightFromLine = 0xe458,
+    ArrowRightToLine = 0xe459,
     ArrowUp = 0xe04a,
     Atom = 0xe3d7,
     AudioWaveform = 0xe55b,
@@ -16,8 +18,10 @@ internal enum EditorIcon : ushort
     ChevronDown = 0xe06d,
     ChevronRight = 0xe06f,
     ChevronUp = 0xe070,
+    Circle = 0xe076,
     CircleBounce = 0xe86e,
     CircleDashed = 58544,
+    CircleDot = 0xe345,
     CircleX = 0xe084,
     Clock = 0xe087,
     Copy = 0xe09e,
@@ -76,6 +80,7 @@ internal enum EditorIcon : ushort
     Pyramid = 0xe52c,
     RectangleHorizontal = 0xe376,
     Redo2 = 0xe2a0,
+    Rewind = 0xe147,
     Rotate3d = 0xe2ea,
     RotateCcw = 0xe148,
     RotateCw = 0xe149,

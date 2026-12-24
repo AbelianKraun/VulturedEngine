@@ -5,7 +5,7 @@ namespace Vultured.Physics;
 public enum RagdollMode { Animated, Ragdoll, Recovering, Powered }
 
 /// <summary>One skin instance, driven by animation, physics, or a timed recovery.</summary>
-public sealed class Ragdoll : IDisposable
+public sealed partial class Ragdoll : IDisposable
 {
     private readonly PhysicsWorld _world;
     private readonly SkinPose _skin;
@@ -24,6 +24,7 @@ public sealed class Ragdoll : IDisposable
     private float _duration;
     private float _elapsed;
     private float _impactThreshold = float.PositiveInfinity;
+    private RagdollDrive? _drive;
     private bool _disposed;
 
     internal Ragdoll(PhysicsWorld world, SkinPose skin, Matrix4x4 modelToWorld, RagdollLink[] links)
@@ -162,7 +163,7 @@ public sealed class Ragdoll : IDisposable
                 joint.SetDrive(link.Description.Joint!.Hinge ? D6Drive.Twist : D6Drive.Slerp,
                     drive?.Stiffness ?? 0, drive?.Damping ?? 0, drive?.MaxTorque ?? 0);
         }
-        Mode = mode;
+        (Mode, _drive) = (mode, drive);
     }
 
     private void UpdateTargets(float deltaSeconds)

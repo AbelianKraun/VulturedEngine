@@ -137,6 +137,20 @@ internal sealed unsafe class PhysXVehicleSimulation : VehicleSimulation
         Array.Clear(_outputs);
     }
 
+    public override void Write(RecordWriter state)
+    {
+        state.Write(_requestedGear);
+        state.Write(_steer);
+    }
+
+    /// <summary>Vehicle2 has no way to set the speed of its engine and wheels, so they start over from <see cref="Reset"/>.</summary>
+    public override void Read(RecordReader state)
+    {
+        _requestedGear = state.ReadInt();
+        Reset();
+        _steer = state.ReadFloat();
+    }
+
     public override void Dispose()
     {
         if (_handle == 0) return;

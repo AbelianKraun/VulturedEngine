@@ -564,6 +564,9 @@ public sealed class WebCharacter(Node node, WebPhysics physics)
         _drift.Reset();
     }
 
+    /// <summary>Takes back the fall it had, after <see cref="Halt"/>.</summary>
+    internal void Return(float verticalSpeed, bool grounded) => (_verticalSpeed, Grounded) = (verticalSpeed, grounded);
+
     internal void Push(Vector3 velocityChange) => _drift.Push(velocityChange);
 
     /// <summary>Knocks the character away from an explosion as the desktop does; false when it is out of reach or covered.</summary>

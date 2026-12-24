@@ -10,6 +10,7 @@ public sealed class GameTimer
     /// <summary>The synchronisation context <see cref="Run"/> runs in; null for a wait begun outside every script.</summary>
     internal SynchronizationContext? Context { get; init; }
     internal double Due { get; set; }
+    internal double Created { get; set; }
     internal double? Interval { get; init; }
     internal bool Unscaled { get; init; }
     internal long Order { get; init; }
@@ -17,6 +18,8 @@ public sealed class GameTimer
     internal Action Run { get; init; } = null!;
     /// <summary>What a wait does when its behaviour stops; timers just end.</summary>
     internal Action? Abandon { get; init; }
+    /// <summary>It lets a method go on that awaits it.</summary>
+    internal bool IsWait { get; init; }
 
     /// <summary>True until a one-off timer has run, the timer is cancelled or its behaviour stops.</summary>
     public bool Active { get; internal set; }
@@ -137,6 +140,9 @@ internal sealed class ScriptScheduler
     private double _now;
     private double _unscaledNow;
     private long _created;
+    // Timers that ended while a recorder may go back to before that, oldest first.
+    private readonly List<(GameTimer Timer, double Ended)> _ended = [];
+    private double _remember;
 
     public ScriptScheduler() => _scene = CreateContext();
 
@@ -177,7 +183,7 @@ internal sealed class ScriptScheduler
         Add(new()
         {
             Owner = owner, Context = context, Due = Now(unscaled) + seconds, Unscaled = unscaled, Order = _created++, Condition = condition,
-            Run = () => completion.TrySetResult(),
+            Run = () => completion.TrySetResult(), IsWait = true,
             // Outside a script nobody would catch the cancellation, so that wait never ends instead.
             Abandon = script is null ? null : () => completion.TrySetCanceled(),
         });
@@ -194,6 +200,7 @@ internal sealed class ScriptScheduler
     {
         if (timer.Owner.Ending) return timer;
         timer.Active = true;
+        timer.Created = Now(timer.Unscaled);
         _timers.Add(timer);
         return timer;
     }
@@ -207,7 +214,7 @@ internal sealed class ScriptScheduler
         var created = _created;
         for (var index = 0; index < _contexts.Count; index++) _contexts[index].Drain();
 
-        _timers.RemoveAll(static timer => !timer.Active || timer.Owner.Ending);
+        _timers.RemoveAll(EndsNow);
         foreach (var timer in _timers)
             if (timer.Order < created && Late(timer) >= -Epsilon) _due.Add(timer);
         if (_due.Count == 0) return;
@@ -218,6 +225,70 @@ internal sealed class ScriptScheduler
                 if (timer.Active) Fire(timer);
         }
         finally { _due.Clear(); }
+    }
+
+    /// <summary>Game seconds the scripts of this scene have run.</summary>
+    internal double Clock => _now;
+
+    /// <summary>Keeps the timers that end for this many game seconds, for <see cref="Rewind"/>; 0 keeps none.</summary>
+    internal double Remember
+    {
+        set
+        {
+            _remember = value;
+            _ended.RemoveRange(0, value <= 0 ? _ended.Count : Math.Max(0, _ended.FindIndex(entry => _now - entry.Ended <= value) is >= 0 and var first ? first : _ended.Count));
+        }
+    }
+
+    private bool EndsNow(GameTimer timer)
+    {
+        if (timer.Active && !timer.Owner.Ending) return false;
+        // A wait that is over has let its method go on, which nothing can take back.
+        if (_remember > 0 && timer is { Unscaled: false, IsWait: false } && !timer.Owner.Ending) _ended.Add((timer, _now));
+        return true;
+    }
+
+    /// <summary>
+    /// Takes the game-time timers of some behaviours back by <paramref name="seconds"/>: those planned since are cancelled,
+    /// those that ended since are due again, and all have as long to go as they had then. The clock itself goes on, so the
+    /// timers of others are not touched. Waits keep the time they have left now.
+    /// </summary>
+    internal void Rewind(double seconds, Func<Node?, bool> covers)
+    {
+        _timers.RemoveAll(EndsNow);
+        _timers.RemoveAll(timer =>
+        {
+            if (timer.Unscaled || timer.IsWait || !covers(timer.Owner.Node)) return false;
+            if (_now - timer.Created < seconds - Epsilon) return !(timer.Active = false);
+            Return(timer);
+            return false;
+        });
+        for (var index = _ended.Count - 1; index >= 0; index--)
+        {
+            var (timer, ended) = _ended[index];
+            if (timer.Owner.Ending || !covers(timer.Owner.Node)) continue;
+            // What it did before the moment stays done, and what was planned after it never was.
+            if (_now - ended >= seconds - Epsilon)
+            {
+                _ended[index] = (timer, ended + seconds);
+                timer.Created += seconds;
+                continue;
+            }
+            _ended.RemoveAt(index);
+            if (_now - timer.Created < seconds - Epsilon) continue;
+            Return(timer);
+            timer.Active = true;
+            if (!_timers.Contains(timer)) _timers.Add(timer);
+        }
+        _ended.Sort(static (a, b) => a.Ended.CompareTo(b.Ended));
+
+        void Return(GameTimer timer)
+        {
+            (timer.Created, timer.Due) = (timer.Created + seconds, timer.Due + seconds);
+            if (timer.Interval is not { } interval) return;
+            // The calls it made since are to come again.
+            while (timer.Due - interval > _now + Epsilon) timer.Due -= interval;
+        }
     }
 
     private double Late(GameTimer timer) => Now(timer.Unscaled) - timer.Due;

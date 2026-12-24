@@ -24,6 +24,8 @@ public sealed class TweenManager
         return tween;
     }
 
+    internal bool Runs(ITween tween) => (_running.Contains(tween) || _added.Contains(tween)) && !_killed.Contains(tween);
+
     /// <summary>Stops a tween where it is, without finishing it or calling its completion callback.</summary>
     public void Kill(ITween tween)
     {

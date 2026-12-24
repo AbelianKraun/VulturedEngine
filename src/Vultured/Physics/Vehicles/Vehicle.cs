@@ -75,6 +75,12 @@ internal abstract class VehicleSimulation : IDisposable
     public abstract void Reset();
 
     public virtual void Dispose() { }
+
+    /// <summary>What <see cref="Read"/> needs to go on from this step.</summary>
+    public virtual void Write(RecordWriter state) { }
+
+    /// <summary>Goes back to a recorded step. A simulation that cannot starts over from <see cref="Reset"/>.</summary>
+    public virtual void Read(RecordReader state) => Reset();
 }
 
 /// <summary>
@@ -239,6 +245,36 @@ public sealed class Vehicle : IDisposable
     }
 
     internal VehicleWheelState[] Wheels => _wheels;
+
+    /// <summary>The pedals, the wheels and the drivetrain after a step. The chassis is a body like any other.</summary>
+    internal void Write(RecordWriter state)
+    {
+        foreach (var pedal in (ReadOnlySpan<float>)[_throttle, _brake, _steering, _handbrake, _clutchPedal]) state.Write(pedal);
+        foreach (var wheel in _wheels)
+        {
+            state.Write(wheel.SuspensionLength);
+            state.Write(wheel.SteerAngle);
+            state.Write(wheel.SpinAngle);
+            state.Write(wheel.AngularVelocity);
+            state.Write(wheel.IsGrounded);
+        }
+        _simulation.Write(state);
+    }
+
+    internal void Read(RecordReader state)
+    {
+        (_throttle, _brake, _steering, _handbrake, _clutchPedal) = (state.ReadFloat(), state.ReadFloat(), state.ReadFloat(), state.ReadFloat(), state.ReadFloat());
+        var speeds = new float[_wheels.Length];
+        for (var index = 0; index < _wheels.Length; index++)
+        {
+            var wheel = _wheels[index];
+            (wheel.SuspensionLength, wheel.SteerAngle, wheel.SpinAngle) = (state.ReadFloat(), state.ReadFloat(), state.ReadFloat());
+            (speeds[index], wheel.IsGrounded) = (state.ReadFloat(), state.ReadBool());
+            _poses[index] = _previousPoses[index] = new WheelPose(wheel.SuspensionLength, wheel.SteerAngle, wheel.SpinAngle);
+        }
+        _simulation.Read(state);
+        for (var index = 0; index < _wheels.Length; index++) _wheels[index].AngularVelocity = speeds[index];
+    }
 
     private void OnStepping(float dt)
     {

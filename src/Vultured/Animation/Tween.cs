@@ -20,12 +20,20 @@ public interface ITween
     void Reset();
 }
 
+/// <summary>A tween that a rewind can take back without calling anybody.</summary>
+internal interface ISeekableTween : ITween
+{
+    /// <summary>Seconds played, with the delay.</summary>
+    float Elapsed { get; }
+    void Return(float elapsed);
+}
+
 /// <summary>
 /// Animates a value of type <typeparamref name="T"/> from one value to another and hands each frame's value to a
 /// setter. Configure it with the chainable methods, then give it to a <see cref="TweenManager"/> or call
 /// <see cref="ITween.Advance"/> yourself.
 /// </summary>
-public sealed class Tween<T> : ITween
+public sealed class Tween<T> : ISeekableTween
 {
     private readonly Func<T, T, float, T> _lerp;
     private readonly Action<T> _setter;
@@ -127,6 +135,16 @@ public sealed class Tween<T> : ITween
         _time = 0;
         _delayLeft = _delay;
         Progress = 0;
+    }
+
+    float ISeekableTween.Elapsed => _delay - _delayLeft + _time;
+
+    void ISeekableTween.Return(float elapsed)
+    {
+        _delayLeft = MathF.Max(0, _delay - elapsed);
+        _time = MathF.Max(0, elapsed - _delay);
+        _started = _delayLeft <= 0 && _started;
+        IsFinished = _started && _repeat >= 0 && _time >= _duration * (_repeat + 1);
     }
 
     private void Apply(bool done)
