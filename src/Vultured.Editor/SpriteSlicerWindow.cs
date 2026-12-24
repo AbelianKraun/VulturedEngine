@@ -286,6 +286,8 @@ internal sealed partial class EditorApp
             _ => next,
         };
         _slicerRegions = next;
+        // A new region is gone again while its rectangle is empty.
+        _slicerSelection.RemoveWhere(index => index >= next.Length);
         if (drag.Part == SlicerPart.New && next.Length > drag.Before.Length)
         {
             _slicerSelection.Clear();
@@ -439,7 +441,11 @@ internal sealed partial class EditorApp
         if (_slicerSelection.Count == 1 && !atlas)
         {
             var name = region.Name;
-            if (CommitText("Name", ref name) && name.Trim() is { Length: > 0 } typed && _slicerRegions.All(each => each.Region.Name != typed)) Change("Name", true, each => each with { Name = typed });
+            if (CommitText("Name", ref name) && name.Trim() is { Length: > 0 } typed && _slicerRegions.All(each => each.Region.Name != typed))
+            {
+                EditSlicer([.. _slicerRegions.Select((each, index) => index == first ? each with { Region = each.Region with { Name = typed } } : each)]);
+                _slicerField = null;
+            }
             var x = region.X;
             Change("X", EditorWidgets.DragInt("X (px)", ref x, 0.2f), each => SpriteSlicer.Fit(each with { X = x }, width, height));
             var y = region.Y;

@@ -195,6 +195,9 @@ internal sealed partial class ProjectAssets
         if (File.Exists(target + MetaExtension)) throw new IOException("Asset metadata already exists at the destination.");
         var edits = PlanMove(key, destination, id);
         if (IsAtlas(key) && MovedAtlas(key, destination) is { } rewritten) edits.Add((original, Workspace.Read(original), rewritten));
+        var packing = AtlasUsers(key).Where(atlas => atlas != key).ToArray();
+        foreach (var atlas in packing)
+            if (RenamedInAtlas(atlas, original, target) is { } renamed) edits.Add((CheckedPath(atlas), Workspace.Read(CheckedPath(atlas)), renamed));
         var added = IsModel(key) ? CopyDependencies(original, destination)
             : IsRasterImage(key) ? CopyDependencies(original, destination, ImportDependencies(key).Select(CheckedPath)) : [];
         var written = 0;
@@ -225,8 +228,26 @@ internal sealed partial class ProjectAssets
         // The browser finds the twin by the shader's name.
         if (IsShaderAsset(key) && ContainsRaw(ShaderAsset.WebTwin(key)) && !ContainsRaw(ShaderAsset.WebTwin(destination)))
             MoveAsset(ShaderAsset.WebTwin(key), ShaderAsset.WebTwin(destination));
-        foreach (var atlas in AtlasUsers(key).Union(AtlasUsers(destination)))
+        foreach (var atlas in packing.Union(AtlasUsers(destination)))
             Log.Warning($"'{atlas}' names its regions by file, so '{key}' moving to '{destination}' changes them. Update the sprites that show the old region.");
+    }
+
+    /// <summary>
+    /// The atlas with an image it packs under its new name, or without it when the image leaves the folder. Null when the
+    /// atlas does not name the image.
+    /// </summary>
+    private string? RenamedInAtlas(string key, string image, string target)
+    {
+        var atlas = ReadAtlas(key);
+        var folder = atlas.FolderOf(CheckedPath(key));
+        var name = SpriteAtlas.NameOf(folder, image);
+        if (atlas.Images is null && atlas.Sprites?.ContainsKey(name) != true) return null;
+        var renamed = target.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ? SpriteAtlas.NameOf(folder, target) : null;
+        string[]? images = atlas.Images is null ? null : [.. atlas.Images.Select(each => each == name ? renamed : each).OfType<string>().Distinct()];
+        Dictionary<string, AtlasSprite>? sprites = null;
+        foreach (var (each, sprite) in atlas.Sprites ?? [])
+            if ((each == name ? renamed : each) is { } kept) (sprites ??= [])[kept] = sprite;
+        return JsonSerializer.Serialize(atlas with { Images = images, Sprites = sprites }, SpriteAtlas.Json);
     }
 
     /// <summary>The atlas file as it must read at <paramref name="destination"/> to pack the same folder, or null when it stays as it is.</summary>
@@ -245,7 +266,7 @@ internal sealed partial class ProjectAssets
     /// <summary>The compressed sounds already opened, by path and time of writing, with what is wrong with each.</summary>
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime Stamp, string? Error)> Sounds = new(StringComparer.Ordinal);
 
-    /// <summary>The tilesets, surface types, light profiles and compressed sounds that cannot be read. No importer cooks them.</summary>
+    /// <summary>The tilesets, surface types, light profiles and compressed sounds that cannot be read, which no importer cooks, and the atlases that miss an image.</summary>
     internal IEnumerable<(string Asset, string Message)> UnreadableAssets()
     {
         foreach (var key in ListFiles())
@@ -256,6 +277,8 @@ internal sealed partial class ProjectAssets
                 if (IsTileset(key)) _ = ReadTileset(key);
                 else if (IsSurfaceType(key)) _ = ReadSurfaceType(key);
                 else if (IsLightProfile(key)) _ = ReadLightProfile(key);
+                else if (IsAtlas(key) && ReadAtlas(key).Missing(CheckedPath(key)) is { Length: > 0 } missing)
+                    problem = $"The atlas packs images its folder does not have: {string.Join(", ", missing)}. Restore them or take them out of images.";
                 else if (IsCompressedAudio(key)) problem = SoundProblem(TextureFile(key));
             }
             catch (Exception error) when (error is not OutOfMemoryException) { problem = error.Message; }

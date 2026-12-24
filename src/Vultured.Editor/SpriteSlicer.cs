@@ -33,7 +33,7 @@ internal static class SpriteSlicer
     {
         var (width, height) = (image.Width, image.Height);
         var seen = new bool[width * height];
-        var boxes = new List<(int Left, int Top, int Right, int Bottom)>();
+        var boxes = new BoxJoiner(width, height, gap);
         var open = new Stack<int>();
         for (var start = 0; start < seen.Length; start++)
         {
@@ -53,18 +53,9 @@ internal static class SpriteSlicer
                             open.Push(next);
                         }
             }
-            // A box that grows can reach others, so it goes on until none is left to join.
-            for (var index = 0; index < boxes.Count; index++)
-            {
-                var other = boxes[index];
-                if (left >= other.Right + gap || other.Left >= right + gap || top >= other.Bottom + gap || other.Top >= bottom + gap) continue;
-                (left, top, right, bottom) = (Math.Min(left, other.Left), Math.Min(top, other.Top), Math.Max(right, other.Right), Math.Max(bottom, other.Bottom));
-                boxes.RemoveAt(index);
-                index = -1;
-            }
             boxes.Add((left, top, right, bottom));
         }
-        var ordered = Rows(boxes.Where(box => box.Right - box.Left >= minimum || box.Bottom - box.Top >= minimum)).ToArray();
+        var ordered = Rows(boxes.All.Where(box => box.Right - box.Left >= minimum || box.Bottom - box.Top >= minimum)).ToArray();
         if (ordered.Length > SpriteSheet.MaxRegions) throw new ArgumentException($"The image falls into {ordered.Length} pieces, more than {SpriteSheet.MaxRegions}. Raise the smallest size or the alpha threshold.");
         return [.. ordered.Select((box, index) => new SpriteRegion(FormattableString.Invariant($"{prefix}{index}"), box.Left, box.Top, box.Right - box.Left, box.Bottom - box.Top))];
 
@@ -84,6 +75,54 @@ internal static class SpriteSlicer
                 row.Add(box);
             }
             foreach (var item in row.OrderBy(item => item.Left)) yield return item;
+        }
+    }
+
+    /// <summary>
+    /// Rectangles of which no two overlap or come closer than a gap: one that would is joined with those it meets. A grid of
+    /// cells finds them, since an image with noise in its alpha has hundreds of thousands of islands.
+    /// </summary>
+    private sealed class BoxJoiner(int width, int height, int gap)
+    {
+        private const int Cell = 32;
+        private readonly int _columns = width / Cell + 1;
+        private readonly List<int>?[] _cells = new List<int>?[(width / Cell + 1) * (height / Cell + 1)];
+        private readonly List<(int Left, int Top, int Right, int Bottom)?> _boxes = [];
+
+        public IEnumerable<(int Left, int Top, int Right, int Bottom)> All => _boxes.OfType<(int, int, int, int)>();
+
+        public void Add((int Left, int Top, int Right, int Bottom) box)
+        {
+            // A box that grows can reach others, so it goes on until none is left to join.
+            while (Meeting(box) is { } index)
+            {
+                var other = _boxes[index]!.Value;
+                var joined = (Math.Min(box.Left, other.Left), Math.Min(box.Top, other.Top), Math.Max(box.Right, other.Right), Math.Max(box.Bottom, other.Bottom));
+                if (joined == other) return;
+                box = joined;
+                _boxes[index] = null;
+            }
+            foreach (var cell in Cells(box, 0)) (_cells[cell] ??= []).Add(_boxes.Count);
+            _boxes.Add(box);
+        }
+
+        private int? Meeting((int Left, int Top, int Right, int Bottom) box)
+        {
+            foreach (var cell in Cells(box, gap))
+            {
+                if (_cells[cell] is not { } inside) continue;
+                inside.RemoveAll(index => _boxes[index] is null);
+                foreach (var index in inside)
+                    if (_boxes[index] is { } other && box.Left < other.Right + gap && other.Left < box.Right + gap && box.Top < other.Bottom + gap && other.Top < box.Bottom + gap) return index;
+            }
+            return null;
+        }
+
+        private IEnumerable<int> Cells((int Left, int Top, int Right, int Bottom) box, int reach)
+        {
+            var (last, end) = (Math.Min(width - 1, box.Right + reach - 1) / Cell, Math.Min(height - 1, box.Bottom + reach - 1) / Cell);
+            for (var y = Math.Max(0, box.Top - reach) / Cell; y <= end; y++)
+                for (var x = Math.Max(0, box.Left - reach) / Cell; x <= last; x++) yield return y * _columns + x;
         }
     }
 

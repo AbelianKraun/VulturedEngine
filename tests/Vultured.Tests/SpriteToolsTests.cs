@@ -77,6 +77,35 @@ public sealed class SpriteToolsTests : IDisposable
         Save("Hero/portrait.png", 16, 16, (_, _) => true);
         Assert.Contains($"Assets/{atlas}", _assets.ReferencesTo("Hero/run_1.png"));
         Assert.DoesNotContain($"Assets/{atlas}", _assets.ReferencesTo("Hero/portrait.png"));
+
+        // An image keeps its place in the atlas under its new name, and one that is lost is a problem.
+        await Call("sprite_region_set", new { asset = atlas, region = "run_1", pivot = new[] { 0.5, 0 } });
+        _assets.MoveAsset("Hero/run_1.png", "Hero/step_1.png");
+        Assert.Equal(["run_10", "run_2", "step_1"], _assets.ReadSprites(atlas)!.Regions.Select(region => region.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(new Vector2(0.5f, 0), _assets.ReadSprites(atlas)!.Find("step_1")!.Pivot);
+        Assert.DoesNotContain(_assets.UnreadableAssets(), failure => failure.Asset == atlas);
+        File.Delete(Path.Combine(_project.Assets, "Hero", "run_2.png"));
+        Assert.Contains("run_2", Assert.Single(_assets.UnreadableAssets(), failure => failure.Asset == atlas).Message);
+        _assets.MoveAsset("Hero/step_1.png", "step_1.png");
+        Assert.Equal(["run_10"], _assets.ReadSprites(atlas)!.Regions.Select(region => region.Name));
+    }
+
+    [Fact]
+    public async Task Slicing_joins_boxes_that_meet_and_takes_noisy_alpha()
+    {
+        // An L of two boxes around a dot, a dot beside it, and a far one.
+        Save("joined.png", 80, 80, (x, y) => x is >= 2 and < 4 && y < 40 || y is >= 38 and < 40 && x is >= 2 and < 40 || (x, y) is (20, 10) or (41, 20) or (70, 70));
+        var regions = (await Call("sprite_slice", new { asset = "joined.png", prefix = "p", minimumSize = 1, gap = 3 })).GetProperty("regions");
+        Assert.Equal([("p0", 2, 0, 40, 40), ("p1", 70, 70, 1, 1)], Boxes(regions));
+
+        // A pixel in every fourth makes 65536 islands. Comparing each with all others took 20 seconds.
+        Save("noise.png", 1024, 1024, (x, y) => x % 4 == 0 && y % 4 == 0);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var error = await Assert.ThrowsAnyAsync<ArgumentException>(() => Call("sprite_slice", new { asset = "noise.png" }));
+        Assert.Contains("minimumSize", error.Message);
+        Assert.Contains("65536 pieces", (await Assert.ThrowsAnyAsync<ArgumentException>(() => Call("sprite_slice", new { asset = "noise.png", minimumSize = 1 }))).Message);
+        Assert.Single((await Call("sprite_slice", new { asset = "noise.png", gap = 4 })).GetProperty("regions").EnumerateArray());
+        Assert.InRange(clock.Elapsed.TotalSeconds, 0, 10);
     }
 
     [Fact]

@@ -138,7 +138,7 @@ internal sealed partial class EditorTools
                     Aseprite = null, Regions = a.TryGetProperty("regions", out var list) ? list.Deserialize<SpriteRegion[]>(Workspace.Json) : throw new ArgumentException("Regions needs the regions."),
                 },
             };
-            if (sprites is { Regions.Length: 0 }) throw new ArgumentException("Nothing in the image is more opaque than the threshold.");
+            if (sprites is { Regions.Length: 0 }) throw new ArgumentException("No island in the image is more opaque than alphaThreshold and at least minimumSize pixels wide or high.");
             // Refuses what does not fit in the image before anything is written.
             if (sprites is not null) SpriteSlicer.Regions(sprites, image);
             Assets.SetImportSettings(key, settings with { Sprites = sprites });

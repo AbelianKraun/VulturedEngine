@@ -207,6 +207,15 @@ public sealed record SpriteAtlas
     internal bool Packs(string path, string image) => FolderOf(path) is var folder
         && image.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) && Images?.Contains(NameOf(folder, image), StringComparer.Ordinal) != false;
 
+    /// <summary>The names in <see cref="Images"/> that no image file in the folder has.</summary>
+    internal string[] Missing(string path)
+    {
+        if (Images is null) return [];
+        var folder = FolderOf(path);
+        var found = new AtlasImporter().Dependencies(path).Select(file => NameOf(folder, file)).ToHashSet(StringComparer.Ordinal);
+        return [.. Images.Where(name => !found.Contains(name))];
+    }
+
     internal string FolderOf(string path) => Folder.Trim('/', '\\') is { Length: > 0 } folder
         ? SourceFile.Relative(path, folder) : Path.GetDirectoryName(Path.GetFullPath(path))!;
 }
