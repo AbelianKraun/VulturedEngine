@@ -5,7 +5,12 @@ using Vultured;
 /// <summary>The photo mode of the yard, which <see cref="PhotoStation"/> sets up, and clips of it.</summary>
 internal sealed partial class PostScene
 {
-    private void AddPhotoMode() => _runtime.App.AddBehaviour<PhotoStation>(Scene.Root.Add(new Node("Photo station")));
+    private void AddPhotoMode()
+    {
+        var station = Scene.Root.Add(new Node("Photo station"));
+        _runtime.App.AddBehaviour<PhotoStation>(station);
+        _runtime.App.AddBehaviour<LastSecondsScript>(station);
+    }
 }
 
 /// <summary>

@@ -9,7 +9,7 @@ using Silk.NET.Input;
 /// flame drives a flickering point light, and a pressure washer spraying a flat fan of streaks (P shows it). G shows the 2D
 /// groundwork bay: pixel art under a point light through an orthographic camera, with neutral tone mapping. X walks from a
 /// sunlit courtyard into a dark hall through two Post volumes with automatic exposure. B compares the tone curves on
-/// saturated glowing swatches. U steps through the quality tiers and I turns automatic quality on (<see cref="QualityDemo"/>). O opens the photo mode and Y records a clip (<see cref="PhotoStation"/>). With <c>--look-at-sun</c> the camera stands still and aims near the sun past
+/// saturated glowing swatches. U steps through the quality tiers and I turns automatic quality on (<see cref="QualityDemo"/>). O opens the photo mode and Y records a clip (<see cref="PhotoStation"/>). R holds the last seconds and then saves them (<see cref="LastSecondsScript"/>). With <c>--look-at-sun</c> the camera stands still and aims near the sun past
 /// a row of slats, with depth of field and motion blur off, for god rays and the lens flare.
 /// </summary>
 internal sealed partial class PostScene : DemoScene
@@ -233,7 +233,7 @@ internal sealed partial class PostScene : DemoScene
         _focus.Value = Settings.FocusDistance;
         _focusLabel.Text = Settings.Autofocus ? "Focus at centre" : FormattableString.Invariant($"Focus at {Settings.FocusDistance:F1} m");
         DrawHint("C  Camera path    M  Motion blur    D  Depth of field    F  Autofocus    P  Pressure washer    N  Fan width    V  Streaks    G  2D view    H  Sprite filter    T  Tone mapping    X  Post volumes");
-        if (!_walk.IsShown) DrawHint($"B  Tone curves    U  Quality tier    I  Automatic quality    {_quality.Status}    O  Photo mode    Y  Clip", line: 1);
+        if (!_walk.IsShown) DrawHint($"B  Tone curves    U  Quality tier    I  Automatic quality    {_quality.Status}    O  Photo mode    Y  Clip    R  Last seconds", line: 1);
         if (_walk.IsShown) DrawHint($"J  Hall volume    K  Automatic exposure    L  Colour table    {_walk.Status}", line: 1);
     }
 

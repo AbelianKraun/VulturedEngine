@@ -30,6 +30,7 @@
     <Compile Include="..\..\samples\Sandbox\SkinnedGltfFixture.cs" Link="SkinnedGltfFixture.cs" />
     <Compile Include="..\..\samples\Sandbox\Scenes\FallWatch.cs" Link="FallWatch.cs" />
     <Compile Include="..\..\samples\Sandbox\Scenes\ModelExportScript.cs" Link="ModelExportScript.cs" />
+    <Compile Include="..\..\samples\Sandbox\Scenes\LastSecondsScript.cs" Link="LastSecondsScript.cs" />
     <None Include="../../samples/Sandbox/Assets/AssetFormats/**" Link="Assets/AssetFormats/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\samples\Sandbox\Assets\video-signal.avi" Link="Assets\video-signal.avi" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../templates/*.input" Link="templates-input/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

@@ -18,6 +18,8 @@ public sealed class PhotoModeTests
         public readonly List<(PictureSettings Settings, Texture? Logo)> Pictures = [];
         public Action<CaptureResult?, string?>? Pending;
         public ClipSettings? Clip;
+        /// <summary>The seconds asked for with each recording, null for a clip, and what became of them.</summary>
+        public readonly List<string> Takes = [];
 
         public (int Width, int Height) Screen => (1280, 720);
         public string Game => "Test";
@@ -30,15 +32,20 @@ public sealed class PhotoModeTests
         public IClipTake Record(ClipSettings settings, string? directory, double? keep, Action<string> failed)
         {
             Clip = settings;
-            return new Take();
+            Takes.Add($"start {keep}");
+            return new Take(Takes);
         }
 
-        private sealed class Take : IClipTake
+        private sealed class Take(List<string> log) : IClipTake
         {
             public double Seconds => 1;
             public ClipStats Stats => new("test", 30, 0, 0, 0);
-            public void Save(Action<CaptureResult?, string?> done) => done(new("clip.mp4", 1280, 720, 10), null);
-            public void Cancel() { }
+            public void Save(Action<CaptureResult?, string?> done)
+            {
+                log.Add("save");
+                done(new("clip.mp4", 1280, 720, 10), null);
+            }
+            public void Cancel() => log.Add("cancel");
         }
     }
 
@@ -465,5 +472,101 @@ public sealed class PhotoModeTests
         game.Step(frames: 2);
         var slider = game.Control<Slider>("camera.distance");
         Assert.Equal((25f, 20f, 20f), (slider.Max, slider.Value, game.Photo.Camera.Distance));
+    }
+
+    [Fact]
+    public void The_sample_script_holds_the_last_seconds_and_saves_them_again_and_again()
+    {
+        using var game = new Game();
+        var saved = 0;
+        game.App.Captures.ClipSaved += _ => saved++;
+        var script = game.App.AddBehaviour<LastSecondsScript>(game.Hero);
+        script.Seconds = 5;
+        game.Step();
+        Assert.Equal(0, game.App.Captures.KeptSeconds);
+
+        for (var press = 0; press < 3; press++)
+        {
+            script.KeepOrSave();
+            game.Step();
+            Assert.Equal((5, press), (game.App.Captures.KeptSeconds, saved));
+        }
+        game.App.RemoveBehaviour(script);
+        game.Step();
+        Assert.Equal(0, game.App.Captures.KeptSeconds);
+        Assert.Equal(["start 5", "save", "save", "cancel"], game.Host.Takes);
+    }
+
+    private sealed class Painter : IWorldCanvasPainter
+    {
+        public int Painted;
+        public void Paint(WorldCanvas canvas) => Painted++;
+    }
+
+    /// <summary>A character and a screen behind the camera of the game, which only the photo looks at while the game stands still.</summary>
+    [Fact]
+    public void What_only_the_photo_camera_sees_is_posed_and_painted()
+    {
+        var painter = new Painter();
+        using var game = new Game(new());
+        var model = Physics.RagdollHumanoid.Create(Vector4.One);
+        Animator Walk(float x, AnimatorCulling culling)
+        {
+            var node = game.Scene.Root.Add(ModelHierarchy.CreateHierarchy(model, "walker.glb"));
+            node.Transform.Position = new(x, 0, 6);
+            var animator = new AnimatorSettings { ClipIndex = 1, Culling = culling }.Create(ModelInstance.Bind(model, node));
+            game.App.SetAnimator(node, animator);
+            return animator;
+        }
+        var (walker, twin) = (Walk(0, AnimatorCulling.Pose), Walk(1, AnimatorCulling.Always));
+        game.App.WorldUi.Painter = painter;
+        var screen = game.Scene.CreateWorldCanvas("Screen", new(0, 1, 4), new() { Width = 1, Height = 1 });
+        var text = new Label("HI");
+        game.App.GetWorldCanvas(screen)!.Show(text);
+        game.Main.Position = new(0, 1, 0);
+        for (var frame = 0; frame < 40; frame++)
+        {
+            // Every screen gets a first picture, seen or not.
+            if (frame == 20) (text.Text, painter.Painted) = ("HO", 0);
+            game.Step();
+            game.Drawn();
+        }
+        Assert.False(walker.Visible);
+        Assert.Equal(0, painter.Painted);
+
+        game.Photo.Open();
+        game.Step();
+        game.Photo.Camera.Position = new(0, 1, 1);
+        game.Photo.Camera.LookAt(new(0, 1, 6));
+        for (var frame = 0; frame < 3; frame++) { game.Drawn(); game.Step(); }
+
+        Assert.Equal(0, game.App.Time.Delta);
+        Assert.True(walker.Visible);
+        Assert.Equal(1, painter.Painted);
+        Near(Hand(twin) - Vector3.UnitX, Hand(walker));
+
+        static Vector3 Hand(Animator animator) => Vector3.Transform(new(0, -0.3f, 0), animator.Model.Root.Find("LowerArm.L")!.WorldMatrix);
+    }
+
+    [Fact]
+    public void Weather_that_changes_waits_while_the_photo_mode_is_open()
+    {
+        using var game = new Game(new());
+        var weather = game.Scene.Weather = new(WeatherPreset.Clear);
+        void Run(int frames) { for (var frame = 0; frame < frames; frame++) { game.Step(); weather.Update(game.App.Time.Delta, default); } }
+        Run(1);
+        weather.SetProfile("Rain", 4);
+        Run(60);
+        var (rain, wind) = (weather.Current.Rain, weather.WindOffset);
+        Assert.True(rain > 0 && weather.Transitioning);
+
+        game.Photo.Open();
+        Run(120);
+        Assert.Equal((rain, wind), (weather.Current.Rain, weather.WindOffset));
+
+        game.Photo.Close();
+        Run(300);
+        Assert.False(weather.Transitioning);
+        Assert.True(weather.Current.Rain > rain);
     }
 }
