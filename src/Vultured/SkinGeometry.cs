@@ -93,6 +93,14 @@ internal sealed class SkinBounds
 
     public BoundingSphere Evaluate(ReadOnlySpan<Matrix4x4> joints, in Matrix4x4 model)
     {
+        var box = Box(joints, model);
+        var radius = box.Extents.Length();
+        return new BoundingSphere(box.Center, radius + 1e-5f * (1 + radius + box.Center.Length()));
+    }
+
+    /// <summary>The box around the vertices in a pose, with the model placed by <paramref name="model"/>.</summary>
+    public Aabb Box(ReadOnlySpan<Matrix4x4> joints, in Matrix4x4 model)
+    {
         if (joints.Length < RequiredJoints)
             throw new ArgumentException($"The mesh needs at least {RequiredJoints} joints.", nameof(joints));
 
@@ -111,8 +119,6 @@ internal sealed class SkinBounds
             min = Vector3.Min(min, center - extent);
             max = Vector3.Max(max, center + extent);
         }
-        var midpoint = (min + max) * 0.5f;
-        var radius = Vector3.Max(max - midpoint, midpoint - min).Length();
-        return new BoundingSphere(midpoint, radius + 1e-5f * (1 + radius + midpoint.Length()));
+        return new(min, max);
     }
 }

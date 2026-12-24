@@ -76,6 +76,14 @@ public sealed class ModelInstance
     /// <summary>The scene nodes the clips move.</summary>
     internal bool IsBone(Node node) => (_bones ??= [.. _poses.Values.Select(rest => rest.Node)]).Contains(node);
     private HashSet<Node>? _bones;
+    /// <summary>How the model at rest scales what a node holds, or null for a node that is not its own.</summary>
+    internal Vector3? RestScale(Node node)
+    {
+        foreach (var (id, rest) in _poses)
+            if (rest.Node == node)
+                return HitboxFit.AxisLengths(Matrix4x4.CreateScale(Rig.Scale[id]) * Matrix4x4.CreateFromQuaternion(Rig.Rotation[id]) * Rig.ParentRest(id));
+        return null;
+    }
     internal AnimationRig Rig { get; }
     /// <summary>The pose of the skins, over the model's own rest.</summary>
     internal AnimationPose Pose { get; }

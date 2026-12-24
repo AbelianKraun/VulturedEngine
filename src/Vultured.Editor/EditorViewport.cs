@@ -70,8 +70,8 @@ internal sealed partial class EditorApp
             if (target.Runtime.Sprite is { } sprite) DrawSpriteOutline(target, sprite);
             if (target.Components?.Camera2D is { } flat) DrawCamera2D(target, flat);
             if (target.Runtime.Tilemap?.LocalBox is { } tiles) DrawFlatBox(target, tiles, new Vector4(0.37f, 0.82f, 1, 0.95f));
-            if (target.MeshRenderer?.Mesh is { } mesh)
-                DebugDraw.Box(mesh.LocalBox.Transform(target.WorldMatrix), new Vector4(0.37f, 0.82f, 1, 0.95f));
+            if (PosedMesh.Place(target) is { } mesh)
+                DebugDraw.Box(mesh.Box.Transform(mesh.World), new Vector4(0.37f, 0.82f, 1, 0.95f));
         }
 
         // The gizmo also starts with Ctrl or Ctrl+Shift held, which snap; elsewhere those keys change the selection.
@@ -162,8 +162,8 @@ internal sealed partial class EditorApp
             var passed = View2D && node.MeshRenderer is null && (node.Components?.Tilemap is not null || node.Components?.Sprite is { } sprite
                 && _sceneViewState.Skips(SpriteLayers.Contains(sprite.SortingLayer) ? sprite.SortingLayer : SortingLayers.Default));
             passed |= View2D && node.Components?.Sprite is not null && SpriteEditing.Rectangle(_editScene, node) is { } box && SpriteEditing.Surrounds(node, box, low, high);
-            var bounds = node.MeshRenderer?.Mesh?.LocalBox ?? node.Runtime.Sprite?.LocalBox ?? node.Runtime.Tilemap?.LocalBox ?? new Aabb(Vector3.Zero, Vector3.Zero);
-            if (!passed && owner.Parent is not null && ViewportSelection.Intersects(_viewCamera, size, min, max, bounds, node.WorldMatrix))
+            var (bounds, world) = PosedMesh.Place(node) ?? (node.Runtime.Sprite?.LocalBox ?? node.Runtime.Tilemap?.LocalBox ?? new Aabb(Vector3.Zero, Vector3.Zero), node.WorldMatrix);
+            if (!passed && owner.Parent is not null && ViewportSelection.Intersects(_viewCamera, size, min, max, bounds, world))
                 found.Add(owner.Id);
             foreach (var child in node.Children) Visit(child, owner);
         }

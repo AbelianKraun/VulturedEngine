@@ -11,6 +11,9 @@ public static class HitboxFit
     /// <summary>Share of the vertices at each end that a shape leaves out, since the skin of a joint reaches into its neighbours.</summary>
     private const float Trim = 0.02f;
 
+    /// <summary>Share of the skin of a limb that its capsule is as thick as.</summary>
+    private const float LimbShare = 0.9f;
+
     private static readonly string[] Details = ["finger", "thumb", "index", "middle", "ring", "pinky", "little", "toe", "eye", "jaw", "brow", "lip", "tongue", "teeth", "twist", "roll"];
     private static readonly string[] Loose = ["hair", "cape", "cloth", "skirt", "ponytail", "strap", "ribbon", "scarf"];
 
@@ -116,7 +119,7 @@ public static class HitboxFit
             if (!skinned || group == HitboxGroups.Body)
                 return settings.With(ColliderFit.ToMesh(new() { Shape = BodyShape.Box, OffsetRotation = skinned ? upright : Quaternion.Identity }, Mesh(points, skinned ? upright : Quaternion.Identity)));
             var along = Turn(Along(bone, points));
-            return settings.With(ColliderFit.ToMesh(new() { Shape = BodyShape.Capsule, OffsetRotation = along }, Mesh(points, along)));
+            return settings.With(ColliderFit.ToMesh(new() { Shape = BodyShape.Capsule, OffsetRotation = along }, Mesh(points, along, limb: true)));
         }
 
         // The way to the next bone, or the longest way through the skin where there is none.
@@ -173,12 +176,25 @@ public static class HitboxFit
         return new(min, max);
     }
 
-    /// <summary>The points without the outliers along the axes of <paramref name="turn"/>.</summary>
-    private static MeshData Mesh(List<Vector3> points, Quaternion turn)
+    /// <summary>
+    /// The points without the outliers along the axes of <paramref name="turn"/>. Those of a <paramref name="limb"/> that
+    /// stand out from it, such as a boot or a spike, come in to where most of the skin is.
+    /// </summary>
+    private static MeshData Mesh(List<Vector3> points, Quaternion turn, bool limb = false)
     {
         var back = Quaternion.Conjugate(turn);
         var turned = points.Select(point => Vector3.Transform(point, back)).ToArray();
         var box = Trimmed(turned);
+        if (limb)
+        {
+            var middle = new Vector2(box.Center.X, box.Center.Z);
+            var reach = turned.Select(point => Vector2.Distance(new(point.X, point.Z), middle)).Order().ElementAt((int)(turned.Length * LimbShare));
+            for (var index = 0; index < turned.Length; index++)
+            {
+                var way = new Vector2(turned[index].X, turned[index].Z) - middle;
+                if (way.Length() > reach) turned[index] = new(middle.X + way.X * reach / way.Length(), turned[index].Y, middle.Y + way.Y * reach / way.Length());
+            }
+        }
         var mesh = new MeshData();
         foreach (var point in turned)
             mesh.Vertices.Add(new(Vector3.Transform(Vector3.Clamp(point, box.Min, box.Max), turn), Vector3.UnitY, default, default));

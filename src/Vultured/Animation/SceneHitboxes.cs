@@ -45,6 +45,7 @@ public sealed class SceneHitboxes
     private sealed class Body
     {
         public required HitboxesSettings Settings;
+        /// <summary>The hitboxes that are on. Unscale takes the scale the bone has at rest out of its matrix.</summary>
         public required (HitboxSettings Hitbox, Node Bone, Vector3 Unscale)[] Shapes;
         public required bool Valid;
         /// <summary>How far a hitbox reaches from its bone, in metres of the model.</summary>
@@ -55,12 +56,18 @@ public sealed class SceneHitboxes
     }
 
     private readonly Scene _scene;
+    /// <summary>The model a bone belongs to.</summary>
+    private readonly Func<Node, ModelInstance?> _model;
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<Node, Body> _bodies = new();
     private readonly List<Node> _nodes = [];
     private readonly List<HitboxHit> _hits = [];
     private long _nodesAt = -1;
 
-    internal SceneHitboxes(Scene scene) => _scene = scene;
+    internal SceneHitboxes(Scene scene, Func<Node, ModelInstance?>? model = null)
+    {
+        _scene = scene;
+        _model = model ?? (bone => Animator(bone)?.Model);
+    }
 
     /// <summary>The first hitbox along a ray.</summary>
     /// <param name="direction">Any length; distances are in metres.</param>
@@ -301,9 +308,7 @@ public sealed class SceneHitboxes
         var reach = 0f;
         if (valid)
         {
-            // The bones are where they were first found while the scene around them changes, whatever pose they are in.
             Matrix4x4.Invert(node.WorldMatrix, out var back);
-            var before = told ? body!.Shapes : [];
             foreach (var hitbox in settings.Shapes ?? [])
             {
                 if (!hitbox.Enabled) continue;
@@ -313,8 +318,8 @@ public sealed class SceneHitboxes
                     if (!told) Log.Write(LogLevel.Warning, $"Hitboxes on '{node.Name}': there is no bone '{hitbox.Bone}' for '{hitbox.Name}'.", new(LogTopic.Game, node));
                     continue;
                 }
-                var old = Array.Find(before, entry => entry.Hitbox == hitbox && entry.Bone == bone);
-                shapes.Add((hitbox, bone, old.Bone is not null ? old.Unscale : bone == node ? Vector3.One : Vector3.One / Vector3.Max(HitboxFit.AxisLengths(bone.WorldMatrix * back), new(1e-6f))));
+                var rest = bone == node ? Vector3.One : _model(bone)?.RestScale(bone) ?? HitboxFit.AxisLengths(bone.WorldMatrix * back);
+                shapes.Add((hitbox, bone, Vector3.One / Vector3.Max(rest, new(1e-6f))));
                 reach = MathF.Max(reach, hitbox.Offset.Length() + Place(hitbox).Bounds.Radius);
             }
         }

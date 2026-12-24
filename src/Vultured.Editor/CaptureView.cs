@@ -201,7 +201,7 @@ internal static class CaptureView
     {
         if (IsWhole(node)) return EditorApp.WorldBounds([node], camera);
         var bounds = Aabb.Empty;
-        if (node.MeshRenderer?.Mesh is { } mesh) bounds = bounds.Encapsulate(mesh.LocalBox.Transform(node.WorldMatrix));
+        if (PosedMesh.Place(node) is { } mesh) bounds = bounds.Encapsulate(mesh.Box.Transform(mesh.World));
         if (node.Runtime.Sprite is { } sprite) bounds = bounds.Encapsulate(sprite.LocalBox.Transform(node.WorldMatrix).Moved(camera?.ParallaxShift(sprite.Settings) ?? default));
         if (node.Runtime.WorldCanvas?.Quad is { } canvas) bounds = bounds.Encapsulate(canvas.LocalBox.Transform(node.WorldMatrix));
         if (node.Runtime.Tilemap?.LocalBox is { } tiles) bounds = bounds.Encapsulate(tiles.Transform(node.WorldMatrix));
