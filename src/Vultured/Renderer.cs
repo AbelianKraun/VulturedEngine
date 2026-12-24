@@ -188,7 +188,7 @@ public sealed unsafe partial class Renderer : IDisposable
         [FieldOffset(112)] public Vector4 MirrorFallback;
     }
 
-    private const uint EffectPushBytes = 128;
+    internal const uint EffectPushBytes = 128;
     private const uint BaseObjectPushBytes = 52;
     private const uint ToonObjectPushBytes = 96;
     private const uint ToonRampBinding = 5 + MaterialLayerMaps.Count;
@@ -356,60 +356,9 @@ public sealed unsafe partial class Renderer : IDisposable
         var tessellationStages = gd.SupportsTessellation
             ? ShaderStageFlags.TessellationControlBit | ShaderStageFlags.TessellationEvaluationBit
             : ShaderStageFlags.None;
-        _frameLayout = CreateSetLayout(
-            (DescriptorType.UniformBuffer, AllStages | ShaderStageFlags.ComputeBit | tessellationStages),
-            (DescriptorType.CombinedImageSampler, FogLightStages),
-            (DescriptorType.StorageBuffer, ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit | tessellationStages), // 2: per-object data (instancing).
-            (DescriptorType.StorageBuffer, FogLightStages), // 3: lights.
-            (DescriptorType.StorageBuffer, FogLightStages), // 4: cluster ranges.
-            (DescriptorType.StorageBuffer, FogLightStages), // 5: cluster light indices.
-            // Image-based lighting.
-            (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),  // 6: opaque refraction snapshot.
-            (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),  // 7: prefiltered specular cube.
-            (DescriptorType.CombinedImageSampler, FogLightStages),                 // 8: irradiance cube.
-            (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),  // 9: BRDF table.
-            // Light cookies, area-light images and the LTC tables (see LightImages).
-            (DescriptorType.CombinedImageSampler, FogLightStages),                 // 10: cookie and image array.
-            (DescriptorType.CombinedImageSampler, FogLightStages),                 // 11: point cookie cube array.
-            (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),  // 12: LTC matrix and magnitude tables.
-            (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),  // 13: opaque scene depth.
-            (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),  // 14: cloud shape noise volume.
-            (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),  // 15: cloud detail noise volume.
-            (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),  // 16: atmosphere sky view.
-            (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),  // 17: aerial radiance.
-            (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),  // 18: aerial transmittance.
-            (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),  // 19: integrated fog volume.
-            (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),  // 20: GTAO.
-            (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),  // 21: SSR.
-            (DescriptorType.CombinedImageSampler, AllStages),                      // 22: precipitation depth.
-            (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),  // 23: RT shadow visibility.
-            (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),  // 24: prepass depth for ray effects.
-            (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),  // 25: probe irradiance.
-            (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),  // 26: probe distance moments.
-            (DescriptorType.CombinedImageSampler, AllStages),                     // 27: probe relocation and classification.
-            (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),  // 28: RT reflections.
-            (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),  // 29: point, spot and area shadow atlas.
-            (DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit),         // 30: visible decals.
-            (DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit),         // 31: decal tile lists.
-            (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),  // 32: decal albedo layers.
-            (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),  // 33: decal normal layers.
-            (DescriptorType.CombinedImageSampler, FogLightStages),                 // 34: projector shadow atlas.
-            (DescriptorType.CombinedImageSampler, FogLightStages),                 // 35–38: projector sources.
-            (DescriptorType.CombinedImageSampler, FogLightStages),
-            (DescriptorType.CombinedImageSampler, FogLightStages),
-            (DescriptorType.CombinedImageSampler, FogLightStages),
-            (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),  // 39: the shadow atlas as plain depth.
-            (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit | ShaderStageFlags.ComputeBit), // 40: reflection probe pictures.
-            (DescriptorType.StorageBuffer, FogLightStages)); // 41: light profile tables.
-        var materialBindings = new (DescriptorType, ShaderStageFlags)[LayerDataBinding + 1];
-        Array.Fill(materialBindings, (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit));
-        for (var binding = 0; binding < 5; binding++)
-            materialBindings[binding].Item2 = AllStages;
-        materialBindings[HeightMapBinding].Item2 |= tessellationStages & ShaderStageFlags.TessellationEvaluationBit;
-        materialBindings[LightmapUvsBindingSlot] = (DescriptorType.StorageBuffer, ShaderStageFlags.VertexBit);
-        materialBindings[LayerDataBinding] = (DescriptorType.StorageBuffer, AllStages);
-        _materialLayout = CreateSetLayout(materialBindings);
-        _customParametersLayout = CreateCustomParametersLayout();
+        _frameLayout = CreateSetLayout(FrameBindings(tessellationStages));
+        _materialLayout = CreateSetLayout(MaterialBindings(tessellationStages));
+        _customParametersLayout = CreateSetLayout(CustomParameterBindings());
         CreateCustomPostLayout();
         _descriptorPool = CreateDescriptorPool();
 
@@ -427,8 +376,7 @@ public sealed unsafe partial class Renderer : IDisposable
 
         // The flame block is the largest (mat4 + 4 vec4).
         var pushConstants = new PushConstantRange(AllStages, 0, EffectPushBytes);
-        _mirrorLayout = CreateSetLayout((DescriptorType.UniformBuffer, ShaderStageFlags.FragmentBit),
-            (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit));
+        _mirrorLayout = CreateSetLayout(MirrorBindings);
         _gd.SetName(_mirrorLayout, "Planar reflection material layout");
         var setLayouts = stackalloc DescriptorSetLayout[] { _frameLayout, _materialLayout, _customParametersLayout, _mirrorLayout };
         var layoutInfo = new PipelineLayoutCreateInfo
@@ -752,9 +700,9 @@ public sealed unsafe partial class Renderer : IDisposable
         };
         var presented = _swapchain.Khr.QueuePresent(_gd.Queue, in present);
         Timings.Lap("Present", lap);
-        if (presented is Result.ErrorOutOfDateKhr or Result.SuboptimalKhr || _resized)
+        if (_swapchain.MustReplace(acquired, presented, _resized, _window.FramebufferSize))
             RecreateSwapchain();
-        else
+        else if (presented != Result.SuboptimalKhr)
             presented.ThrowOnError("vkQueuePresentKHR");
 
         _frameIndex = (_frameIndex + 1) % FramesInFlight;

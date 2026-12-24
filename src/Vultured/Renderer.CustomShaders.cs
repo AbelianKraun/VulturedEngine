@@ -27,14 +27,6 @@ public sealed unsafe partial class Renderer
     internal int ShaderParameterSets => _parameterBindings.Count;
     public int CustomPostPassCount => _beforeToneMapping.Count + _afterToneMapping.Count;
 
-    private DescriptorSetLayout CreateCustomParametersLayout()
-    {
-        Span<(DescriptorType, ShaderStageFlags)> bindings = stackalloc (DescriptorType, ShaderStageFlags)[1 + ShaderParameters.MaxTextures];
-        bindings.Fill((DescriptorType.CombinedImageSampler, AllStages));
-        bindings[0] = (DescriptorType.UniformBuffer, AllStages);
-        return CreateSetLayout(bindings);
-    }
-
     private void CreateCustomPostLayout()
     {
         var image = (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit);

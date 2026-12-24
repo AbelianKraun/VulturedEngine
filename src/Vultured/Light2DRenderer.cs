@@ -15,6 +15,14 @@ internal sealed unsafe class Light2DRenderer : IDisposable
         public DescriptorSet Set;
     }
 
+    /// <summary>Lights, outline points and shadow rows, as set 2.</summary>
+    internal static readonly (DescriptorType Type, ShaderStageFlags Stages)[] Bindings =
+    [
+        (DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit),
+        (DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit),
+        (DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),
+    ];
+
     private readonly GraphicsDevice _gd;
     private readonly DescriptorSetLayout _setLayout;
     private readonly List<Slot> _slots = [];
@@ -34,13 +42,9 @@ internal sealed unsafe class Light2DRenderer : IDisposable
     public Light2DRenderer(GraphicsDevice gd, DescriptorSetLayout frame, DescriptorSetLayout material, PushConstantRange pushConstants)
     {
         _gd = gd;
-        var bindings = stackalloc DescriptorSetLayoutBinding[]
-        {
-            new(0, DescriptorType.StorageBuffer, 1, ShaderStageFlags.FragmentBit),
-            new(1, DescriptorType.StorageBuffer, 1, ShaderStageFlags.FragmentBit),
-            new(2, DescriptorType.CombinedImageSampler, 1, ShaderStageFlags.FragmentBit),
-        };
-        var setInfo = new DescriptorSetLayoutCreateInfo { SType = StructureType.DescriptorSetLayoutCreateInfo, BindingCount = 3, PBindings = bindings };
+        var bindings = stackalloc DescriptorSetLayoutBinding[Bindings.Length];
+        for (var i = 0; i < Bindings.Length; i++) bindings[i] = new((uint)i, Bindings[i].Type, 1, Bindings[i].Stages);
+        var setInfo = new DescriptorSetLayoutCreateInfo { SType = StructureType.DescriptorSetLayoutCreateInfo, BindingCount = (uint)Bindings.Length, PBindings = bindings };
         gd.Vk.CreateDescriptorSetLayout(gd.Device, in setInfo, null, out _setLayout).ThrowOnError("vkCreateDescriptorSetLayout (2D lights)");
         var sets = stackalloc[] { frame, material, _setLayout };
         var info = new PipelineLayoutCreateInfo

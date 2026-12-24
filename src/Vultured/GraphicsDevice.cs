@@ -320,7 +320,9 @@ public sealed unsafe partial class GraphicsDevice : IDisposable
                 createInfo.PpEnabledLayerNames = layers;
                 createInfo.PNext = &messengerInfo;
             }
-            Vk.CreateInstance(in createInfo, null, out var instance).ThrowOnError("vkCreateInstance");
+            var created = Vk.CreateInstance(in createInfo, null, out var instance);
+            if (created == Result.ErrorIncompatibleDriver) throw DeviceRequirements.NoDriver();
+            created.ThrowOnError("vkCreateInstance");
             return instance;
         }
         finally
@@ -339,18 +341,36 @@ public sealed unsafe partial class GraphicsDevice : IDisposable
         fixed (PhysicalDevice* p = devices)
             Vk.EnumeratePhysicalDevices(Instance, ref count, p).ThrowOnError("vkEnumeratePhysicalDevices");
 
-        (PhysicalDevice Device, uint Family, bool Compute, string Name)? best = null;
-        foreach (var device in devices)
-        {
-            Vk.GetPhysicalDeviceProperties(device, out var properties);
-            if (properties.ApiVersion < (uint)Vk.Version13) continue;
-            if (FindQueueFamily(device) is not { } queue) continue;
+        var capabilities = Array.ConvertAll(devices, ReadCapabilities);
+        var chosen = DeviceRequirements.Choose(capabilities, Environment.GetEnvironmentVariable(DeviceRequirements.Override) == "1");
+        var queue = FindQueueFamily(devices[chosen])!.Value;
+        return (devices[chosen], queue.Family, queue.Compute, capabilities[chosen].Name);
+    }
 
-            var candidate = (device, queue.Family, queue.Compute, SilkMarshal.PtrToString((nint)properties.DeviceName) ?? "unknown");
-            if (properties.DeviceType == PhysicalDeviceType.DiscreteGpu) return candidate;
-            best ??= candidate;
+    private GpuCapabilities ReadCapabilities(PhysicalDevice device)
+    {
+        Vk.GetPhysicalDeviceProperties(device, out var properties);
+        Vk.GetPhysicalDeviceFeatures(device, out var features);
+        var formats = new Dictionary<Format, FormatFeatureFlags>();
+        foreach (var (format, _) in DeviceRequirements.Formats)
+        {
+            Vk.GetPhysicalDeviceFormatProperties(device, format, out var uses);
+            formats[format] = uses.OptimalTilingFeatures;
         }
-        return best ?? throw new VulkanException("No Vulkan 1.3 GPU provides a graphics and compute queue that can present to this window.");
+        // Only a GPU that shows pictures in this window can be asked about it.
+        var hasQueue = FindQueueFamily(device) is not null;
+        SurfaceCapabilitiesKHR surface = default;
+        if (hasQueue)
+            KhrSurface.GetPhysicalDeviceSurfaceCapabilities(device, Surface, out surface).ThrowOnError("vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
+        var version = (Silk.NET.Core.Version32)properties.ApiVersion;
+        return new GpuCapabilities
+        {
+            Name = SilkMarshal.PtrToString((nint)properties.DeviceName) ?? "unknown",
+            Discrete = properties.DeviceType == PhysicalDeviceType.DiscreteGpu,
+            ApiVersion = new Version((int)version.Major, (int)version.Minor),
+            HasQueue = hasQueue, Extensions = DeviceExtensions(device), Features = features, Limits = properties.Limits,
+            Formats = formats, WindowUsage = surface.SupportedUsageFlags,
+        };
     }
 
     private (uint Family, bool Compute)? FindQueueFamily(PhysicalDevice device)
@@ -373,16 +393,16 @@ public sealed unsafe partial class GraphicsDevice : IDisposable
 
     private bool _enableRayQuery;
 
-    private HashSet<string> DeviceExtensions()
+    private HashSet<string> DeviceExtensions(PhysicalDevice device)
     {
         uint count = 0;
-        Vk.EnumerateDeviceExtensionProperties(PhysicalDevice, (byte*)null, &count, null)
+        Vk.EnumerateDeviceExtensionProperties(device, (byte*)null, &count, null)
             .ThrowOnError("vkEnumerateDeviceExtensionProperties");
         var properties = new ExtensionProperties[count];
         var names = new HashSet<string>();
         fixed (ExtensionProperties* extensions = properties)
         {
-            Vk.EnumerateDeviceExtensionProperties(PhysicalDevice, (byte*)null, &count, extensions)
+            Vk.EnumerateDeviceExtensionProperties(device, (byte*)null, &count, extensions)
                 .ThrowOnError("vkEnumerateDeviceExtensionProperties");
             for (var i = 0; i < count; i++)
                 names.Add(SilkMarshal.PtrToString((nint)extensions[i].ExtensionName)!);
@@ -423,7 +443,7 @@ public sealed unsafe partial class GraphicsDevice : IDisposable
         MaxSampleCount = HighestSampleCount(
             properties.Limits.FramebufferColorSampleCounts & properties.Limits.FramebufferDepthSampleCounts);
 
-        var availableExtensions = DeviceExtensions();
+        var availableExtensions = DeviceExtensions(PhysicalDevice);
         string[] rayExtensions = ["VK_KHR_deferred_host_operations", "VK_KHR_acceleration_structure", "VK_KHR_ray_query"];
         var features12 = new PhysicalDeviceVulkan12Features { SType = StructureType.PhysicalDeviceVulkan12Features };
         var acceleration = new PhysicalDeviceAccelerationStructureFeaturesKHR

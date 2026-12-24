@@ -2,7 +2,7 @@
 
 ## Run the Sandbox
 
-Install the .NET 11 SDK and a Vulkan 1.3 graphics driver. On Windows, prepare the pinned FFmpeg dependency before building from source. For Linux and macOS native dependencies, see the [native target setup](EDITOR.md#prepare-the-targets-native-libraries).
+Install the .NET 11 SDK and a Vulkan 1.3 graphics driver. [GPU requirements](ANDROID.md#gpu-requirements) lists what the renderer needs. On Windows, prepare the pinned FFmpeg dependency before building from source. For Linux and macOS native dependencies, see the [native target setup](EDITOR.md#prepare-the-targets-native-libraries).
 
 From the repository root, run these commands on Windows.
 

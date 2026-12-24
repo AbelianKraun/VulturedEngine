@@ -13,12 +13,13 @@ public sealed unsafe class Swapchain : IDisposable
     public SwapchainKHR Handle => _handle;
     public KhrSwapchain Khr => _khr;
     public Format Format { get; }
-    public Extent2D Extent { get; private set; }
+    public Extent2D Extent => _plan.Extent;
     public Image[] Images { get; private set; } = [];
     public ImageView[] Views { get; private set; } = [];
 
     private readonly ColorSpaceKHR _colorSpace;
     private PresentModeKHR _presentMode;
+    private SwapchainPlan _plan;
 
     /// <param name="vsync">False presents as soon as a frame is ready (immediate, else mailbox), so frame rate is not capped.</param>
     public Swapchain(GraphicsDevice gd, Vector2D<int> framebufferSize, bool vsync = true)
@@ -67,40 +68,40 @@ public sealed unsafe class Swapchain : IDisposable
         fixed (SurfaceFormatKHR* p = formats)
             _gd.KhrSurface.GetPhysicalDeviceSurfaceFormats(_gd.PhysicalDevice, _gd.Surface, ref count, p);
 
-        foreach (var format in formats)
-            if (format is { Format: Format.B8G8R8A8Srgb, ColorSpace: ColorSpaceKHR.SpaceSrgbNonlinearKhr })
-                return format;
-        return formats[0];
+        return SwapchainPlan.ChooseFormat(formats);
     }
+
+    private SwapchainPlan Plan(Vector2D<int> framebufferSize)
+    {
+        _gd.KhrSurface.GetPhysicalDeviceSurfaceCapabilities(_gd.PhysicalDevice, _gd.Surface, out var surface)
+            .ThrowOnError("vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
+        return SwapchainPlan.For(in surface, new Extent2D((uint)framebufferSize.X, (uint)framebufferSize.Y));
+    }
+
+    /// <summary>See <see cref="SwapchainPlan.MustReplace"/>.</summary>
+    internal bool MustReplace(Result acquired, Result presented, bool resized, Vector2D<int> framebufferSize) =>
+        _plan.MustReplace(acquired, presented, resized, () => Plan(framebufferSize));
 
     private void Create(Vector2D<int> framebufferSize)
     {
-        _gd.KhrSurface.GetPhysicalDeviceSurfaceCapabilities(_gd.PhysicalDevice, _gd.Surface, out var caps)
-            .ThrowOnError("vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
-
-        Extent = caps.CurrentExtent.Width != uint.MaxValue
-            ? caps.CurrentExtent
-            : new Extent2D(
-                Math.Clamp((uint)framebufferSize.X, caps.MinImageExtent.Width, caps.MaxImageExtent.Width),
-                Math.Clamp((uint)framebufferSize.Y, caps.MinImageExtent.Height, caps.MaxImageExtent.Height));
-
-        var imageCount = caps.MinImageCount + 1;
-        if (caps.MaxImageCount > 0) imageCount = Math.Min(imageCount, caps.MaxImageCount);
+        _plan = Plan(framebufferSize);
+        if (_plan.Transform != SurfaceTransformFlagsKHR.IdentityBitKhr)
+            Log.Warning($"The display does not turn pictures itself ({_plan.Transform}): the game may show sideways.");
 
         var old = _handle;
         var createInfo = new SwapchainCreateInfoKHR
         {
             SType = StructureType.SwapchainCreateInfoKhr,
             Surface = _gd.Surface,
-            MinImageCount = imageCount,
+            MinImageCount = _plan.ImageCount,
             ImageFormat = Format,
             ImageColorSpace = _colorSpace,
             ImageExtent = Extent,
             ImageArrayLayers = 1,
             ImageUsage = ImageUsageFlags.ColorAttachmentBit | ImageUsageFlags.TransferSrcBit,
             ImageSharingMode = SharingMode.Exclusive,
-            PreTransform = caps.CurrentTransform,
-            CompositeAlpha = CompositeAlphaFlagsKHR.OpaqueBitKhr,
+            PreTransform = _plan.Transform,
+            CompositeAlpha = _plan.CompositeAlpha,
             PresentMode = _presentMode,
             Clipped = true,
             OldSwapchain = old,

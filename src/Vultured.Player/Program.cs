@@ -49,6 +49,11 @@ try
     }
     finally { temporary.Delete(recursive: true); }
 }
+catch (UnsupportedGpuException error)
+{
+    Console.Error.WriteLine(error.Message);
+    return 1;
+}
 catch (Exception error)
 {
     Console.Error.WriteLine(error);
