@@ -80,6 +80,10 @@ public sealed class Breakable
         }
     }
 
+    /// <summary>Its fracture was missing and has turned up.</summary>
+    /// <returns>Whether it looks for it again.</returns>
+    internal bool LookAgain() => _missing && _loaded is null && !(_missing = false);
+
     /// <summary>Whether pieces have come off.</summary>
     public bool IsBroken => Rest is not null;
     public int PieceCount => Fracture?.Pieces.Count ?? 0;

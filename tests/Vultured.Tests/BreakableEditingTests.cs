@@ -58,6 +58,25 @@ public sealed class BreakableEditingTests : IDisposable
     }
 
     [Fact]
+    public async Task Another_mesh_does_not_write_over_the_pieces_of_the_first()
+    {
+        await Call("mesh_fracture", new { scene = "Main", nodeId = _wall, pieces = 6 });
+        var key = Saved().Fracture!;
+        // A copy of the wall that shows another mesh still names the pieces of the wall.
+        var copy = new Node("Ball") { Components = new() { MeshRenderer = new() { Mesh = "builtin:Sphere" }, Breakable = Saved() } };
+        _project.Edit("Main", null, scene => scene.Root.Add(copy).Id);
+        await Call("mesh_fracture", new { scene = "Main", nodeId = copy.Id, pieces = 6 });
+        var other = SceneEditing.Find(_project.Load("Main").Scene, copy.Id).Components!.Breakable!.Fracture!;
+        Assert.NotEqual(key, other);
+        Assert.Equal(("builtin:Cube", "builtin:Sphere"), (_assets.ReadFracture(key).Source, _assets.ReadFracture(other).Source));
+
+        // Nor does a file at its own place that came from something else.
+        File.Copy(_assets.TextureFile(key), _assets.TextureFile(other), overwrite: true);
+        await Call("mesh_fracture", new { scene = "Main", nodeId = copy.Id, pieces = 6 });
+        Assert.Equal("builtin:Cube", _assets.ReadFracture(other).Source);
+    }
+
+    [Fact]
     public async Task A_build_ships_the_pieces()
     {
         await Call("mesh_fracture", new { scene = "Main", nodeId = _wall, pieces = 6 });

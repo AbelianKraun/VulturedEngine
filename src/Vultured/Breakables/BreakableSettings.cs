@@ -27,8 +27,8 @@ public sealed record BreakableSettings
     /// <summary>Metres around a hit over which it fades to nothing.</summary>
     public float Radius { get; init; } = 0.5f;
     /// <summary>
-    /// The share of <see cref="Strength"/> from which a hit leaves damage that later hits add to. Weaker ones, such as the
-    /// weight of what rests on it, do nothing. At 1 only a hit that breaks something counts.
+    /// The share of <see cref="Strength"/> from which a hit leaves damage that later hits add to. Weaker ones do
+    /// nothing, and neither does the weight of what lies on it. At 1 only a hit that breaks something counts.
     /// </summary>
     public float DamageThreshold { get; init; } = 0.3f;
 

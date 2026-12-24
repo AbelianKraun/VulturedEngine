@@ -446,7 +446,7 @@ public sealed class SaveGames
 
     private static void Apply(Running running, SavedScene saved)
     {
-        running.Scene.GroundMarks.Restore(saved.GroundMarks);
+        running.Scene.GroundMarks.Restore(saved.TakeGroundMarks());
         var nodes = Repopulate(running, saved);
         var found = new List<(Node Node, SavedNode Saved)>();
         foreach (var item in saved.Nodes)
@@ -459,7 +459,12 @@ public sealed class SaveGames
         // World poses are right only now, once every parent is in place.
         foreach (var (node, item) in found) running.App.RestoreMotion(node, item.Pose is not null, item.Motion);
         foreach (var (node, item) in found)
-            if (item.Breakage is { } breakage) running.App.GetBreakable(node)?.ReadState(breakage.Count == 0 ? null : breakage);
+        {
+            if (item.Breakage is not { } breakage || running.App.GetBreakable(node) is not { } breakable) continue;
+            breakable.ReadState(breakage.Count == 0 ? null : breakage);
+            // One that lay in pieces had no body to take its speed.
+            running.App.RestoreMotion(node, moved: false, item.Motion);
+        }
 
         var scripts = new List<(Behaviour Script, SavedScript Saved)>();
         foreach (var (node, item) in found)
@@ -488,6 +493,7 @@ public sealed class SaveGames
     {
         Drain();
         var file = ReadFile(slot.ToLowerInvariant());
+        foreach (var scene in file.Scenes) scene.Unpack();
         if (file.Info.Version > Version)
             throw new InvalidDataException($"It has version {file.Info.Version}, newer than this game's {Version}.");
         if (file.Info.Version == Version) return file;

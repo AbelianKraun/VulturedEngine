@@ -49,7 +49,13 @@ internal sealed class SceneBreakables(Scene scene)
         (_app, Notify, ResolveMaterial, Broken, _edits) = (null, null, null, null, -1);
     }
 
-    public void Register(string name, FractureData data) => _registered[name] = data;
+    public void Register(string name, FractureData data)
+    {
+        _registered[name] = data;
+        // An object of the scene file may have asked for the name before a script gave it.
+        foreach (var breakable in _all)
+            if (breakable.Settings.Fracture == name && breakable.LookAgain()) breakable.Whole();
+    }
 
     public FractureData? Resolve(string key)
     {
@@ -250,7 +256,7 @@ internal sealed class SceneBreakables(Scene scene)
         if (leaving.Count == 0) return 0;
 
         var (owner, data) = (from.Owner, from.Data);
-        var density = from is { IsDebris: false, Body: { IsFree: true } whole } ? whole.Mass / MathF.Max(1e-9f, from.Pieces.Sum(from.VolumeOf)) : from.Settings.Density;
+        var density = from.Body is { IsFree: true } whole ? whole.Mass / MathF.Max(1e-9f, from.Pieces.Sum(from.VolumeOf)) : from.Settings.Density;
         var shares = from.Pieces.Zip(share).ToDictionary(static pair => pair.First, static pair => pair.Second);
         var weight = leaving.Sum(island => island.Sum(piece => shares[piece] * from.VolumeOf(piece) * density));
         var (_, turned) = from.Pose;
@@ -288,7 +294,9 @@ internal sealed class SceneBreakables(Scene scene)
         }
         // What follows may find this change, which was the scene's own.
         var broken = new BreakEvent(owner, point, impulse, [.. leaving.SelectMany(static island => island).Order()], came, by, from.IsDebris ? from.Node : null);
-        _app?.Surfaces.Break(from.Settings.Surface ?? owner.Node.Components?.Body?.Surface, point, -impulse, impulse.Length() / from.Settings.Strength, owner.Node, by);
+        // A script can break it without a hit, which sounds in full.
+        var loudness = impulse == Vector3.Zero ? 1 : Math.Clamp(impulse.Length() / from.Settings.Strength, 0.3f, 1);
+        _app?.Surfaces.Break(from.Settings.Surface ?? owner.Node.Components?.Body?.Surface, point, -impulse, loudness, owner.Node, by);
         owner.Raise(broken);
         Notify?.Invoke(broken);
         Broken?.Invoke(broken);

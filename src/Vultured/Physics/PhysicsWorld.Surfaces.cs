@@ -37,9 +37,10 @@ public sealed unsafe partial class PhysicsWorld
         ResetFiltering(body);
     }
 
-    /// <summary>Before a step: a type that a script replaced changes the materials that name it, and bodies keep the speed they come with.</summary>
     /// <summary>Keeps the motion of every body before a step, for those who ask after a contact.</summary>
     internal bool KeepsMotion { get; set; }
+
+    /// <summary>Before a step: a type that a script replaced changes the materials that name it, and bodies keep the speed they come with.</summary>
 
     private void PrepareSurfaces()
     {

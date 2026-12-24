@@ -24,7 +24,7 @@ The mesh must be closed and have a thickness: a flat plane has nothing to break.
 | **Strength** (N·s) | The impulse that tears off the piece it hits. A 5 kg ball that stops from 10 m/s gives 50 |
 | **Chunk strength** | How much longer the bonds inside a chunk hold than those between chunks |
 | **Radius** | The distance around a hit over which it fades to nothing |
-| **Damage threshold** | The share of the strength from which a hit leaves damage. Hits above it add up until something breaks; weaker ones, such as the weight of what rests on it, do nothing |
+| **Damage threshold** | The share of the strength from which a hit leaves damage. Hits above it add up until something breaks; weaker ones do nothing. What lies on it does no damage, however heavy it is |
 | **Anchored sides** | Pieces on these sides stay, with everything that still hangs on them. The rest falls |
 | **Density** | Of the pieces. The pieces of a dynamic body share its mass instead |
 | **Surface type** | What the pieces are made of, when it is not that of the body |

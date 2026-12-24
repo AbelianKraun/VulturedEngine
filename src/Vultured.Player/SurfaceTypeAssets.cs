@@ -20,6 +20,7 @@ internal sealed partial class ProjectAssets
         foreach (var sounds in new[] { type.Footsteps, type.Impacts, type.Slides, type.Breaks }) ValidateSounds(sounds);
         ValidatePrefab(type.ImpactPrefab);
         ValidatePrefab(type.FootstepPrefab);
+        ValidatePrefab(type.BreakPrefab);
         ValidateDecal(type.ImpactDecal);
         var path = TextureFile(key);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);

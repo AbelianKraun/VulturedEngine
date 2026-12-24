@@ -9,7 +9,7 @@ namespace Vultured.Editor;
 internal static class BreakableEditing
 {
     /// <summary>Cuts the mesh of a node and saves the pieces, beside its model unless <paramref name="key"/> says otherwise.</summary>
-    /// <remarks>An object of another size gets a file of its own, so that the pieces of the first one stay.</remarks>
+    /// <remarks>Another mesh, or an object of another size, gets a file of its own, so that the pieces of the first one stay.</remarks>
     /// <exception cref="ArgumentException">The node draws no mesh, or its mesh cannot be cut with these settings.</exception>
     public static (string Key, FractureData Data) Fracture(Node node, ProjectAssets assets, FractureSettings settings, string? key)
     {
@@ -18,18 +18,20 @@ internal static class BreakableEditing
         settings = settings.For(node);
         if (key is null)
         {
-            var file = node.Components.Breakable?.Fracture is { } own && ProjectAssets.IsFracture(own) ? own : ProjectAssets.FractureKey(name);
+            var file = node.Components.Breakable?.Fracture is { } own && ProjectAssets.IsFracture(own) && Saved(own)?.Source == name ? own : ProjectAssets.FractureKey(name);
             key = file;
-            for (var number = 2; Size(key) is { } size && Vector3.Distance(size, settings.Scale!.Value) > 0.01f * size.Length(); number++)
+            for (var number = 2; Saved(key) is { } other && (other.Source != name || Differs(other.Settings.Scale ?? Vector3.One)); number++)
                 key = $"{file[..^FractureData.Extension.Length]}_{number}{FractureData.Extension}";
         }
         var data = FractureData.Create(mesh, settings, name);
         assets.WriteFracture(key, data, overwrite: true);
         return (key, data);
 
-        Vector3? Size(string file)
+        bool Differs(Vector3 size) => Vector3.Distance(size, settings.Scale!.Value) > 0.01f * size.Length();
+
+        FractureData? Saved(string file)
         {
-            try { return assets.ReadFracture(file).Settings.Scale ?? Vector3.One; }
+            try { return assets.ReadFracture(file); }
             catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { return null; }
         }
     }

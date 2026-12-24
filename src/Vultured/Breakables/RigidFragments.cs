@@ -78,6 +78,7 @@ internal sealed class RigidFragments(SceneBreakables breakables, Func<PhysicsWor
             // Only the pieces that are left decide; the ones a hit before this one broke off have bodies of their own.
             var target = fragment.IsDebris ? fragment : fragment.Owner.Whole();
             if (target is null) return;
+            impulse = Limit(contact, impulse);
             var (released, absorbed) = breakables.Strike(target, contact.Point, impulse, target.Settings.Radius, by.Owner, throws: false);
             if (released == 0 || !struck.IsStatic && !struck.IsKinematic || by is not { IsDynamic: true, IsDestroyed: false, IsKinematic: false }) return;
             // The solver stopped it at a wall that has given way: it goes on with what breaking did not take.
@@ -86,6 +87,23 @@ internal sealed class RigidFragments(SceneBreakables breakables, Func<PhysicsWor
             by.LinearVelocity = Vector3.Lerp(linear, by.LinearVelocity, share);
             by.AngularVelocity = Vector3.Lerp(angular, by.AngularVelocity, share);
         }
+    }
+
+    /// <summary>
+    /// The part of an impulse that stops what came at the other body. The rest carries weight: what lies on an object presses
+    /// in every step and would wear it down.
+    /// </summary>
+    private static Vector3 Limit(ContactImpulseEvent contact, Vector3 impulse)
+    {
+        var size = impulse.Length();
+        if (!(size > 0)) return impulse;
+        var (a, b) = (contact.A, contact.B);
+        var closing = MathF.Abs(Vector3.Dot(a.VelocityBefore(contact.Point) - b.VelocityBefore(contact.Point), impulse / size));
+        var inverse = Inverse(a) + Inverse(b);
+        // Twice what stops it: enough to throw it back as fast as it came.
+        return inverse > 0 ? impulse * MathF.Min(1, 2 * closing / inverse / size) : impulse;
+
+        static float Inverse(PhysicsBody body) => body is { IsDynamic: true, IsKinematic: false } ? 1 / body.Mass : 0;
     }
 
     private void OnBlast(Vector3 position, float radius, float impulse, uint layerMask, bool lineOfSight)
@@ -128,6 +146,7 @@ internal sealed class RigidFragment(PhysicsBody body) : IFragmentBody
     {
         if (body.IsDestroyed) return;
         var free = IsFree;
+        var (center, linear, angular) = (body.CenterOfMass, Linear, Angular);
         if (_authored is null)
         {
             _authored = [.. body.Colliders.Where(static collider => collider.Enabled)];
@@ -152,7 +171,12 @@ internal sealed class RigidFragment(PhysicsBody body) : IFragmentBody
         foreach (var collider in _authored)
             if (!collider.IsDestroyed) collider.Enabled = false;
         if (!free) return;
-        if (fragment.Pieces.Count > 0) body.Density = density;
+        if (fragment.Pieces.Count > 0)
+        {
+            body.Density = density;
+            // The middle of what is left goes on as it did while it was a point of the whole.
+            SetMotion(linear + Vector3.Cross(angular, body.CenterOfMass - center), angular);
+        }
         else (body.IsKinematic, _held) = (true, true);
     }
 

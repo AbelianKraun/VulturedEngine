@@ -184,6 +184,78 @@ public sealed class BreakableTests : IDisposable
     }
 
     [PhysXFact]
+    public void Weight_that_rests_on_an_object_does_not_wear_it_down()
+    {
+        // A table top with a box on it whose weight in one step is above the damage threshold.
+        var table = Wall(new() { AnchorSides = AnchorSides.Left | AnchorSides.Right });
+        table.Transform.Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2);
+        App.GetBody(table)!.SetPose(table.Transform.Position, table.Transform.Rotation);
+        var box = new Node("Safe") { Components = new() { Body = new() { Motion = BodyMotion.Dynamic, BoxSize = new(0.5f), Mass = 120 } } };
+        box.Transform.Position = new(0, 1.301f, 0);
+        App.Spawn(box);
+        Run(3);
+        Assert.False(App.GetBreakable(table)!.IsBroken);
+        Assert.Equal(0, App.GetBreakable(table)!.Damage);
+        Assert.InRange(box.Transform.Position.Y, 1.28f, 1.31f);
+
+        // Dropped from half a metre it goes through.
+        App.GetBody(box)!.SetPose(new(0, 1.8f, 0), Quaternion.Identity);
+        App.GetBody(box)!.WakeUp();
+        Run(1);
+        Assert.True(App.GetBreakable(table)!.IsBroken);
+    }
+
+    [PhysXFact]
+    public void Debris_that_breaks_again_keeps_its_mass()
+    {
+        App.Breakables.Register("slab", Slab);
+        var slab = new Node("Door")
+        {
+            Components = new() { MeshRenderer = new(), Body = new() { Motion = BodyMotion.Dynamic, BoxSize = new(2, 2, 0.1f), Mass = 20 }, Breakable = new() { Fracture = "slab", Density = 5000 } },
+        };
+        slab.Transform.Position = new(0, 50, 0);
+        App.Spawn(slab);
+        var breakable = App.GetBreakable(slab)!;
+        // A cut a little off the middle: the smaller half comes off in one part.
+        for (var x = -1f; x <= 1; x += 0.2f) breakable.Break(new(x, 50.2f, 0), 0.06f);
+        var part = _scene.Breakables.Debris.MaxBy(static debris => debris.Pieces.Count)!;
+        Assert.True(part.Pieces.Count > 3);
+        var before = part.Body!.Mass;
+        Assert.InRange(before, 2, 10);
+
+        var pieces = part.Pieces.ToHashSet();
+        _scene.Breakables.Cut(part, part.Pose.Position, 5, default);
+        var after = _scene.Breakables.Debris.Where(debris => debris.Pieces.TrueForAll(pieces.Contains)).Sum(static debris => debris.Body!.Mass);
+        Assert.InRange(after, before * 0.95f, before * 1.05f);
+    }
+
+    [PhysXFact]
+    public void The_largest_part_of_a_spinning_object_keeps_the_motion_of_its_place()
+    {
+        var crate = Box(new(0, 50, 0), new() { AnchorSides = AnchorSides.None });
+        var body = App.GetBody(crate)!;
+        body.AngularVelocity = new(0, 3, 0);
+        // A corner comes off, and the middle of what is left lies on the other side.
+        Assert.InRange(App.GetBreakable(crate)!.Break(new(0.5f, 50.5f, 0.5f), 0.4f), 1, 7);
+        var middle = body.CenterOfMass - new Vector3(0, 50, 0);
+        Assert.True(middle.Length() > 0.01f, $"{middle}");
+        var expected = Vector3.Cross(new(0, 3, 0), middle);
+        Assert.True(Vector3.Distance(expected, body.LinearVelocity) < 0.01f, $"{body.LinearVelocity} instead of {expected}");
+    }
+
+    [PhysXFact]
+    public void An_object_of_the_scene_file_breaks_once_a_script_registers_its_fracture()
+    {
+        var wall = new Node("Wall") { Components = new() { MeshRenderer = new(), Body = new() { BoxSize = new(2, 2, 0.1f) }, Breakable = new() { Fracture = "late" } } };
+        _scene.Root.Add(wall);
+        Run(0.1f);
+        Assert.Equal(0, App.GetBreakable(wall)!.PieceCount);
+        App.Breakables.Register("late", Slab);
+        Assert.Equal(40, App.GetBreakable(wall)!.PieceCount);
+        Assert.True(App.GetBreakable(wall)!.Shatter() > 0);
+    }
+
+    [PhysXFact]
     public void Anchors_keep_what_hangs_on_them_standing()
     {
         var wall = Wall(new() { AnchorSides = AnchorSides.Bottom });
@@ -374,7 +446,7 @@ public sealed class BreakableTests : IDisposable
     [PhysXFact]
     public void The_surface_sounds_and_throws_its_prefab()
     {
-        App.Surfaces.Types.Register("glass", new() { Breaks = new() { Clips = ["crash.wav"] }, BreakPrefab = "dust" });
+        App.Surfaces.Types.Register("glass", new() { Breaks = new() { Clips = ["crash.wav"], MinVolume = 1 }, BreakPrefab = "dust" });
         App.Prefabs.Register("dust", new Node("Dust"));
         var effects = new List<SurfaceEffect>();
         App.Surfaces.Played += effects.Add;
@@ -386,6 +458,11 @@ public sealed class BreakableTests : IDisposable
         Assert.Equal((SurfaceEffectKind.Break, "glass", "crash.wav"), (effect.Kind, effect.Surface!.Key, effect.Clip));
         Assert.Equal("Dust", effect.Prefab!.Name);
         Assert.Same(wall, effect.Node);
+        // A hit three times as strong as it needs is not louder than the file, and one without a hit is not silent.
+        Assert.Equal(1, effect.Volume);
+        effects.Clear();
+        App.GetBreakable(wall)!.Shatter();
+        Assert.Equal(1, Assert.Single(effects).Volume);
     }
 
     [PhysXFact]
@@ -417,6 +494,23 @@ public sealed class BreakableTests : IDisposable
         Assert.Equal(lying.Length, back.Count);
         Assert.All(lying, item => Assert.True(Vector3.Distance(item.Position, back[item.Pieces]) < 0.2f));
         Assert.Equal(attached.Length, App.GetBody(wall)!.Colliders.Count(collider => collider.Enabled));
+    }
+
+    [PhysXFact]
+    public async Task An_object_that_lay_in_pieces_gets_the_speed_of_the_save()
+    {
+        var crate = Box(new(0, 50, 0), new() { AnchorSides = AnchorSides.None });
+        crate.Components = crate.Components! with { Saveable = new() };
+        App.GetBody(crate)!.LinearVelocity = new(6, 0, 0);
+        App.GetBreakable(crate)!.Break(new(0.5f, 50.5f, 0.5f), 0.1f);
+        await App.Saves.Save("flying");
+        App.GetBreakable(crate)!.Shatter();
+        Run(0.1f);
+        var load = App.Saves.Load("flying");
+        _time.Advance(Frame);
+        _runtime.Simulate(_time);
+        await load;
+        Assert.InRange(App.GetBody(crate)!.LinearVelocity.X, 5.5f, 6.5f);
     }
 
     [PhysXFact]
