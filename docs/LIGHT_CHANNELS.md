@@ -34,7 +34,7 @@ public sealed class SplitLight : Behaviour
 
 Set `LightChannels` to `null` to follow the layers again.
 
-The masks apply to direct light, shadow maps, ray-traced light, volumetric fog, reflection probe captures and lightmap bakes. Bake again after you change a mask on a baked light or a static object.
+The masks apply to direct light, shadow maps, ray-traced light, volumetric fog and its [light beams](LIGHT_BEAMS.md), reflection probe captures and lightmap bakes. Bake again after you change a mask on a baked light or a static object.
 
 - Terrain, vegetation, water, particles and sprites have no mesh renderer. They count as layer 0 (`LightChannels.Default`).
 - The light of the sky and the reflections reach every object. Channels filter lights only.

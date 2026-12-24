@@ -2,6 +2,22 @@ using System.Numerics;
 
 namespace Vultured;
 
+/// <summary>
+/// How finely the fog follows the shadows of point and spot lights: the most samples of a light's shadow map in one cell
+/// of the fog's grid. Cells near the camera are thinner and take fewer.
+/// </summary>
+public enum FogBeamQuality
+{
+    /// <summary>Lights shine through walls in the fog, as those without shadows always do.</summary>
+    Off,
+    /// <summary>Two samples.</summary>
+    Low,
+    /// <summary>Four samples.</summary>
+    Medium,
+    /// <summary>Eight samples, for thin bars and leaves.</summary>
+    High,
+}
+
 /// <summary>Height fog and local volumes rendered between the camera's near and far planes.</summary>
 public sealed class VolumetricFogSettings
 {
@@ -30,6 +46,12 @@ public sealed class VolumetricFogSettings
     /// <summary>Light channels the fog is on: only lights that share one light it. Channel 0 by default, like a new node.</summary>
     public uint LightChannels { get; set; } = Vultured.LightChannels.Default;
 
+    /// <summary>
+    /// Stops the beams of point and spot lights at walls and objects, for the lights that have a shadow map. The browser
+    /// draws no such maps and ignores it.
+    /// </summary>
+    public FogBeamQuality BeamQuality { get; set; } = FogBeamQuality.Medium;
+
     public ReadOnlySpan<FogVolume> Volumes => _volumes;
 
     /// <summary>Replaces all local fog volumes. The renderer copies the supplied span.</summary>
@@ -49,7 +71,7 @@ public sealed class VolumetricFogSettings
     internal VolumetricFogSettings Blended(float density, Vector3 albedo) => new()
     {
         Enabled = density > 0, Density = density, HeightFalloff = HeightFalloff, BaseHeight = BaseHeight, Albedo = albedo,
-        Anisotropy = Anisotropy, Wind = Wind, FollowWind = FollowWind, NoiseStrength = NoiseStrength, LightChannels = LightChannels, _volumes = _volumes, HistoryVersion = HistoryVersion,
+        Anisotropy = Anisotropy, Wind = Wind, FollowWind = FollowWind, NoiseStrength = NoiseStrength, LightChannels = LightChannels, BeamQuality = BeamQuality, _volumes = _volumes, HistoryVersion = HistoryVersion,
         IsBlended = true,
     };
 

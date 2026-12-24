@@ -117,6 +117,8 @@ public readonly record struct PointLight(Vector3 Position, Vector3 Color, float 
     /// <summary>Light channels it shines on and, separately, those that cast shadows from it.</summary>
     public uint Channels { get; init; } = LightChannels.All;
     public uint ShadowChannels { get; init; } = LightChannels.All;
+    /// <summary>Share of the light that volumetric fog scatters.</summary>
+    public float FogScattering { get; init; } = 1;
     /// <summary>Angular shape of the light around <see cref="ProfileDirection"/>, its horizontal angle 0 along <see cref="ProfileAxis"/>.</summary>
     public LightProfile? Profile { get; init; }
     public Vector3 ProfileDirection { get; init; } = -Vector3.UnitY;
@@ -144,6 +146,8 @@ public readonly record struct SpotLight(
     /// <summary>Light channels it shines on and, separately, those that cast shadows from it.</summary>
     public uint Channels { get; init; } = LightChannels.All;
     public uint ShadowChannels { get; init; } = LightChannels.All;
+    /// <summary>Share of the light that volumetric fog scatters.</summary>
+    public float FogScattering { get; init; } = 1;
     /// <summary>Angular shape of the light around <see cref="Direction"/>, its horizontal angle 0 along <see cref="ProfileAxis"/>.</summary>
     public LightProfile? Profile { get; init; }
     public Vector3 ProfileAxis { get; init; } = Vector3.UnitX;
@@ -195,6 +199,11 @@ public sealed record PointLightSettings
     public float ShadowSoftness { get; init; }
     /// <summary>Surfaces closer to the light than this cast no shadow, such as the lamp around it. At most a tenth of the range.</summary>
     public float ShadowNearPlane { get; init; } = 0.05f;
+    /// <summary>
+    /// How much of this light volumetric fog scatters: 1 is what its strength gives, 0 leaves it out of the fog at no cost.
+    /// With <see cref="CastShadows"/> the beam stops at what stands in it, see <see cref="VolumetricFogSettings.BeamQuality"/>.
+    /// </summary>
+    public float FogScattering { get; init; } = 1;
     /// <summary>Optional cube map of six image keys (+X, -X, +Y, -Y, +Z, -Z) joined by ';' that tints the light by direction.</summary>
     public string? Cookie { get; init; }
     /// <summary>Photometric file (<c>.ies</c>) that gives the light the angular shape of a real lamp, by asset key or one of <see cref="LightProfile.BuiltInKeys"/>.</summary>
@@ -229,6 +238,11 @@ public sealed record SpotLightSettings
     public float ShadowSoftness { get; init; } = 0.05f;
     /// <summary>Surfaces closer to the light than this cast no shadow, such as the lamp around it. At most a tenth of the range.</summary>
     public float ShadowNearPlane { get; init; } = 0.05f;
+    /// <summary>
+    /// How much of this light volumetric fog scatters: 1 is what its strength gives, 0 leaves it out of the fog at no cost.
+    /// With <see cref="CastShadows"/> the beam stops at what stands in it, see <see cref="VolumetricFogSettings.BeamQuality"/>.
+    /// </summary>
+    public float FogScattering { get; init; } = 1;
     /// <summary>Optional image key projected through the cone like a slide projector.</summary>
     public string? Cookie { get; init; }
     /// <summary>Photometric file (<c>.ies</c>) that gives the light the angular shape of a real lamp, by asset key or one of <see cref="LightProfile.BuiltInKeys"/>.</summary>
@@ -390,6 +404,23 @@ public sealed class Light
         };
         set => Update(sun => sun, point => point with { ShadowSoftness = value },
             spot => spot with { ShadowSoftness = value }, area => area with { ShadowSoftness = value });
+    }
+
+    /// <summary>
+    /// How much of a point or spot light volumetric fog scatters: 1 is what its strength gives, 0 leaves it out of the
+    /// fog. Area and directional lights read 0 and 1 and ignore writes.
+    /// </summary>
+    public float FogScattering
+    {
+        get => Node.Components switch
+        {
+            { DirectionalLight: not null } => 1,
+            { PointLight: { } point } => point.FogScattering,
+            { SpotLight: { } spot } => spot.FogScattering,
+            _ => 0,
+        };
+        set => Update(sun => sun, point => point with { FogScattering = value },
+            spot => spot with { FogScattering = value }, area => area);
     }
 
     /// <summary>
@@ -600,7 +631,7 @@ internal sealed class LightGather
                 Points.Add(new PointLight(world.Translation, point.Color * Strength(point.Intensity, point.UseProfileIntensity, runtime!),
                     point.Range, runtime!.CubeCookie)
                 {
-                    Channels = point.Channels, ShadowChannels = point.ShadowChannels,
+                    Channels = point.Channels, ShadowChannels = point.ShadowChannels, FogScattering = point.FogScattering,
                     Profile = runtime.Profile, ProfileDirection = Forward(world), ProfileAxis = Right(world),
                     Shadow = new(point.CastShadows, point.ShadowResolution, point.ShadowBias, point.ShadowNormalBias,
                         point.ShadowSoftness, point.ShadowNearPlane),
@@ -610,7 +641,7 @@ internal sealed class LightGather
                     spot.Color * Strength(spot.Intensity, spot.UseProfileIntensity, runtime!), spot.Range,
                     spot.InnerAngle, spot.OuterAngle, runtime!.Cookie)
                 {
-                    Channels = spot.Channels, ShadowChannels = spot.ShadowChannels,
+                    Channels = spot.Channels, ShadowChannels = spot.ShadowChannels, FogScattering = spot.FogScattering,
                     Profile = runtime.Profile, ProfileAxis = Right(world),
                     Shadow = new(spot.CastShadows, spot.ShadowResolution, spot.ShadowBias, spot.ShadowNormalBias,
                         spot.ShadowSoftness, spot.ShadowNearPlane),

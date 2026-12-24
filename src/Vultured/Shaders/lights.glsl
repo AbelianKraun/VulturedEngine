@@ -5,7 +5,7 @@ struct Light {
     vec4 colorOffset; // rgb = colour, w = spot angle offset
     vec4 directionScale; // xyz = direction the light travels (rect: its normal), w = spot angle scale (0 for point lights)
     vec4 extra; // x = kind (0 point or spot, 1 rectangle), y = image layer or -1, z = cube layer or -1, w = rect two-sided
-    vec4 axisA; // spot: cookie x axis / tan(outer angle); rect: right half-extent
+    vec4 axisA; // xyz = spot: cookie x axis / tan(outer angle); rect: right half-extent; w = share that fog scatters
     vec4 axisB; // xyz = spot: cookie y axis / tan(outer angle); rect: up half-extent; w = shadow slot + 1, 0 for none
     uvec4 masks; // x = light channels it shines on, y = channels that cast its shadows, z = profile slot + 1, 0 for none
     vec4 profileAxis; // xyz = where the profile's horizontal angle 0 points

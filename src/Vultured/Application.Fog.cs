@@ -24,6 +24,8 @@ public abstract partial class Application
         if (ImGui.DragFloat3("Wind", ref wind, 0.05f)) fog.Wind = wind;
         var noise = fog.NoiseStrength;
         if (ImGui.SliderFloat("Noise strength", ref noise, 0f, 1f)) fog.NoiseStrength = noise;
+        var beams = (int)fog.BeamQuality;
+        if (ImGui.Combo("Light beam quality", ref beams, "Off\0Low\0Medium\0High\0")) fog.BeamQuality = (FogBeamQuality)beams;
         ImGui.PopID();
     }
 }

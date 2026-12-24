@@ -11,6 +11,16 @@ internal static class FogMath
     /// <summary>Cells across and down of a fog grid.</summary>
     public static (uint Width, uint Height) Size(FogDetail detail) => detail == FogDetail.Half ? (Width / 2u, Height / 2u) : (Width, Height);
 
+    /// <summary>Most samples of one light's shadow map per cell. A half grid takes the lowest quality at most.</summary>
+    public static int BeamSamples(FogBeamQuality quality, FogDetail detail) => quality switch
+    {
+        FogBeamQuality.Off => 0,
+        FogBeamQuality.Low => 2,
+        _ when detail == FogDetail.Half => 2,
+        FogBeamQuality.High => 8,
+        _ => 4,
+    };
+
     public static float LogDepthRange(float near, float far) => MathF.Log(far / near);
 
     /// <summary>

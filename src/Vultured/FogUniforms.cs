@@ -16,7 +16,7 @@ internal struct FogUniforms
     public Vector4 Height;       // density, falloff, base height, noise strength
     public Vector4 AlbedoPhase;  // scattering albedo in RGB, anisotropy in A
     public Vector4 Drift;        // how far the wind carried the noise in xyz
-    public Vector4 Jitter;
+    public Vector4 Jitter;       // offset inside a cell in xyz, shadow samples per light and cell in W (0 without shadows)
     public VolumeVectors Volumes;
 }
 
@@ -43,8 +43,9 @@ internal sealed class FogHistory
     /// when neither the scene nor the weather has fog.
     /// </summary>
     /// <param name="sceneWind">The global wind, for fog that follows it.</param>
+    /// <param name="detail">The size of the fog's grid.</param>
     public Vector4 Prepare(VolumetricFogSettings settings, in Matrix4x4 viewProjection, float near, float far, float time,
-        WeatherState? weather, out FogUniforms uniforms, Vector2 sceneWind = default)
+        WeatherState? weather, out FogUniforms uniforms, Vector2 sceneWind = default, FogDetail detail = FogDetail.Full)
     {
         var number = _frameNumber++;
         uniforms = default;
@@ -81,7 +82,7 @@ internal sealed class FogHistory
             Height = height,
             AlbedoPhase = albedoPhase,
             Drift = new Vector4(_drifted + wind * (time - _windSince), 0),
-            Jitter = new Vector4(FogMath.Jitter(number), 0),
+            Jitter = new Vector4(FogMath.Jitter(number), FogMath.BeamSamples(settings.BeamQuality, detail)),
         };
         for (var i = 0; i < volumes.Length; i++)
         {

@@ -19,7 +19,7 @@ internal struct GpuLight
     public Vector4 ColorOffset; // rgb = colour, w = spot angle offset
     public Vector4 DirectionScale; // xyz = direction the light travels (rect: its normal), w = spot angle scale
     public Vector4 Extra; // x = kind, y = image layer or -1, z = cube layer or -1, w = rect two-sided
-    public Vector4 AxisA; // spot: image x axis / tan(outer); rect: right half-extent
+    public Vector4 AxisA; // xyz = spot: image x axis / tan(outer); rect: right half-extent; w = share that fog scatters
     public Vector4 AxisB; // xyz = spot: image y axis / tan(outer); rect: up half-extent; w = shadow slot + 1, 0 without a shadow map
     public uint Channels; // Light channels it shines on.
     public uint ShadowChannels; // Light channels whose renderers cast its shadows.
@@ -37,12 +37,15 @@ internal static class LightPacking
         ColorOffset = new Vector4(light.Color, 1), // saturate(cos * 0 + 1) leaves a point light unchanged.
         DirectionScale = profileSlot < 0 ? default : new Vector4(Unit(light.ProfileDirection), 0),
         Extra = new Vector4(GpuLight.KindPoint, -1, cubeLayer, 0),
+        AxisA = new Vector4(0, 0, 0, FogShare(light.FogScattering)),
         AxisB = new Vector4(0, 0, 0, shadowSlot),
         Channels = light.Channels,
         ShadowChannels = light.ShadowChannels,
         Profile = (uint)(profileSlot + 1),
         ProfileAxis = ProfileAxis(profileSlot, Unit(light.ProfileDirection), light.ProfileAxis),
     };
+
+    private static float FogShare(float scattering) => float.IsFinite(scattering) ? MathF.Max(scattering, 0) : 0;
 
     private static Vector3 Unit(Vector3 direction) =>
         direction.LengthSquared() > 1e-12f ? Vector3.Normalize(direction) : -Vector3.UnitY;
@@ -69,7 +72,7 @@ internal static class LightPacking
             ColorOffset = new Vector4(light.Color, offset),
             DirectionScale = new Vector4(direction, scale),
             Extra = new Vector4(GpuLight.KindPoint, imageLayer, -1, 0),
-            AxisA = new Vector4(right, 0),
+            AxisA = new Vector4(right, FogShare(light.FogScattering)),
             AxisB = new Vector4(up, shadowSlot),
             Channels = light.Channels,
             ShadowChannels = light.ShadowChannels,

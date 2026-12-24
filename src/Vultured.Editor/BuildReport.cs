@@ -79,9 +79,9 @@ internal sealed record BuildReport(string Platform, BuildWarning[] Warnings, Bui
             if (c.ReflectionProbe is not null && Visible(node) && scene.Reflections?.Find(BakeIds.Of(node)) is null)
                 yield return Warning("Reflection probe", "The probe has no baked picture, so the browser reflects the sky here. Bake the reflection probes again.");
             if (c.PointLight is { CastShadows: true } && rendering.PointShadowBudget > 0)
-                yield return Warning("Point shadows", "Point lights illuminate objects without casting shadows.");
+                yield return Warning("Point shadows", "Point lights illuminate objects and fog without casting shadows.");
             if (c is { SpotLight.CastShadows: true } or { AreaLight.CastShadows: true } && rendering.SpotShadowBudget > 0)
-                yield return Warning("Spot and area shadows", "Spot and area lights illuminate objects without casting shadows.");
+                yield return Warning("Spot and area shadows", "Spot and area lights illuminate objects and fog without casting shadows.");
             if (c.ElectricArc is not null)
                 yield return Warning("Electric arc", "The browser omits the arc ribbon.");
             if (c.Camera is { Main: false, OutputWidth: 0 })

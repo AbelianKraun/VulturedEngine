@@ -69,6 +69,7 @@ internal sealed unsafe class VolumetricFogPass : IDisposable
     private readonly GraphicsDevice _gd;
     private readonly Vk _vk;
     private readonly uint _width, _height;
+    private readonly FogDetail _detail;
     private readonly VolumeImage[] _scattering;
     private readonly VolumeImage _integrated;
     private readonly GpuBuffer[] _uniformBuffers;
@@ -88,6 +89,7 @@ internal sealed unsafe class VolumetricFogPass : IDisposable
     public VolumetricFogPass(GraphicsDevice gd, DescriptorSetLayout frameLayout, int frames, FogDetail detail = FogDetail.Full)
     {
         (_width, _height) = FogMath.Size(detail);
+        _detail = detail;
         _gd = gd;
         _vk = gd.Vk;
         _scattering = new VolumeImage[frames];
@@ -235,7 +237,7 @@ internal sealed unsafe class VolumetricFogPass : IDisposable
     public Vector4 Prepare(int slot, VolumetricFogSettings settings, in Matrix4x4 viewProjection,
         float near, float far, Vector4 cloudWind, WeatherState? weather = null)
     {
-        var grid = _history.Prepare(settings, in viewProjection, near, far, cloudWind.Z, weather, out var uniforms, new Vector2(cloudWind.X, cloudWind.Y));
+        var grid = _history.Prepare(settings, in viewProjection, near, far, cloudWind.Z, weather, out var uniforms, new Vector2(cloudWind.X, cloudWind.Y), _detail);
         _enabled = grid != default;
         if (_enabled) _uniformBuffers[slot].Write(new ReadOnlySpan<FogUniforms>(in uniforms));
         return grid;
