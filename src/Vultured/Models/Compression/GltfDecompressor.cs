@@ -25,6 +25,8 @@ internal sealed class GltfDecompressor(JsonObject root, ReadOnlyMemory<byte> bin
     public byte[] Decoded => _decoded.ToArray();
     /// <summary>The files of the images that are neither PNG nor JPEG, by index.</summary>
     public Dictionary<int, byte[]> OwnImages { get; } = [];
+    /// <summary>The textures left without an image, because it is in a format that is not read, and that format.</summary>
+    public List<(string Texture, string Format)> Unread { get; } = [];
     /// <summary>What the file is compressed with, for the report.</summary>
     public SortedSet<string> Compression { get; } = new(StringComparer.Ordinal);
 
@@ -113,24 +115,32 @@ internal sealed class GltfDecompressor(JsonObject root, ReadOnlyMemory<byte> bin
 
     private void ReadImages()
     {
-        // A PNG or JPEG beside the compressed image is the better source: it has not lost anything to the compression.
-        foreach (var texture in Objects(root["textures"]))
+        var images = root["images"] as JsonArray ?? [];
+        foreach (var (texture, index) in Objects(root["textures"]).Select((texture, index) => (texture, index)))
         {
+            // A PNG or JPEG beside the compressed image is the better source: it has not lost anything to the compression.
             foreach (var name in Images)
                 if (TakeExtension(texture, name) is { } extension && texture["source"] is null) texture["source"] = extension["source"]?.DeepClone();
-            // SharpGLTF prefers the image of an extension that is not read here, such as DDS.
-            if (texture["source"] is null || texture["extensions"] is not JsonObject others) continue;
-            foreach (var name in others.Where(other => (other.Value as JsonObject)?["source"] is not null).Select(other => other.Key).ToArray()) TakeExtension(texture, name);
+            // SharpGLTF prefers the image of an extension that is not read here, such as DDS, and stops at one it cannot read.
+            string? unread = null;
+            foreach (var name in (texture["extensions"] as JsonObject)?.Where(other => (other.Value as JsonObject)?["source"] is not null).Select(other => other.Key).ToArray() ?? [])
+            {
+                TakeExtension(texture, name);
+                unread ??= name;
+            }
+            if (Number(texture, "source", -1) is var source && (uint)source < (uint)images.Count && images[source] is JsonObject own && !IsRead(TypeOf(own)))
+            {
+                unread ??= TypeOf(own);
+                texture.Remove("source");
+            }
+            if (texture["source"] is null && unread is not null) Unread.Add(((string?)texture["name"] ?? $"Texture {index}", unread));
         }
         var used = Objects(root["textures"]).Select(texture => Number(texture, "source", -1)).ToHashSet();
-        var images = root["images"] as JsonArray ?? [];
         for (var index = 0; index < images.Count; index++)
         {
             if (images[index] is not JsonObject image) continue;
-            var uri = (string?)image["uri"];
-            var type = (string?)image["mimeType"] ?? (uri is null ? "" : uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase) ? uri[5..Math.Max(5, uri.IndexOf(';'))]
-                : Path.GetExtension(uri).ToLowerInvariant() switch { ".webp" => "image/webp", ".ktx2" => "image/ktx2", _ => "" });
-            if (type is not ("image/webp" or "image/ktx2")) continue;
+            var (uri, type) = ((string?)image["uri"], TypeOf(image));
+            if (IsRead(type) && type is not ("image/webp" or "image/ktx2")) continue;
             if (used.Contains(index))
             {
                 var content = uri is null ? View(Number(image, "bufferView", -1)).ToArray() : ReadUri(uri);
@@ -142,6 +152,13 @@ internal sealed class GltfDecompressor(JsonObject root, ReadOnlyMemory<byte> bin
         }
         Compression.Remove("");
     }
+
+    /// <summary>The media type of an image, from its file name when it has none, or empty.</summary>
+    private static string TypeOf(JsonObject image) => ((string?)image["mimeType"] ?? ((string?)image["uri"] is not { } uri ? "" : uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase) ? uri[5..Math.Max(5, uri.IndexOf(';'))]
+        : Path.GetExtension(uri).ToLowerInvariant() switch { ".webp" => "image/webp", ".ktx2" => "image/ktx2", ".dds" => "image/vnd-ms.dds", ".avif" => "image/avif", _ => "" })).ToLowerInvariant();
+
+    /// <summary>Whether an image can be decoded. One without a type may be, and says so when it is read.</summary>
+    private static bool IsRead(string type) => type is "image/png" or "image/jpeg" or "image/jpg" or "image/webp" or "image/ktx2" || !type.StartsWith("image/", StringComparison.Ordinal);
 
     private static string Describe(byte[] image) => WebP.Is(image) ? WebP.ReadSize(image).Lossless ? "WebP lossless textures" : "WebP textures"
         : BasisTexture.Is(image) ? $"KTX2 {BasisTexture.ReadInfo(image).Name} textures" : CookedTexture.IsKtx2(image) ? "KTX2 textures" : "";

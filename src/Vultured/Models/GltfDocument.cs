@@ -49,7 +49,8 @@ public static partial class GltfImporter
             var compressed = new GltfDecompressor(root, binaryChunk, readFile);
             compressed.Run();
             (Compression, Decoded, _images) = ([.. compressed.Compression], compressed.Decoded, compressed.OwnImages);
-            CheckImages(root);
+            foreach (var (texture, format) in compressed.Unread)
+                Warn(Notes, $"The texture '{texture}' has only an image in {format}, which is not read. Materials draw without it.");
             if (root["extensionsRequired"] is JsonArray rest)
             {
                 rest.RemoveAll(name => (string?)name == VariantsExtension);
@@ -58,13 +59,7 @@ public static partial class GltfImporter
             return root.ToJsonString();
         }
 
-        /// <summary>Notes the textures that are left without an image, because it is in a format that is not read.</summary>
-        private void CheckImages(JsonObject root)
-        {
-            foreach (var (texture, index) in (root["textures"] as JsonArray ?? []).Select((texture, index) => (texture, index)))
-                if (texture is JsonObject && texture["source"] is null && (texture["extensions"] as JsonObject)?.FirstOrDefault(extension => extension.Value?["source"] is not null).Key is { } format)
-                    Warn(Notes, $"The texture '{(string?)texture["name"] ?? $"Texture {index}"}' has only an image in {format}, which is not read. Materials draw without it.");
-        }
+
 
         private void ReadVariants(JsonObject root)
         {

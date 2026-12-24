@@ -456,17 +456,19 @@ public sealed class ModelImportTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => PhysicsAuthoring.CreateBody(world, node, node.Components!.Body!, _ => null));
     }
 
+    // The first bytes of each format, which is all that SharpGLTF looks at.
     [Theory]
-    [InlineData("EXT_texture_webp")]
-    [InlineData("KHR_texture_basisu")]
-    [InlineData("MSFT_texture_dds")]
-    public void A_texture_with_a_second_format_imports_with_its_PNG(string extension)
+    [InlineData("EXT_texture_webp", "image/webp", "UklGRgAAAABXRUJQ")]
+    [InlineData("KHR_texture_basisu", "image/ktx2", "q0tUWCAyMLsNChoK")]
+    [InlineData("MSFT_texture_dds", "image/vnd-ms.dds", "RERTIHwAAAAHEAAA")]
+    [InlineData("EXT_texture_avif", "image/avif", "AAAAIGZ0eXBhdmlm")]
+    public void A_texture_with_a_second_format_imports_with_its_PNG(string extension, string type, string data)
     {
         var plain = Import(Showcase);
         var path = Write("webp.gltf", document =>
         {
             var images = document["images"]!.AsArray();
-            images.Add(new JsonObject { ["name"] = "other", ["mimeType"] = "image/webp", ["uri"] = "data:image/webp;base64,UklGRgAAAABXRUJQ" });
+            images.Add(new JsonObject { ["name"] = "other", ["mimeType"] = type, ["uri"] = $"data:{type};base64,{data}" });
             foreach (var texture in document["textures"]!.AsArray())
                 texture!["extensions"] = new JsonObject { [extension] = new JsonObject { ["source"] = images.Count - 1 } };
             document["extensionsUsed"]!.AsArray().Add(extension);
@@ -476,7 +478,33 @@ public sealed class ModelImportTests : IDisposable
 
         Assert.Equal(plain.Materials.Select(material => material.BaseColorImage), model.Materials.Select(material => material.BaseColorImage));
         // Nothing is lost with a format that is read, or for which the PNG stands in.
-        Assert.Equal(extension == "MSFT_texture_dds", model.Notes.Any(note => note.Kind == ModelNoteKind.Warning && note.Message.Contains(extension)));
+        Assert.Equal(extension is "MSFT_texture_dds" or "EXT_texture_avif", model.Notes.Any(note => note.Kind == ModelNoteKind.Warning && note.Message.Contains(extension)));
+        // The game loads the images cooked, which decodes them all.
+        _assets.ImportFile(path, "Models");
+        Assert.Equal(model.Images.Count, _assets.Read("Models/webp.gltf").Images.Count);
+    }
+
+    [Theory]
+    [InlineData("MSFT_texture_dds", "image/vnd-ms.dds", "RERTIHwAAAAHEAAA")]
+    [InlineData("EXT_texture_avif", "image/avif", "AAAAIGZ0eXBhdmlm")]
+    public void A_texture_only_in_a_format_that_is_not_read_leaves_its_materials_without_it(string extension, string type, string data)
+    {
+        var path = Write("unread.gltf", document =>
+        {
+            document["images"] = new JsonArray(new JsonObject { ["name"] = "other", ["mimeType"] = type, ["uri"] = $"data:{type};base64,{data}" });
+            foreach (var texture in document["textures"]!.AsArray())
+            {
+                texture!.AsObject().Remove("source");
+                texture["extensions"] = new JsonObject { [extension] = new JsonObject { ["source"] = 0 } };
+            }
+            document["extensionsUsed"]!.AsArray().Add(extension);
+        });
+
+        _assets.ImportFile(path, "Models");
+        var model = _assets.Read("Models/unread.gltf");
+
+        Assert.All(model.Materials, material => Assert.Equal(-1, material.BaseColorImage));
+        Assert.Contains(_assets.ReportModel("Models/unread.gltf").Notes, note => note.Kind == ModelNoteKind.Warning && note.Message.Contains($"has only an image in {extension}"));
     }
 
     [Fact]
