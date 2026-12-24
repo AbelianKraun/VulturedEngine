@@ -80,6 +80,14 @@ public sealed class PlayerOptions
     public bool InvertLookY { get => _current.InvertLookY; set => Current = _current with { InvertLookY = value }; }
     /// <summary>A press of an action with the role <see cref="InputActionRole.Hold"/> keeps it down until the next press.</summary>
     public bool ToggleHolds { get => _current.ToggleHolds; set => Current = _current with { ToggleHolds = value }; }
+    /// <summary>Shows what is said aloud as text; <see cref="AppServices.Subtitles"/> has it. A text without a voice always shows.</summary>
+    public bool Subtitles { get => _current.Subtitles; set => Current = _current with { Subtitles = value }; }
+    /// <summary>Size of the subtitles on top of <see cref="TextScale"/>, from 0.75 to 2.</summary>
+    public float SubtitleSize { get => _current.SubtitleSize; set => Current = _current with { SubtitleSize = Clamp(value, PlayerOptionSettings.MinSubtitleSize, PlayerOptionSettings.MaxSubtitleSize) }; }
+    /// <summary>How dark the box behind the subtitles is, from 0 (none) to 1 (black).</summary>
+    public float SubtitleBackground { get => _current.SubtitleBackground; set => Current = _current with { SubtitleBackground = Clamp(value, 0, 1) }; }
+    /// <summary>Puts the speaker's name before a subtitle. Without it the text itself has the speaker's colour.</summary>
+    public bool SubtitleNames { get => _current.SubtitleNames; set => Current = _current with { SubtitleNames = value }; }
 
     /// <summary>A value changed. A handler that a behaviour adds goes away with it.</summary>
     public event Action<PlayerOptions> Changed { add => _changed.Add(value); remove => _changed.Remove(value); }
@@ -149,6 +157,10 @@ public sealed class PlayerOptions
             GamepadSensitivity = Clamp(saved.Get("gamepadSensitivity", read.GamepadSensitivity), PlayerOptionSettings.MinSensitivity, PlayerOptionSettings.MaxSensitivity),
             InvertLookY = saved.Get("invertLookY", read.InvertLookY),
             ToggleHolds = saved.Get("toggleHolds", read.ToggleHolds),
+            Subtitles = saved.Get("subtitles", read.Subtitles),
+            SubtitleSize = Clamp(saved.Get("subtitleSize", read.SubtitleSize), PlayerOptionSettings.MinSubtitleSize, PlayerOptionSettings.MaxSubtitleSize),
+            SubtitleBackground = Clamp(saved.Get("subtitleBackground", read.SubtitleBackground), 0, 1),
+            SubtitleNames = saved.Get("subtitleNames", read.SubtitleNames),
         };
         return read;
 
@@ -184,6 +196,10 @@ public sealed class PlayerOptions
         Keep(SettingsSection, "gamepadSensitivity", before.GamepadSensitivity, _current.GamepadSensitivity, Defaults.GamepadSensitivity);
         Keep(SettingsSection, "invertLookY", before.InvertLookY, _current.InvertLookY, Defaults.InvertLookY);
         Keep(SettingsSection, "toggleHolds", before.ToggleHolds, _current.ToggleHolds, Defaults.ToggleHolds);
+        Keep(SettingsSection, "subtitles", before.Subtitles, _current.Subtitles, Defaults.Subtitles);
+        Keep(SettingsSection, "subtitleSize", before.SubtitleSize, _current.SubtitleSize, Defaults.SubtitleSize);
+        Keep(SettingsSection, "subtitleBackground", before.SubtitleBackground, _current.SubtitleBackground, Defaults.SubtitleBackground);
+        Keep(SettingsSection, "subtitleNames", before.SubtitleNames, _current.SubtitleNames, Defaults.SubtitleNames);
 
         void Keep<T>(string section, string key, T old, T value, T standard)
         {

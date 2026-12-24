@@ -15,7 +15,7 @@ public enum ColorFilter
 /// <summary>What a player finds in the options of a game before choosing anything, from the project settings.</summary>
 public sealed record PlayerOptionSettings
 {
-    public const float MinTextScale = 0.75f, MaxTextScale = 2, MinSensitivity = 0.1f, MaxSensitivity = 5;
+    public const float MinTextScale = 0.75f, MaxTextScale = 2, MinSensitivity = 0.1f, MaxSensitivity = 5, MinSubtitleSize = 0.75f, MaxSubtitleSize = 2;
     public const int MinTargetFrameRate = 15, MaxTargetFrameRate = 360;
 
     /// <summary>Size of the text and controls of the GUI, from 0.75 to 2.</summary>
@@ -43,6 +43,14 @@ public sealed record PlayerOptionSettings
     public bool InvertLookY { get; init; }
     /// <summary>Actions with the role Hold stay down after a press until the next one.</summary>
     public bool ToggleHolds { get; init; }
+    /// <summary>Shows what is said aloud as text.</summary>
+    public bool Subtitles { get; init; } = true;
+    /// <summary>Size of the subtitles on top of <see cref="TextScale"/>, from 0.75 to 2.</summary>
+    public float SubtitleSize { get; init; } = 1;
+    /// <summary>How dark the box behind the subtitles is, from 0 (none) to 1 (black).</summary>
+    public float SubtitleBackground { get; init; } = 0.6f;
+    /// <summary>Puts the speaker's name before a subtitle.</summary>
+    public bool SubtitleNames { get; init; } = true;
 
     /// <exception cref="ArgumentException">A value is out of its range.</exception>
     public void Validate()
@@ -53,6 +61,8 @@ public sealed record PlayerOptionSettings
         Check(MotionBlur, 0, 1, "motion blur");
         Check(MouseSensitivity, MinSensitivity, MaxSensitivity, "mouse sensitivity");
         Check(GamepadSensitivity, MinSensitivity, MaxSensitivity, "gamepad sensitivity");
+        Check(SubtitleSize, MinSubtitleSize, MaxSubtitleSize, "subtitle size");
+        Check(SubtitleBackground, 0, 1, "subtitle background");
         if (!Enum.IsDefined(ColorFilter)) throw new ArgumentException("The colour filter must be None, Protanopia, Deuteranopia or Tritanopia.");
         Check(TargetFrameRate, MinTargetFrameRate, MaxTargetFrameRate, "target frame rate");
         if (string.IsNullOrWhiteSpace(Quality)) throw new ArgumentException("The quality must name a tier, such as High.");

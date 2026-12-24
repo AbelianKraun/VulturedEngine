@@ -29,6 +29,10 @@ internal sealed partial class EditorApp
         Slider("Gamepad sensitivity", options.GamepadSensitivity, PlayerOptionSettings.MinSensitivity, PlayerOptionSettings.MaxSensitivity, value => options with { GamepadSensitivity = value });
         Check("Invert vertical look", options.InvertLookY, value => options with { InvertLookY = value });
         Check("Toggle held actions", options.ToggleHolds, value => options with { ToggleHolds = value });
+        Check("Subtitles", options.Subtitles, value => options with { Subtitles = value });
+        Slider("Subtitle size", options.SubtitleSize, PlayerOptionSettings.MinSubtitleSize, PlayerOptionSettings.MaxSubtitleSize, value => options with { SubtitleSize = value });
+        Slider("Subtitle background", options.SubtitleBackground, 0, 1, value => options with { SubtitleBackground = value });
+        Check("Speaker names in subtitles", options.SubtitleNames, value => options with { SubtitleNames = value });
         _optionsDraft = options;
 
         void Slider(string label, float value, float min, float max, Func<float, PlayerOptionSettings> set)
