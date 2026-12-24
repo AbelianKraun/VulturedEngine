@@ -73,7 +73,9 @@ public sealed class Dig : Behaviour
 | `Paint(layer, center, radius, strength, falloff)` | Paints a circle |
 | `CutHole(center, radius, square)`, `FillHole(...)` | Cuts and fills |
 
-The changes are strokes in `Scene.Landscape.Brushes` and `Scene.Landscape.Holes`. To change the list of layers, assign `Scene.Landscape` with `AddLayer`, `ReplaceLayer`, `RemoveLayer` or `MoveLayer`, which keep the strokes and the grass on the right layer.
+The changes are strokes in `Scene.Landscape.Brushes` and `Scene.Landscape.Holes`. Every stroke stays in the list, and each new one copies it, so paint now and then rather than in every frame: at 60 strokes a second the list has 36,000 entries after ten minutes. For tyre tracks and footprints use decals, which go away again.
+
+To change the list of layers, assign `Scene.Landscape` with `AddLayer`, `ReplaceLayer`, `RemoveLayer` or `MoveLayer`, which keep the strokes and the grass on the right layer.
 
 The `terrain` scene of the Sandbox has a tunnel station (key **2**): sixteen layers on a hillside and a ball that rolls through a hole into a tunnel. The script is `samples/Sandbox/Scenes/TerrainScene.Tunnel.cs`.
 

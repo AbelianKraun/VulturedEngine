@@ -163,4 +163,15 @@ public class TerrainLayerTests
         public IReadOnlyList<string> LayerNames => ["Grass", "Dirt", "Rock", "Snow", "Mud"];
         public void Paint(int layer, Vector2 center, float radius, float strength, float falloff) => Splat.Paint(layer, center, radius, strength, falloff);
     }
+
+    [Fact]
+    public void An_added_layer_shows_nowhere_until_it_is_painted_whatever_place_it_gets()
+    {
+        // On a hill, where the first four places would grow by height and slope.
+        var settings = new LandscapeSettings { Samples = 65, Options = new() { ChunkCells = 32, SplatResolution = 64 } }.RemoveLayer(3).RemoveLayer(2);
+        var added = settings.AddLayer(new("cobble.png", 0.5f, 0.8f)).AddLayer(new("moss.png", 0.5f, 0.8f));
+        var splat = Splat(added);
+        Assert.Equal((0f, 0f), (splat.Coverage(2), splat.Coverage(3)));
+        Assert.Equal(TerrainLayerRole.Cliff, settings.AddLayer(new("cliff.png", 0.5f, 0.8f) { Role = TerrainLayerRole.Cliff }).Layers![2].Role);
+    }
 }

@@ -881,6 +881,7 @@ internal sealed partial class EditorApp
         TilePalette.Invalidate();
         TilesetImage.Invalidate();
         ClipImage.Invalidate();
+        _layerPreviews.Clear();
         (_modelReading, _modelVariants) = (null, null);
         _variantNames.Clear();
         RefreshLists();

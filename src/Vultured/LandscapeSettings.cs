@@ -33,11 +33,13 @@ public sealed record LandscapeSettings
     [JsonIgnore]
     public IReadOnlyList<LandscapeLayer> ActiveLayers => Layers ?? LandscapeLayer.Defaults;
 
-    /// <summary>Adds a layer at the end of the list. Nothing shows it until it is painted.</summary>
+    /// <summary>Adds a layer at the end of the list. Nothing shows it until it is painted, unless it names a <see cref="LandscapeLayer.Role"/>.</summary>
     public LandscapeSettings AddLayer(LandscapeLayer layer)
     {
         ArgumentNullException.ThrowIfNull(layer);
         if (ActiveLayers.Count == SplatMap.MaxLayers) throw new InvalidOperationException($"A terrain has at most {SplatMap.MaxLayers} layers.");
+        // One of the first four places would otherwise give it the role that paints it over slopes, cliffs or peaks.
+        if (layer.Role is null && ActiveLayers.Count < 4) layer = layer with { Role = TerrainLayerRole.None };
         return this with { Layers = [.. ActiveLayers, layer] };
     }
 
