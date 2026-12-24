@@ -196,7 +196,7 @@ internal sealed partial class EditorApp
     private void SelectTool(TransformTool tool)
     {
         _transformTool = tool;
-        _showColliderHandles = false;
+        (_showColliderHandles, _showHitboxHandles) = (false, false);
     }
 
     private void HandleShortcuts()

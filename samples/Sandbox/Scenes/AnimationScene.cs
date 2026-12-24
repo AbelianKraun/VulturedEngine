@@ -7,7 +7,8 @@ using Silk.NET.Input;
 /// Animation in one valley: the easing gallery with a sequence, a parallel group and a curve-driven light in front,
 /// two toon explorers on the left, two GPU-skinned ribbons on the right and a mannequin that walks by root motion beside
 /// the gallery, with another on its left that climbs over blocks by constraints and a third behind it whose cape and ponytail
-/// swing on spring bones. P pauses them all, C looks closer at the blocks and then at the cape.
+/// swing on spring bones. P pauses them all, C looks closer at the blocks, at the cape and then at the parade ground behind
+/// the camera, where a crowd takes fewer poses the farther it stands and a click says which bone of the target it hit.
 /// </summary>
 internal sealed partial class AnimationScene : DemoScene
 {
@@ -32,7 +33,7 @@ internal sealed partial class AnimationScene : DemoScene
 
     public override string Name => "animation";
     public override string Description =>
-        "Easing gallery, tween sequences and groups, a ping-pong light curve, GPU skinning, a mannequin blending idle, walk and run, another whose feet, gaze and arm follow steps and a lantern, a third with a cape and a ponytail on spring bones, and toon-shaded explorers with outlines.";
+        "Easing gallery, tween sequences and groups, a ping-pong light curve, GPU skinning, a mannequin blending idle, walk and run, another whose feet, gaze and arm follow steps and a lantern, a third with a cape and a ponytail on spring bones, a crowd that saves poses by distance, a target that names the bone a shot hits, and toon-shaded explorers with outlines.";
 
     protected override void OnLoad()
     {
@@ -59,6 +60,7 @@ internal sealed partial class AnimationScene : DemoScene
     private void LookAtStations()
     {
         if (_view == 1) PlaceCamera(Climbing + new Vector3(-0.6f, 2.6f, 6.4f), Climbing + new Vector3(0, 1.5f, 0));
+        else if (_view == 3) PlaceCamera(Parade + new Vector3(0, 2.7f, 5), Parade + new Vector3(0, 0.9f, -4));
         else if (_view == 2) PlaceCamera(Caped + new Vector3(0.6f, 3.2f, 5.4f), Caped + new Vector3(0, 1.6f, 0));
         else PlaceCamera(new(0, 10.5f, 11.8f), new(0, 0.6f, 0.2f));
     }
@@ -242,7 +244,9 @@ internal sealed partial class AnimationScene : DemoScene
         {
             case Key.P: _paused = !_paused; break;
             case Key.C:
-                _view = (_view + 1) % 3;
+                _view = (_view + 1) % 4;
+                // Screen-space edges are as wide on a far figure as on a near one, and would blacken the crowd.
+                Scene.Rendering.Outlines.ScreenSpace = _view != 3;
                 LookAtStations();
                 break;
             case Key.H: Scene.Rendering.Outlines.InvertedHull = !Scene.Rendering.Outlines.InvertedHull; break;
@@ -274,6 +278,11 @@ internal sealed partial class AnimationScene : DemoScene
 
         _runtime!.Update(Time);
 
+        if (_view == 3)
+        {
+            DrawParadeLabels();
+            return;
+        }
         DrawWalkingLabels();
         DrawClimbingLabels();
         DrawSpringLabels();

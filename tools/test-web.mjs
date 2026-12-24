@@ -1437,6 +1437,28 @@ assert.equal(trails.batches.length, 1, "Removing the trail from Scene.Trails sto
     assert.equal(spriteDraws, undefined, "Removing the node removes its springs.");
 }
 
+// S fits hitboxes to the Robot, shoots at its arm and holds each pose for a quarter of a second; the next press undoes it.
+{
+    const said = [], log = console.log;
+    console.log = (...text) => { said.push(text.join(" ")); log(...text); };
+    key("S");
+    console.log = log;
+    assert.ok(said.some(line => line.includes("The shot hit the Robot's Arm")), `The ray finds the bone: ${said.join("; ")}`);
+    const poses = () => {
+        const seen = new Set();
+        for (let step = 0; step < 60; step++) {
+            frame();
+            seen.add(JSON.stringify(palette()));
+        }
+        return seen.size;
+    };
+    const held = poses();
+    assert.ok(held >= 4 && held <= 6, `Four poses a second, not ${held}.`);
+    key("S");
+    const free = poses();
+    assert.ok(free > 50, `A pose every frame again, not ${free}.`);
+}
+
 // The comma steps from High to Ultra and on to Low, whose settings reach the picture, the shadow map, the fog grid and the post pass.
 {
     const size = () => frameValues.slice(72, 74);

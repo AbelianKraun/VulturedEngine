@@ -56,17 +56,17 @@ public sealed class SceneHitboxes
     }
 
     private readonly Scene _scene;
-    /// <summary>The model a bone belongs to.</summary>
-    private readonly Func<Node, ModelInstance?> _model;
+    private readonly Func<Node, Matrix4x4> _place;
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<Node, Body> _bodies = new();
     private readonly List<Node> _nodes = [];
     private readonly List<HitboxHit> _hits = [];
     private long _nodesAt = -1;
 
-    internal SceneHitboxes(Scene scene, Func<Node, ModelInstance?>? model = null)
+    /// <param name="place">Where a bone is, for an editor that poses only the skins. The bone's node says it otherwise.</param>
+    internal SceneHitboxes(Scene scene, Func<Node, Matrix4x4>? place = null)
     {
         _scene = scene;
-        _model = model ?? (bone => Animator(bone)?.Model);
+        _place = place ?? (static bone => bone.WorldMatrix);
     }
 
     /// <summary>The first hitbox along a ray.</summary>
@@ -318,7 +318,7 @@ public sealed class SceneHitboxes
                     if (!told) Log.Write(LogLevel.Warning, $"Hitboxes on '{node.Name}': there is no bone '{hitbox.Bone}' for '{hitbox.Name}'.", new(LogTopic.Game, node));
                     continue;
                 }
-                var rest = bone == node ? Vector3.One : _model(bone)?.RestScale(bone) ?? HitboxFit.AxisLengths(bone.WorldMatrix * back);
+                var rest = bone == node ? Vector3.One : Animator(bone)?.Model.RestScale(bone) ?? HitboxFit.AxisLengths(bone.WorldMatrix * back);
                 shapes.Add((hitbox, bone, Vector3.One / Vector3.Max(rest, new(1e-6f))));
                 reach = MathF.Max(reach, hitbox.Offset.Length() + Place(hitbox).Bounds.Radius);
             }
@@ -340,7 +340,7 @@ public sealed class SceneHitboxes
     };
 
     /// <summary>The shape in the world, on its bone.</summary>
-    private static RoundedBox Place(HitboxSettings hitbox, Node bone, Vector3 unscale)
+    private RoundedBox Place(HitboxSettings hitbox, Node bone, Vector3 unscale)
     {
         var (center, rotation, scale) = Frame(bone, unscale);
         var shape = Place(hitbox);
@@ -352,9 +352,9 @@ public sealed class SceneHitboxes
     }
 
     /// <summary>Where the measures of a hitbox count from: the bone's place, its turn, and its scale over the rest pose.</summary>
-    internal static (Vector3 Center, Quaternion Rotation, Vector3 Scale) Frame(Node bone, Vector3 unscale)
+    private (Vector3 Center, Quaternion Rotation, Vector3 Scale) Frame(Node bone, Vector3 unscale)
     {
-        var world = bone.WorldMatrix;
+        var world = _place(bone);
         var lengths = HitboxFit.AxisLengths(world);
         var pure = Matrix4x4.CreateScale(Vector3.One / Vector3.Max(lengths, new(1e-9f))) * (world with { Translation = default });
         return (world.Translation, Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(pure)), lengths * unscale);
@@ -441,5 +441,13 @@ public sealed partial class AppServices
     /// Shots, blows and touches against the bones of characters: rays, moving shapes and overlaps that say which bone and
     /// which damage group they hit. Characters need a Hitboxes component, which <see cref="SceneHitboxes.Fit"/> can make.
     /// </summary>
-    public SceneHitboxes Hitboxes => field ??= new(_scene);
+    public SceneHitboxes Hitboxes
+    {
+        get
+        {
+            // A script may ask before the first frame has planned the animators.
+            _scene.Animation.Follow(Animators);
+            return field ??= new(_scene);
+        }
+    }
 }

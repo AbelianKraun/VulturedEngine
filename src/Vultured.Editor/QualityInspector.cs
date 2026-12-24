@@ -102,6 +102,7 @@ internal sealed partial class EditorApp
         var fog = tier.Fog;
         if (EnumCombo("Fog detail", ref fog)) tier = tier with { Fog = fog };
         Slider("Level-of-detail distance", tier.LodBias, QualityTier.MinLodBias, QualityTier.MaxLodBias, value => tier with { LodBias = value });
+        Whole("Animated poses per frame", tier.AnimationPoses, QualityTier.MaxAnimationPoses, value => tier with { AnimationPoses = Math.Max(1, value) });
         var lights = tier.Lights2D;
         if (EnumCombo("2D light shadows", ref lights)) tier = tier with { Lights2D = lights };
         return tier;

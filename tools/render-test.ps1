@@ -142,6 +142,10 @@ try {
         # C twice looks closer at the caped mannequin and B blows a wind that its spring bones feel (checked in the log below).
         'animation-springs' = @('--scene', 'animation', '--frames', '200', '--input-script',
             '"wait 0.1;key C down;wait 0.05;key C up;wait 0.05;key C down;wait 0.05;key C up;wait 0.75;key B down;wait 0.05;key B up"')
+        # C three times turns to the crowd that takes fewer poses with distance, I draws the target's hitboxes and a click
+        # shoots at its shin (checked in the log below).
+        'animation-crowd' = @('--scene', 'animation', '--frames', '180', '--input-script',
+            '"wait 0.1;key C down;wait 0.05;key C up;wait 0.05;key C down;wait 0.05;key C up;wait 0.05;key C down;wait 0.05;key C up;key I down;wait 0.05;key I up;mouse 430 545;wait 1.4;button Left down;wait 0.05;button Left up"')
         'ui'          = @('--scene', 'ui', '--frames', '60')
         # The GUI widget gallery opened over the hall.
         'ui-gallery'  = @('--scene', 'ui', '--frames', '60',
@@ -384,6 +388,12 @@ try {
         }
         if ($name -eq 'animation-springs' -and $output -notmatch 'Animation demo: wind 10 m/s, the cape hangs ([3-9]|1\d)\d degrees off the vertical') {
             Write-Host "FAIL $name : expected the Behaviour's wind in the springs and the cape off the vertical"
+            $failed += $name
+            continue
+        }
+        if ($name -eq 'animation-crowd' -and ($output -notmatch 'Animation demo: \d\d of 84 recruits at a lower rate' -or
+                $output -notmatch 'Animation demo: the shot hit LowerLeg\.[LR] on the Target, group Weak spot')) {
+            Write-Host "FAIL $name : expected most of the crowd at a lower rate and the shot on the target's shin"
             $failed += $name
             continue
         }

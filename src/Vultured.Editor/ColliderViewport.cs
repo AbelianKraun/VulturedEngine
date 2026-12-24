@@ -69,13 +69,15 @@ internal sealed partial class EditorApp
                     else if (handles && !held) color.W = 0.5f;
                     foreach (var line in _colliderLines) DebugDraw.Line(line.From, line.To, color);
                 }
-            if (held && _showColliderHandles && Editing) captured = DrawColliderHandles(node, part, settings, shape, (scale, rotation), center, orientation, mouse, windowSize, overView);
+            if (held && _showColliderHandles && Editing)
+                captured = DrawColliderHandles(node, part, settings, shape, (scale, rotation), center, orientation, mouse, windowSize, overView, (edited, merge) =>
+                    MutateNode($"Edit collider of {node.Name}", node, () => SetCollider(node, part, edited), mergeUndo: merge));
         }
         return captured;
     }
 
     private bool DrawColliderHandles(Node node, int part, ColliderSettings settings, ColliderShape shape, (Vector3 Scale, Quaternion Rotation) pose,
-        Vector3 center, Quaternion orientation, Vector2 mouse, Vector2 windowSize, bool overView)
+        Vector3 center, Quaternion orientation, Vector2 mouse, Vector2 windowSize, bool overView, Action<ColliderSettings, bool> write)
     {
         var gizmo = new ColliderGizmo(_viewCamera, windowSize, shape, center, orientation, pose.Rotation, _colliderMode);
         var ray = _viewCamera.ScreenPointToRay(mouse, windowSize);
@@ -91,7 +93,7 @@ internal sealed partial class EditorApp
             {
                 Try(() =>
                 {
-                    MutateNode($"Edit collider of {node.Name}", node, () => SetCollider(node, part, updated), mergeUndo: edit.Changed);
+                    write(updated, edit.Changed);
                     edit.Changed = true;
                 });
             }

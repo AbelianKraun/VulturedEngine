@@ -35,6 +35,7 @@ Open `http://localhost:8080/` in a browser with WebGPU. You should see the check
 | **8** | Hangs a wall lit by [2D lights](LIGHTS2D.md) alone: a swaying torch behind two discs that cast soft shadows, a spot light, a window from an image a script painted, a freeform puddle and an additive ember. The next press sharpens the shadows and lets the scene's lights in; the third removes the wall |
 | **9** | Hangs a static wire and a simulated rope that falls over a beam. The next press cuts the rope in two; the third removes them |
 | **0** | Swings a tail of discs on [spring bones](ANIMATION.md#spring-bones) from a peg, off the ball beside it. The next press blows a wind at it; the third removes it |
+| **S** | Gives the Robot [hitboxes](HITBOXES.md) from its skeleton and four poses a second, and shoots at its arm; the console names the bone. The next press takes both away |
 | **,** | Steps through the [quality tiers](QUALITY.md): Ultra, Low, Medium and back to High |
 | **S** | Exports the robot with its skeleton and clip through `App.ExportGltf`, and the browser downloads `robot.glb` |
 | **M** | Dresses the sphere in a material the script builds with `App.CreateMaterial` from two loaded images, a colour map and a normal map, and gives back its own surface on the next press |
@@ -370,6 +371,12 @@ Force zones push characters and particles in the browser as on desktop, and `App
 
 `App.GetSpringBones` and the **Spring bones** component work as in [Animation](ANIMATION.md#spring-bones), with the desktop's solver: the same movement gives the same swing.
 
+### Animation by distance and hitboxes
+
+Animators that nobody sees skip their pose, and `Culling`, `UpdateRates`, `HoldPose`, `Scene.Animation` and the tier's `animationPoses` work as in [Animation](ANIMATION.md#characters-that-are-far-away-or-not-seen).
+
+`App.Hitboxes` and the **Hitboxes** component run the desktop's code and need no physics engine: the same shot at the same pose hits the same bone, see [Hitboxes](HITBOXES.md). `App.Physics.Raycast` still tells whether a wall stands before the character.
+
 ### Virtual cameras and camera shake
 
 `App.Cameras`, `App.GetVirtualCamera`, `App.GetShakeSource`, `App.Shake` and `App.ShakeScale` work as in [Virtual cameras](CAMERAS.md). The third-person camera stays out of walls with five rays against the Body components, where the desktop sweeps a sphere.
@@ -477,7 +484,7 @@ With the server running, run the Node smoke test again.
 node tools/test-web.mjs artifacts/web-ext http://localhost:8080/ --precompressed
 ```
 
-The test runs Mono WASM and the `Behaviour` scripts for 2,400 frames. It checks uploads, fog, grading, ambient occlusion, rain, the authored and script-created particle emitters with their sort, batches and sprites (a loaded texture, a painted dynamic texture and the default), the authored and script-created trails with their width, colour, blend and texture, the sprites a script adds with their batches, nine-slice, flip and lighting, the 2D level with its animated sprite, its camera and the enlarged picture, the tilemap a script builds and digs with its chunk uploads, the 2D bodies, hinge and character a script simulates, the spring bones a script hangs, blows at and removes, the authored decal and the decals a script spawns, repaints, recolours and hides with their image layers and screen tiles, the material built from loaded textures, the material built from a material asset's map getters, the light cookies a script assigns (a painted window, a loaded image and a cube cookie), the Canvas2D image, the puddle with reflections and the clouds toggled from script, the ambient lighting bake, the world text rewritten from script, the meshes a script makes, edits once a frame and draws, picking, the animated palette, scene transitions, the media components, resource recreation and additive startup. With `--precompressed` it checks the HTTP representations and sums the Brotli bytes of the startup resources.
+The test runs Mono WASM and the `Behaviour` scripts for 2,400 frames. It checks uploads, fog, grading, ambient occlusion, rain, the authored and script-created particle emitters with their sort, batches and sprites (a loaded texture, a painted dynamic texture and the default), the authored and script-created trails with their width, colour, blend and texture, the sprites a script adds with their batches, nine-slice, flip and lighting, the 2D level with its animated sprite, its camera and the enlarged picture, the tilemap a script builds and digs with its chunk uploads, the 2D bodies, hinge and character a script simulates, the spring bones a script hangs, blows at and removes, the hitboxes a script fits and shoots at and the poses a rate holds back, the authored decal and the decals a script spawns, repaints, recolours and hides with their image layers and screen tiles, the material built from loaded textures, the material built from a material asset's map getters, the light cookies a script assigns (a painted window, a loaded image and a cube cookie), the Canvas2D image, the puddle with reflections and the clouds toggled from script, the ambient lighting bake, the world text rewritten from script, the meshes a script makes, edits once a frame and draws, picking, the animated palette, scene transitions, the media components, resource recreation and additive startup. With `--precompressed` it checks the HTTP representations and sums the Brotli bytes of the startup resources.
 
 To test the download on a slow, unstable network, serve the export with `tools/serve-web-flaky.mjs` and run the test again without `--precompressed`. With `--gzip-encoding` the server sends the parts like the itch.io CDN, with `Content-Encoding: gzip` and no partial requests. With `--gzip-twice` it compresses every file again, like GitHub Pages.
 

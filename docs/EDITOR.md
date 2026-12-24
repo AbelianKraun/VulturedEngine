@@ -639,6 +639,7 @@ The console keeps the last 1000 messages.
 | Drop, scatter and snap objects onto surfaces | **Edit → Physics placement…**, **Shift+End**, **End** | `nodes_settle`, `nodes_scatter`, `node_snap_surface` |
 | glTF skinning and animations | **Mesh Renderer**, **Animator** | `asset_model_inspect`, `asset_instantiate`, `asset_animation_events`, `component_set` with `meshRenderer` or `animator` |
 | Hair, tails, straps and capes that swing, see [Animation](ANIMATION.md#spring-bones) | **Object → Add component → Spring bones** | `component_set` with `springBones` |
+| Shapes on the bones that say where a shot hit, see [Hitboxes](HITBOXES.md) | **Object → Add component → Hitboxes** | `component_set` with `hitboxes`, `hitbox_fit` |
 | Cameras, viewports, monitors | **Camera** | `component_set` with `camera` |
 | 3D text | **3D text** | `component_set` with `worldText` |
 | Sea, river, pool, puddle and ripples | **Water**, **Ripple emitter** | `component_set` with `water` or `ripple` |

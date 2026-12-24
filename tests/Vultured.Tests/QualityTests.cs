@@ -62,7 +62,7 @@ public sealed class QualityTests
         { new("T") { MotionBlur = false }, ["Post.MotionBlur"] },
         { new("T") { Fxaa = false }, ["Post.Fxaa"] },
         // These the renderer takes from the tier itself.
-        { new("T") { ResolutionScale = 0.5f, ShadowResolution = 0.5f, MirrorResolution = 0.5f, Fog = FogDetail.Half, LodBias = 0.5f, Lights2D = SoftShadowQuality.Low }, [] },
+        { new("T") { ResolutionScale = 0.5f, ShadowResolution = 0.5f, MirrorResolution = 0.5f, Fog = FogDetail.Half, LodBias = 0.5f, AnimationPoses = 20, Lights2D = SoftShadowQuality.Low }, [] },
     };
 
     [Theory, MemberData(nameof(OneValueEach))]

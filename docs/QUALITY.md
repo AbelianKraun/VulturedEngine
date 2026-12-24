@@ -71,7 +71,8 @@ The CLI and MCP commands are `project_quality` and `project_quality_set`. The se
 | `reflectionProbeFaces` | 0 to 96 | The most faces of realtime [reflection probes](REFLECTIONS.md) drawn per frame |
 | `bloom`, `lightShafts`, `depthOfField`, `motionBlur`, `fxaa` | on, off | Post effects. `lightShafts` covers god rays and the lens flare |
 | `fog` | Half, Full | Width and height of the volumetric fog's grid |
-| `lodBias` | 0.25 to 4 | Factor for the distances at which terrain, plants and grass get simpler and disappear |
+| `lodBias` | 0.25 to 4 | Factor for the distances at which terrain, plants and grass get simpler and disappear, and for the update rates of [animators](ANIMATION.md#characters-that-are-far-away-or-not-seen) |
+| `animationPoses` | 1 to 10000 | The most characters of a scene that take a new pose in one frame; the others blend until their turn. Low 60, Medium 200, the others no limit |
 
 A player whose saved tier is gone after an update gets the project's default.
 

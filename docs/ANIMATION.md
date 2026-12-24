@@ -173,14 +173,45 @@ Put it on the node of the Animator, or above it. Without an Animator the chains 
 
 **Order and time.** The chains swing after the clips and the constraints, once a frame, and before `LateUpdate`, which reads the final pose. They move in steps of 1/120 s of game time, so a pause holds them, slow motion slows them, and the same movement gives nearly the same swing at any frame rate. A frame longer than a tenth of a second counts as one. When the node moves more than `TeleportDistance` in a frame, 3 m by default, the chains start over at rest; call `Reset()` after a shorter jump. A hidden node does not simulate.
 
+## Characters that are far away or not seen
+
+An animator whose model no camera sees leaves its bones alone. Its time, fades, events and root motion go on, and the pose is right again in the frame that shows it. A shadow or a reflection in the picture counts as seen, and so do cameras that render to a texture.
+
+`Culling` chooses per animator what happens out of sight:
+
+| Value | Out of sight |
+|---|---|
+| `Automatic` | as `Pose`, but as `Always` when something other than a mesh hangs from a bone, such as a light, a collider or a script |
+| `Always` | poses as if it were seen |
+| `Pose` | leaves the bones; time, events and root motion go on |
+| `Completely` | stops the clips too, with no events and no root motion |
+
+At a distance a character can take fewer poses:
+
+```csharp
+var animator = App.GetAnimator(Node)!;
+animator.UpdateRates = [new(20, 20), new(60, 8)]; // from 20 m 20 poses a second, from 60 m 8
+animator.HoldPose = false;                        // blend between them; true holds each one
+```
+
+Blended poses show the movement one interval late. Constraints and spring bones run with the poses. The distance is measured as the picture shows it: a narrow lens brings the character closer, and the tier's `lodBias` moves every distance.
+
+The `animationPoses` of a [quality tier](QUALITY.md) limits the poses of one frame for the whole game. When more are due, those that wait longest for their size in the picture go first.
+
+`UpdateState`, `ViewDistance`, `Visible` and `PoseIsCurrent` tell what an animator did in the last frame, and `Scene.Animation` counts them: `Posed`, `Reduced`, `Culled`, `Stopped`. `Scene.Animation.Enabled = false` poses everyone every frame. Before a script reads the bones of a character that may be out of sight, call `animator.RefreshPose()`. A script on the character's node finds them right in `OnAnimationEvent` without that.
+
+`Bounds` is the box around the skinned meshes in the pose they show. `MotionBounds` is a ball that holds every pose of the clips now playing. Culling tests the ball, because it stays right while the bones rest. [Performance](PERFORMANCE.md#animated-characters) has measurements with 500 characters, and [Hitboxes](HITBOXES.md) tell which bone a shot hits.
+
 ## In the editor
 
 The Animator card has the clip or blend space to start with, the starting parameters, blend spaces, layers with their masks, constraints, and root motion. Without a blend space or layers the preview shows the chosen clip; otherwise pick one in **Preview** to scrub it. **Events of** the clip adds a marker at the preview time. In Play the card shows what is playing, with sliders for the parameters and the weights of layers and constraints; they change only the running scene.
+
+**When not seen**, **Update rates** and **Hold between poses** set what the character does out of sight and far away. They work in Play; the preview always takes every pose.
 
 **Constraints** adds one on the bones that its usual names suggest (hand, head, foot). Pick bones by name and targets among the scene's nodes. The preview applies them to the skin as you move a target or edit a value, with feet on the authored colliders and the terrain; bone nodes, and what is parented to them, move only in Play.
 
 **Object → Add component → Spring bones** has the chains and colliders. **Add chain** proposes a pattern when bones are called hair, tail, cape and the like, and **Add body colliders** makes spheres and capsules for the head, torso, arms and legs that it knows by name. With the node selected, the viewport draws the chains with their radius and the colliders. The preview swings an Animator's skin as you scrub, play the clip or move the node; chains of plain nodes swing only in Play.
 
-From the command line, `component_set` takes `blendSpaces`, `blendSpace`, `parameters`, `layers`, `constraints`, `rootMotion` and `rootBone`, or `springBones` with its `chains` and `colliders`, `asset_animation_events` replaces a clip's events, and `asset_model_inspect` lists clips, events and bones.
+From the command line, `component_set` takes `blendSpaces`, `blendSpace`, `parameters`, `layers`, `constraints`, `rootMotion`, `rootBone`, `culling`, `updateRates` and `holdPose`, or `springBones` with its `chains` and `colliders`, `asset_animation_events` replaces a clip's events, and `asset_model_inspect` lists clips, events and bones.
 
-The **animation** Sandbox scene has a mannequin that uses all of this: **T** changes its pace and **G** makes it wave. Another one walks over blocks with constraints: **F** fades its foot placement, **K** makes an arm point at the lantern its head follows, and **C** looks closer. A third runs up and down the path with a cape and a ponytail on spring bones: **B** blows a wind at them, **J** jumps back with a `Reset`, and **C** again looks closer at it.
+The **animation** Sandbox scene has a mannequin that uses all of this: **T** changes its pace and **G** makes it wave. Another one walks over blocks with constraints: **F** fades its foot placement, **K** makes an arm point at the lantern its head follows, and **C** looks closer. A third runs up and down the path with a cape and a ponytail on spring bones: **B** blows a wind at them, **J** jumps back with a `Reset`, and **C** again looks closer at it. A third **C** turns to a crowd whose colours show who takes fewer poses, **O** switches that off, and a click on the character in front names the bone it hits.

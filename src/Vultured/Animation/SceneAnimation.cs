@@ -101,6 +101,8 @@ public sealed class SceneAnimation
     /// <summary>Whether a behaviour runs on <paramref name="node"/>, as of the start of the frame.</summary>
     internal bool HasScript(Node node) => _scripted.Contains(node);
 
+    internal void Follow(Dictionary<Node, Animator> animators) => _animators = animators;
+
     /// <summary>Lets go of the animators of a player that stops.</summary>
     internal void Release(Dictionary<Node, Animator> animators)
     {

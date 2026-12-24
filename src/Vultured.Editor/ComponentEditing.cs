@@ -314,6 +314,9 @@ internal static class ComponentEditing
         new("springBones", "Spring bones", typeof(SpringBonesSettings), config => config.SpringBones,
             (config, value) => config with { SpringBones = (SpringBonesSettings?)value },
             (_, value, _) => ((SpringBonesSettings)value).Validate()),
+        new("hitboxes", "Hitboxes", typeof(HitboxesSettings), config => config.Hitboxes,
+            (config, value) => config with { Hitboxes = (HitboxesSettings?)value },
+            (_, value, _) => ((HitboxesSettings)value).Validate()),
         new("animator", "Animator", typeof(AnimatorSettings), config => config.Animator,
             (config, value) => config with { Animator = (AnimatorSettings?)value },
             (_, value, assets) => CheckAnimator((AnimatorSettings)value, assets)),
@@ -811,6 +814,8 @@ internal static class ComponentEditing
     {
         Range(settings.StartTime, "startTime", 0);
         Range(settings.Speed, "speed", 0);
+        if (!Enum.IsDefined(settings.Culling)) throw new ArgumentException("Unknown animator culling.");
+        Animator.Validate(settings.UpdateRates);
         if (settings.ClipIndex < -1) throw new ArgumentException("clipIndex must be -1 for the rest pose or a zero-based clip index.");
         if (settings.Asset is { } asset)
         {
@@ -1076,7 +1081,7 @@ internal static class ComponentEditing
         "directionalLight" or "pointLight" or "spotLight" or "areaLight" or "light2D" or "shadowCaster2D" => "Lighting",
         "particles" or "trail" or "flame" or "electricArc" or "water" or "ripple" or "weatherRegion" => "Effects",
         "body" or "colliders" or "joint" or "character" or "ragdoll" or "vehicle" or "cloth" or "softBody" or "fluid" or "forceZone" or "cable" or "windZone" or "rigidBody2D" or "joint2D" or "character2D" => "Physics",
-        "animator" or "springBones" or "spriteAnimator" or "tween" or "path" or "follower" => "Animation",
+        "animator" or "springBones" or "hitboxes" or "spriteAnimator" or "tween" or "path" or "follower" => "Animation",
         "navAgent" => "Navigation",
         "audio" or "acousticZone" or "video" => "Audio and video",
         "widget" or "worldCanvas" => "UI",
@@ -1178,6 +1183,8 @@ internal static class ComponentEditing
         {
             "vehicle.maxSteerDegrees" => "Max steer",
             "animator.play" => "Play on start",
+            "animator.culling" => "When not seen",
+            "animator.holdPose" => "Hold between poses",
             "spriteAnimator.play" => "Play on start",
             "springBones.ground" => "Stay above ground",
             "springBones.windInfluence" => "Scene wind",

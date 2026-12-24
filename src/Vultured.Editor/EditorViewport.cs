@@ -44,7 +44,7 @@ internal sealed partial class EditorApp
         UpdateTransformDrag(min, size);
 
         if (!Editing || !ImGui.IsMouseDown(ImGuiMouseButton.Left) || single?.Id != _colliderEdit?.Node
-            || single?.Components is not ({ Body: not null } or { Colliders: not null }) || !_showColliderHandles)
+            || !(_showHitboxHandles && HasHitboxes(single)) && (single?.Components is not ({ Body: not null } or { Colliders: not null }) || !_showColliderHandles))
             _colliderEdit = null;
         if (!Editing || !ImGui.IsMouseDown(ImGuiMouseButton.Left) || single?.Id != _collider2DEdit?.Node
             || single?.Components?.RigidBody2D is null || !_showColliderHandles)
@@ -52,8 +52,9 @@ internal sealed partial class EditorApp
         if (!Editing || !ImGui.IsMouseDown(ImGuiMouseButton.Left) || single?.Id != _outlineDrag?.Node || _outlineTool != _outlineDrag?.Component) _outlineDrag = null;
 
         var colliderMode = HasCollider(single) && _showColliderHandles && _transformDrag is null;
+        var hitboxMode = Editing && HasHitboxes(single) && _showHitboxHandles && !colliderMode && _transformDrag is null;
         var outlineMode = Editing && single is not null && _transformDrag is null && _outlineTool is { } tool && Light2DEditing.Points(single, tool) is not null;
-        var iconHit = DrawComponentGizmos(draw, min, size, mouse, colliderMode ? single : null);
+        var iconHit = DrawComponentGizmos(draw, min, size, mouse, colliderMode || hitboxMode ? single : null);
         foreach (var target in selected)
         {
             DrawSpline(target);
@@ -78,11 +79,12 @@ internal sealed partial class EditorApp
         var canGrab = Editing && overView && !painting && _marquee is null;
         var canStart = canGrab && MouseSelectionMode() == SelectionMode.Replace;
         var colliderCaptured = colliderMode && (DrawCollider(single!, localMouse, size, canStart, handles: true)
-            | DrawColliders2D(single!, draw, min, localMouse, size, canGrab, handles: true));
+            | DrawColliders2D(single!, draw, min, localMouse, size, canGrab, handles: true))
+            || hitboxMode && DrawHitboxHandles(single!, localMouse, size, canStart);
         var outlineCaptured = outlineMode && DrawOutlineHandles(single!, draw, min, size, localMouse, canStart && !colliderCaptured);
         var cableCaptured = Editing && single?.Components?.Cable is not null && _transformDrag is null && !colliderCaptured
             && DrawCableHandles(single, draw, min, size, localMouse, canStart);
-        if (active is not null && !cableCaptured && !colliderMode && !outlineMode && _transformTool != TransformTool.View)
+        if (active is not null && !cableCaptured && !colliderMode && !hitboxMode && !outlineMode && _transformTool != TransformTool.View)
             DrawTransformGizmo(selected, active, min, size, canGrab, draw);
 
         if (Editing && !painting && !colliderCaptured && !outlineCaptured && !cableCaptured && _transformDrag is null)

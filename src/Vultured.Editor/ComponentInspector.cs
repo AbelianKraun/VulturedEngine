@@ -238,6 +238,7 @@ internal sealed partial class EditorApp
         }
         if (single && current.Name == "body") DrawColliderTools(node, ofBody: true);
         if (single && current.Name == "colliders") DrawColliderTools(node, ofBody: false);
+        if (single && current.Name == "hitboxes") DrawHitboxTools(node);
         if (single && current.Name == "rigidBody2D") EditorWidgets.CheckProperty("Collider gizmo", ref _showColliderHandles);
         if (single && node.Components is { Joint2D: { BodyA: null, BodyB: null }, RigidBody2D: null } && current.Name == "joint2D")
             ImGui.TextWrapped("Choose the bodies to join. One body alone is held to the world.");
@@ -403,6 +404,7 @@ internal sealed partial class EditorApp
         if (type.Name == "sprite" && DrawSpriteField(nodes[0], type, field, settings)) return;
         if (type.Name is "light2D" or "shadowCaster2D" && DrawLight2DField(nodes[0], type, field, settings)) return;
         if (type.Name == "spriteAnimator" && DrawSpriteAnimatorField(nodes[0], type, field.Name, settings)) return;
+        if (type.Name == "hitboxes" && DrawHitboxesField(nodes[0], field.Name, settings)) return;
         if (type.Name == "springBones" && DrawSpringBonesField(nodes[0], field.Name, settings)) return;
         if (type.Name == "tilemap" && DrawTilemapField(settings, field.Name)) return;
         if (type.Name is "rigidBody2D" or "joint2D" or "character2D" && DrawPhysics2DField(type, field.Name, settings)) return;
@@ -498,6 +500,7 @@ internal sealed partial class EditorApp
         "softBody" => EditorIcon.CircleBounce,
         "animator" => EditorIcon.Play,
         "springBones" => EditorIcon.Bone,
+        "hitboxes" => EditorIcon.PersonStanding,
         "tween" => EditorIcon.Move3d,
         "path" => EditorIcon.Spline,
         "follower" => EditorIcon.Route,

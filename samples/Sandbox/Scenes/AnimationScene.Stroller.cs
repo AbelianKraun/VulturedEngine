@@ -18,6 +18,7 @@ internal sealed partial class AnimationScene
         var data = StrollerClips.Create(RagdollHumanoid.Create(new(0.92f, 0.9f, 0.86f, 1)));
         var climber = AddClimbingStation();
         var hero = AddSpringStation();
+        var recruit = AddParade();
         var model = Own(Model.Create(Device, Renderer, data));
         var walker = Scene.Root.Add(ModelHierarchy.CreateHierarchy(data, "stroller"));
         walker.Name = "Stroller";
@@ -52,10 +53,11 @@ internal sealed partial class AnimationScene
         track.Transform.Position = Walking;
         _runtime = new SceneRuntime(App, Scene, assets: new SceneRuntimeResources
         {
-            ReadModel = key => key == "stroller" ? data : key == "climber" ? climber : key == "hero" ? hero : throw new FileNotFoundException(key),
+            ReadModel = key => key == "stroller" ? data : key == "climber" ? climber : key == "hero" ? hero : key == "recruit" ? recruit : throw new FileNotFoundException(key),
         });
         AddClimberScript();
         AddHeroScript();
+        AddParadeScripts();
         _stroller = _runtime.App.AddBehaviour<StrollerScript>(walker, script =>
         {
             script.Circle = track;

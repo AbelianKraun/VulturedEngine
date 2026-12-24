@@ -44,6 +44,7 @@ public sealed class WebExample : Behaviour
     private bool _lights2DWereDown;
     private Node? _lights2D;
     private bool _tailWasDown;
+    private bool _shotWasDown;
     private Node? _tail;
     private Texture? _spriteSheet;
     private int _frostStep;
@@ -478,6 +479,7 @@ public sealed class WebExample : Behaviour
         UpdateCables(keyboard.IsKeyPressed(Key.Number9));
         UpdateLights2D(keyboard.IsKeyPressed(Key.Number8), (float)time.Total);
         UpdateTail(keyboard.IsKeyPressed(Key.Number0), time.Delta);
+        UpdateShot(keyboard.IsKeyPressed(Key.S));
         UpdateQuality(keyboard.IsKeyPressed(Key.Comma));
 
         var additiveDown = keyboard.IsKeyPressed(Key.A);
@@ -497,7 +499,7 @@ public sealed class WebExample : Behaviour
         _replaceWasDown = replaceDown;
 
         // Canvas2D draws over the scene on desktop and in the browser alike, text and images.
-        const string help = "Click  pick     L  light     K  cookie     U  frost     2  gui     H  crouch     J  wave     V  video     X  mesh     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     I  trail     Y  decals     Z  camera     M  material     B  borrow     1  graph     3  2D view     4  sprites     5  2D level     6  tiles     7  2D physics     8  2D lights     9  cables     0  springs     ,  quality     A  accent     R  reload     Space  beep";
+        const string help = "Click  pick     L  light     K  cookie     U  frost     2  gui     H  crouch     J  wave     V  video     X  mesh     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     I  trail     Y  decals     Z  camera     M  material     B  borrow     1  graph     3  2D view     4  sprites     5  2D level     6  tiles     7  2D physics     8  2D lights     9  cables     0  springs     S  shoot     ,  quality     A  accent     R  reload     Space  beep";
         var canvas = App.Canvas;
         if (_frostStep > 0)
         {
@@ -1251,6 +1253,29 @@ public sealed class WebExample : Behaviour
             Scene.Root.Remove(_tail);
             _tail = null;
         }
+    }
+
+    /// <summary>
+    /// S gives the Robot hitboxes made from its skeleton and four poses a second, held, and shoots from the camera at the bone
+    /// of its arm. The next press takes both away.
+    /// </summary>
+    private void UpdateShot(bool down)
+    {
+        var pressed = down && !_shotWasDown;
+        _shotWasDown = down;
+        if (!pressed || Scene.Root.Find("Robot") is not { } robot || App.GetAnimator(robot) is not { } animator) return;
+        if (robot.Components?.Hitboxes is not null)
+        {
+            robot.Components = robot.Components with { Hitboxes = null };
+            (animator.UpdateRates, animator.HoldPose) = ([], false);
+            return;
+        }
+        (animator.UpdateRates, animator.HoldPose) = ([new(0, 4)], true);
+        App.Hitboxes.Fit(robot);
+        var eye = Scene.MainCamera.Position;
+        var arm = robot.Find("Arm")!.WorldMatrix.Translation;
+        Log.Info(App.Hitboxes.Raycast(eye, Vector3.Normalize(arm - eye), 100, out var hit)
+            ? $"The shot hit the {hit.Node.Name}'s {hit.Name}, group {hit.Group}" : "The shot missed");
     }
 
     /// <summary>Comma steps through the project's quality tiers, as the settings menu's Quality row does.</summary>

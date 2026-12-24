@@ -149,6 +149,7 @@ public sealed class ModelInstance
     }
 
     internal bool HasSkins => _skins.Length > 0;
+    internal ReadOnlySpan<SkinPose> Skins => _skins;
 
     internal void ApplySkins(AnimationPose pose)
     {

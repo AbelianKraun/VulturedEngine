@@ -99,6 +99,7 @@ internal sealed partial class EditorApp
                 WaterOutline(water, world, _selection.Ids.Contains(node.Id) ? WaterColor : WaterColor with { W = 0.45f });
             }
             if (_selection.Ids.Contains(node.Id)) node.Runtime.SpringBones?.Draw(JointColor, ColliderColor);
+            if (_selection.Ids.Contains(node.Id) && node != colliderWithHandles && HasHitboxes(node)) EditHitboxes.Draw(node);
             if (node.Components?.ForceZone is { } zone)
             {
                 Icon(world.Translation, OverlayIcon.Force, ForceColor, node.Id, node.Components.Body is null ? 0 : 18);

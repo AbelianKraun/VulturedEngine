@@ -16,6 +16,11 @@ internal sealed partial class EditorApp
     {
         var node = nodes[0];
         if (name == "clipIndex") return DrawClipChoice(node, settings);
+        if (name == "updateRates")
+        {
+            DrawUpdateRates(settings, settings[name]?.Deserialize<AnimatorUpdateRate[]>(Workspace.Json) ?? []);
+            return true;
+        }
         if (name is not ("blendSpace" or "parameters" or "blendSpaces" or "layers" or "rootBone" or "constraints")) return false;
         var animator = settings.Deserialize<AnimatorSettings>(Workspace.Json)!;
         var instance = MatchesPreviewModel(node, settings) ? _graphics.InstanceFor(node) : null;

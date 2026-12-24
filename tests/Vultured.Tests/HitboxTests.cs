@@ -1,4 +1,6 @@
 using System.Numerics;
+using System.Text.Json;
+using Vultured.Editor;
 using Vultured.Animation;
 using Vultured.Physics;
 
@@ -30,7 +32,7 @@ public sealed class HitboxTests : IDisposable
     private AppServices App => _runtime.App;
     private SceneHitboxes Hitboxes => App.Hitboxes;
 
-    private Node Character(Vector3 at = default, bool playing = false, float scale = 1, bool fit = true)
+    private Node Character(Vector3 at = default, bool playing = false, float scale = 1)
     {
         var root = ModelHierarchy.CreateHierarchy(_model, "mannequin.glb");
         root.Name = "Mannequin";
@@ -38,18 +40,12 @@ public sealed class HitboxTests : IDisposable
         root.Transform.Scale = new(scale);
         _scene.Root.Add(root);
         App.SetAnimator(root, new AnimatorSettings { ClipIndex = playing ? 1 : -1 }.Create(ModelInstance.Bind(_model, root)));
-        Run(0);
-        if (fit) Hitboxes.Fit(root);
+        Hitboxes.Fit(root);
         return root;
     }
 
     private void Run(int frames = 1)
     {
-        if (frames == 0)
-        {
-            _time.Advance(0);
-            _runtime.Update(_time);
-        }
         for (var index = 0; index < frames; index++)
         {
             _time.Advance(1 / 60f);
@@ -271,6 +267,37 @@ public sealed class HitboxTests : IDisposable
         Assert.True(hit.Normal.X < -0.8f);
         // Where the leg was modelled there is nothing now.
         Assert.False(SceneQueries.RaycastWith(node, each => each == part ? new(posed) : null, new(new(-5, shin.Y, 0), Vector3.UnitX), out _, 6.8f, RaycastPrecision.Triangles, false));
+    }
+
+    [Fact]
+    public async Task The_editor_makes_hitboxes_from_the_model_and_sizes_one_again()
+    {
+        var path = Directory.CreateTempSubdirectory("vultured-hitbox-project-").FullName;
+        try
+        {
+            var project = new Workspace(path);
+            project.Initialize("Shooter", demo: false);
+            File.WriteAllBytes(Path.Combine(project.Assets, "Man.glb"), SkinnedGltfFixture.Glb());
+            var tools = new EditorTools(project);
+            async Task<JsonElement> Call(string operation, object arguments) => JsonSerializer.SerializeToElement(
+                await tools.Execute(operation, JsonSerializer.SerializeToElement(arguments, Workspace.Json), CancellationToken.None), Workspace.Json);
+
+            var id = Guid.Empty;
+            project.Edit("Main", null, scene => id = new Player.ProjectAssets(project.Assets).Instantiate(scene, "Man.glb").Id);
+            await Call("hitbox_fit", new { scene = "Main", nodeId = id });
+            var node = SceneEditing.Find(project.Load("Main").Scene, id);
+            var made = node.Components!.Hitboxes!.Shapes!;
+            Assert.NotEmpty(made);
+            Assert.All(made, shape => Assert.NotNull(node.Find(shape.Bone)));
+
+            await Call("component_set", new { scene = "Main", nodeId = id, component = "hitboxes", settings = new { shapes = new[] { made[0] with { Radius = 9, Height = 20, BoxSize = new(9), Group = "Core" } } } });
+            await Call("hitbox_fit", new { scene = "Main", nodeId = id, name = made[0].Name });
+            var again = Assert.Single(SceneEditing.Find(project.Load("Main").Scene, id).Components!.Hitboxes!.Shapes!);
+            Assert.Equal("Core", again.Group);
+            Assert.Equal((made[0].Radius, made[0].Height, made[0].BoxSize), (again.Radius, again.Height, again.BoxSize));
+            await Assert.ThrowsAsync<ArgumentException>(() => Call("hitbox_fit", new { scene = "Main", nodeId = id, name = "Nose" }));
+        }
+        finally { Directory.Delete(path, recursive: true); }
     }
 
     [Fact]
