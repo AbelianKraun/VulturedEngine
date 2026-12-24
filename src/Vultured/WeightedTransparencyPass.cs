@@ -13,6 +13,8 @@ internal sealed unsafe class WeightedTransparencyPass : IDisposable
 
     /// <summary>Frames a size stays allocated without being drawn, so a mirror or probe that skips frames keeps its targets.</summary>
     private const int KeptFrames = 120;
+    /// <summary>Sizes kept at once. Dragging the edge of a window asks for a new one every frame.</summary>
+    private const int KeptSizes = 6;
 
     private sealed class Targets
     {
@@ -20,7 +22,6 @@ internal sealed unsafe class WeightedTransparencyPass : IDisposable
         public RenderTarget? MultisampledColors, MultisampledWeights;
         public DescriptorPool Pool;
         public DescriptorSet Set;
-        public long LastFrame;
     }
 
     private readonly GraphicsDevice _gd;
@@ -29,15 +30,15 @@ internal sealed unsafe class WeightedTransparencyPass : IDisposable
     private readonly PipelineLayout _layout;
     private readonly Pipeline _composite;
     private readonly Sampler _sampler;
-    private readonly Dictionary<(uint Width, uint Height), Targets> _targets = [];
+    private readonly RecentlyUsed<(uint Width, uint Height), Targets> _targets;
     private Targets? _current;
-    private long _frame;
     private Vk Vk => _gd.Vk;
 
     public WeightedTransparencyPass(GraphicsDevice gd, SampleCountFlags samples)
     {
         _gd = gd;
         _samples = samples;
+        _targets = new(KeptSizes, KeptFrames, Release);
         var bindings = stackalloc DescriptorSetLayoutBinding[]
         {
             new(0, DescriptorType.CombinedImageSampler, 1, ShaderStageFlags.FragmentBit),
@@ -68,24 +69,12 @@ internal sealed unsafe class WeightedTransparencyPass : IDisposable
     }
 
     /// <summary>Frees the sizes no view has used for a while.</summary>
-    public void BeginFrame()
-    {
-        _frame++;
-        foreach (var (size, targets) in _targets)
-        {
-            if (_frame - targets.LastFrame <= KeptFrames) continue;
-            Release(targets);
-            _targets.Remove(size);
-        }
-    }
+    public void BeginFrame() => _targets.BeginFrame();
 
     /// <summary>Begins the pass the layers are drawn in, tested against the scene's depth without writing it.</summary>
     public void Begin(CommandBuffer cmd, Extent2D extent, RenderTarget sceneDepth)
     {
-        if (!_targets.TryGetValue((extent.Width, extent.Height), out var targets))
-            _targets.Add((extent.Width, extent.Height), targets = Create(extent));
-        targets.LastFrame = _frame;
-        _current = targets;
+        var targets = _current = _targets.Get((extent.Width, extent.Height), _ => Create(extent));
         var colors = stackalloc RenderingAttachmentInfo[]
         {
             // Nothing covers the scene yet: no colour, no weight, and all of the scene shows.
@@ -212,7 +201,6 @@ internal sealed unsafe class WeightedTransparencyPass : IDisposable
 
     public void Dispose()
     {
-        foreach (var targets in _targets.Values) Release(targets);
         _targets.Clear();
         _gd.DeferDestroy(() =>
         {

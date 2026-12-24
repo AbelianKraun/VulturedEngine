@@ -2001,9 +2001,9 @@ struct WeightedLayer {
     let alpha = saturate(surface.a);
     let depth = abs(clip_view_depth(frame.view_projection * vec4f(input.position, 1)));
     var weight = alpha * clamp(1.0 / (1e-6 + pow(depth / 10.0, 3.0) + pow(depth / 200.0, 6.0)), 1e-3, 300.0);
-    // Half floats end at 65504: a very bright surface counts less instead of overflowing the sum.
+    // Half floats end at 65504: a very bright surface counts less, so that the sum of a hundred of them does not overflow.
     let color = surface.rgb * alpha;
-    weight = min(weight, 4096.0 / max(max(color.r, max(color.g, color.b)), 1e-4));
+    weight = min(weight, 512.0 / max(max(color.r, max(color.g, color.b)), 1e-4));
     return WeightedLayer(vec4f(color * weight, alpha), vec4f(alpha * weight, 0, 0, alpha));
 }
 
