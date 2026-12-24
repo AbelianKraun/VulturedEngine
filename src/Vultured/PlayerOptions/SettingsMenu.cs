@@ -288,7 +288,7 @@ public sealed partial class SettingsMenu
             var theme = gui.ActiveTheme;
             // Title, tabs, buttons, the space between them and a margin around the dialog.
             var rest = gui.LineHeight(theme.TitleFontSize) + theme.ControlHeight * 2 + theme.Spacing + 24 + theme.PanelPadding.Vertical + 32;
-            var most = Vector2.Max(gui.ScreenSize - new Vector2(theme.PanelPadding.Horizontal + 32, rest), new(160, 80));
+            var most = Vector2.Max(gui.ScreenSize - gui.SafeArea.Total - new Vector2(theme.PanelPadding.Horizontal + 32, rest), new(160, 80));
             var size = Vector2.Min(menu.PageSize * gui.TextScale, most);
             base.MeasureCore(gui, size);
             return size;

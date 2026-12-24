@@ -218,6 +218,9 @@ public class ScrollView : Container
 
     public float MaxOffset => MathF.Max(0, _contentHeight - Bounds.Height);
 
+    /// <summary>The pointer holds the thumb of the scroll bar.</summary>
+    internal bool BarHeld => _dragStart is not null;
+
     /// <summary>Logical units scrolled per wheel step.</summary>
     public float WheelStep { get; set; } = 48;
 

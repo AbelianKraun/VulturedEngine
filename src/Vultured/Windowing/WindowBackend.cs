@@ -1,4 +1,5 @@
 using System.Numerics;
+using Vultured.Ui;
 
 namespace Vultured;
 
@@ -16,6 +17,8 @@ internal sealed record WindowRequest
     public int FrameRateCap { get; init; }
     public Resolution MinimumSize { get; init; }
     public string Title { get; init; } = "";
+    public ScreenOrientation Orientation { get; init; }
+    public float MaxPixelRatio { get; init; }
 }
 
 /// <summary>The window behind <see cref="GameWindow"/>: the desktop's, the editor's App view or the browser's canvas.</summary>
@@ -31,6 +34,9 @@ internal interface IWindowBackend
     Vector2 Size { get; }
     Display Display { get; }
     IReadOnlyList<Display> Displays { get; }
+    /// <summary>What notches and system bars cover, in logical units. Only the browser reports any.</summary>
+    Thickness SafeArea => default;
+    bool IsHandheld => false;
     void Quit();
 }
 

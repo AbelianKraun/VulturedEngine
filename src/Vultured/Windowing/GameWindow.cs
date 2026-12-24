@@ -1,4 +1,5 @@
 using System.Numerics;
+using Vultured.Ui;
 
 namespace Vultured;
 
@@ -12,6 +13,9 @@ public enum WindowMode
     /// <summary>The whole display, switched to the mode nearest to <see cref="GameWindow.Resolution"/>. The browser uses <see cref="Borderless"/>.</summary>
     Exclusive,
 }
+
+/// <summary>How a phone or tablet keeps the picture while the player turns it.</summary>
+public enum ScreenOrientation { Any, Landscape, Portrait }
 
 /// <summary>A size, and for a display mode its refresh rate in Hz. A rate of 0 means any.</summary>
 public readonly record struct Resolution(int Width, int Height, int RefreshRate = 0)
@@ -39,7 +43,7 @@ public sealed class GameWindow
     private readonly WindowRequest _defaults;
     private readonly Func<SaveSection>? _settings;
     private readonly ScriptEvent<GameWindow> _changed = new();
-    private (WindowMode Mode, Vector2 Size, int Display) _seen;
+    private (WindowMode Mode, Vector2 Size, int Display, Thickness SafeArea) _seen;
 
     /// <param name="backend">Null records the calls and shows them as done, for a scene without a window.</param>
     /// <param name="defaults">What the project asks for; null keeps the window as it is.</param>
@@ -150,7 +154,46 @@ public sealed class GameWindow
     }
 
     /// <summary>
-    /// The mode, the size or the display changed, whether a script or the player did it. Raised before the scripts' Update. A
+    /// Whether the game runs on a phone or a tablet, where a finger is the main pointer. False on desktop, also with a touch screen.
+    /// </summary>
+    public bool IsHandheld => _backend.IsHandheld;
+
+    /// <summary>
+    /// How far notches, rounded corners and system bars reach into the picture, in the logical units of <c>App.Canvas</c> and
+    /// <c>App.Gui</c>. The GUI already keeps clear of it (<see cref="Gui.SafeArea"/>). Zero on desktop.
+    /// </summary>
+    public Thickness SafeArea => _backend.SafeArea;
+
+    /// <summary>
+    /// How the player has to hold a phone or tablet. Browsers follow only in fullscreen or in an installed game, and iOS not
+    /// at all. It is not kept with the settings and has no effect on desktop.
+    /// </summary>
+    public ScreenOrientation Orientation
+    {
+        get => _backend.Request.Orientation;
+        set
+        {
+            if (!Enum.IsDefined(value)) throw new ArgumentOutOfRangeException(nameof(value), value, "Unknown orientation.");
+            _backend.Request = _backend.Request with { Orientation = value };
+        }
+    }
+
+    /// <summary>
+    /// The most pixels drawn to a logical unit on a sharp screen, or 0 for all it has. Phones have three or more, which cost
+    /// far more than they show. It is not kept with the settings and has no effect on desktop.
+    /// </summary>
+    public float MaxPixelRatio
+    {
+        get => _backend.Request.MaxPixelRatio;
+        set
+        {
+            if (!(value >= 0 && float.IsFinite(value))) throw new ArgumentOutOfRangeException(nameof(value), value, "A pixel ratio is 0 or more.");
+            _backend.Request = _backend.Request with { MaxPixelRatio = value };
+        }
+    }
+
+    /// <summary>
+    /// The mode, the size, the safe area or the display changed, whether a script or the player did it. Raised before the scripts' Update. A
     /// handler that a behaviour adds goes away when the behaviour stops.
     /// </summary>
     public event Action<GameWindow>? Changed { add => _changed.Add(value); remove => _changed.Remove(value); }
@@ -159,7 +202,7 @@ public sealed class GameWindow
     public void Reset()
     {
         _settings?.Invoke().Remove(SettingsSection);
-        _backend.Request = _defaults with { Title = Title, MinimumSize = MinimumSize };
+        _backend.Request = _defaults with { Title = Title, MinimumSize = MinimumSize, Orientation = Orientation, MaxPixelRatio = MaxPixelRatio };
     }
 
     /// <summary>Ends the game after this frame: every script gets Stop. In the editor it stops Play, and in the browser it does nothing.</summary>
@@ -203,7 +246,7 @@ public sealed class GameWindow
     }
 
     /// <summary>Takes the window as it is now for known.</summary>
-    internal void Settle() => _seen = (_backend.Mode, _backend.Size, _backend.Display.Index);
+    internal void Settle() => _seen = (_backend.Mode, _backend.Size, _backend.Display.Index, _backend.SafeArea);
 
     private static bool IsUsable(Resolution size) =>
         size is { Width: >= 1 and <= MaxSize, Height: >= 1 and <= MaxSize, RefreshRate: >= 0 };

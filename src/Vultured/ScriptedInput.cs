@@ -158,6 +158,7 @@ public sealed class ScriptedInput : IInputContext, ITouchInput
 #endif
     public IReadOnlyList<IGamepad> Gamepads => _gamepads;
     public bool HasTouch { get; internal set; }
+    internal bool HasFinger => _fingers.Count > 0;
     private readonly Dictionary<int, Vector2> _fingers = [];
     private event Action<int, TouchPhase, Vector2>? Touched;
     event Action<int, TouchPhase, Vector2>? ITouchInput.Touched { add => Touched += value; remove => Touched -= value; }

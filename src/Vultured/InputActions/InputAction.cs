@@ -12,7 +12,13 @@ public sealed class InputAction
     private const float PressPoint = 0.5f, ReleasePoint = 0.4f;
 
     private readonly record struct Slot(InputControl? Whole, InputControl? Up, InputControl? Down, InputControl? Left, InputControl? Right,
-        float? DeadZone, float Scale);
+        float? DeadZone, float Scale)
+    {
+        public bool Uses(InputDeviceKind device) =>
+            Whole?.Device == device || Up?.Device == device || Down?.Device == device || Left?.Device == device || Right?.Device == device;
+    }
+
+    private const string MouseMotion = "Mouse/Delta";
 
     private readonly ScriptEvent<InputAction> _pressed = new(), _released = new(), _changed = new();
     private Slot[] _slots = [];
@@ -70,6 +76,11 @@ public sealed class InputAction
         _slots = [.. settings.Bindings.Select(binding => new Slot(Control(binding.Path),
             Control(binding.Up), Control(binding.Down), Control(binding.Left ?? binding.Negative), Control(binding.Right ?? binding.Positive),
             binding.DeadZone, binding.Scale))];
+        // A finger looks around as the mouse does, unless the map has its own idea of what fingers do to the action.
+        if (settings.Role == InputActionRole.Look && !_slots.Any(slot => slot.Uses(InputDeviceKind.Touch)))
+            _slots = [.. _slots, .. settings.Bindings
+                .Where(binding => binding.Path?.StartsWith(MouseMotion, StringComparison.OrdinalIgnoreCase) == true)
+                .Select(binding => new Slot(Control("Touch/Drag" + binding.Path![MouseMotion.Length..]), null, null, null, null, null, binding.Scale))];
 
         static InputControl? Control(string? path) => string.IsNullOrEmpty(path) ? null : InputControl.Parse(path);
     }

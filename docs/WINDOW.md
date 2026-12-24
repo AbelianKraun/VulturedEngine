@@ -85,6 +85,7 @@ Play always starts windowed. What the scripts set is saved in the game's setting
 - `Displays` holds one entry with the size of the screen, because pages cannot list monitors.
 - `VSync` is always on. `FrameRateCap` skips whole refreshes, so 45 on a 60 Hz monitor gives 30.
 - `Title` sets the title of the page. `MinimumSize` has no effect.
+- On a phone or tablet `IsHandheld` is true, `SafeArea` tells what notches and system bars cover, `Orientation` holds the screen in fullscreen and `MaxPixelRatio` limits the sharpness. On desktop they keep their value and do nothing. See [Phones and gamepads](WEB.md#phones-and-gamepads).
 - `Quit()` does nothing but write a line in the console: a page cannot close its own tab. Hide the button with `OperatingSystem.IsBrowser()`.
 
 ## Example

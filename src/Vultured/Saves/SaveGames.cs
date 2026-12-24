@@ -578,12 +578,18 @@ public sealed class SaveGames
     private static bool IsSlot(string name) =>
         name.Length is > 0 and <= 64 && name == name.Trim() && name.All(c => char.IsLetterOrDigit(c) || c is ' ' or '-' or '_');
 
+    /// <summary>Writes changed settings now instead of a moment later, for a host that may not get another chance.</summary>
+    internal void Flush()
+    {
+        if (_settingsDue is not null) WriteSettings();
+    }
+
     /// <summary>Writes pending settings and waits for the disk. The host calls it once its scenes are gone.</summary>
     internal void Close()
     {
         if (_closed) return;
         _closed = true;
-        if (_settingsDue is not null) WriteSettings();
+        Flush();
         _inPlace?.InPlace.TrySetCanceled();
         foreach (var (_, completion) in _deferred) completion.TrySetCanceled();
         _deferred.Clear();

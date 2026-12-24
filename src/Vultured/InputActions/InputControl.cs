@@ -157,6 +157,8 @@ public sealed class InputControl
         yield return Gesture("SwipeLeft", InputControlKind.Button, d => On(d.Swipe.X < 0), relative: false);
         yield return Gesture("SwipeRight", InputControlKind.Button, d => On(d.Swipe.X > 0), relative: false);
         yield return Gesture("Drag", InputControlKind.Vector, d => d.Drag, relative: true);
+        yield return Gesture("DragX", InputControlKind.Axis, d => new(d.Drag.X, 0), relative: true);
+        yield return Gesture("DragY", InputControlKind.Axis, d => new(d.Drag.Y, 0), relative: true);
         yield return Gesture("Pinch", InputControlKind.Axis, d => new(d.Pinch, 0), relative: true);
 
         static InputControl Moved(string path, string name, InputDeviceKind device, InputControlKind kind, Func<InputDevices, Vector2> read) =>

@@ -45,6 +45,13 @@ public sealed class Gui
     /// <summary>The screen: a panel without background that fills the window. Add widgets here and anchor them with alignment and margin.</summary>
     public Panel Root { get; } = new() { Background = false };
 
+    /// <summary>
+    /// The edges <see cref="Root"/> and the dialogs keep clear of, in logical units. The browser player sets it when the notch
+    /// and the system bars of a phone move, before <see cref="GameWindow.Changed"/>: a GUI that wants the whole screen sets
+    /// it to zero there, and Canvas2D always draws on all of it.
+    /// </summary>
+    public Thickness SafeArea { get; set; }
+
     /// <summary>The look the game gives the GUI. It is drawn with <see cref="ActiveTheme"/>.</summary>
     public Theme Theme
     {
@@ -151,12 +158,12 @@ public sealed class Gui
 
     private void Layout()
     {
-        var screen = new Rect(0, 0, _screen.X, _screen.Y);
-        Root.Measure(this, _screen);
+        var screen = new Rect(0, 0, _screen.X, _screen.Y).Deflate(SafeArea);
+        Root.Measure(this, screen.Size);
         Root.Arrange(screen);
         foreach (var modal in _modals)
         {
-            modal.Measure(this, _screen);
+            modal.Measure(this, screen.Size);
             modal.Arrange(screen);
         }
     }
@@ -192,12 +199,44 @@ public sealed class Gui
         }
     }
 
+    /// <summary>The pointer is a finger, which drags the page of a scroll view where a mouse has its wheel.</summary>
+    internal bool PointerIsFinger { get; set; }
+    private const float PanDistance = 10;
+    private ScrollView? _panned;
+    private Vector2 _panStart;
+    private bool _panning;
+
+    private void Pan(Vector2 position)
+    {
+        if (_panned is not { } view) return;
+        if (!_panning)
+        {
+            var travel = Vector2.Abs(position - _panStart);
+            if (travel.Y < PanDistance || travel.Y < travel.X) return;
+            _panning = true;
+            // What the finger came down on is not pressed after all.
+            var pressed = Captured;
+            Captured = view;
+            if (pressed != view) pressed?.OnPointerUp(this, position, inside: false);
+        }
+        view.Offset -= position.Y - _panStart.Y;
+        _panStart = position;
+    }
+
+    private static ScrollView? Scrollable(Widget? widget)
+    {
+        for (; widget is not null; widget = widget.Parent)
+            if (widget is ScrollView { MaxOffset: > 0 } view) return view.BarHeld ? null : view;
+        return null;
+    }
+
     private void PointerMove(Vector2 position)
     {
         _pointer = position;
         _pointerInside = true;
         if (_popup is not null && (_pointerOnPopup || _popup.PopupBounds.Contains(position)))
             _popup.PopupPointerMove(this, position);
+        Pan(position);
         Captured?.OnPointerMove(this, position);
     }
 
@@ -223,6 +262,7 @@ public sealed class Gui
         SetFocus(Focusable(target), visible: false);
         Captured = target;
         target.OnPointerDown(this, position);
+        if (PointerIsFinger) (_panned, _panStart, _panning) = (Scrollable(target), position, false);
     }
 
     /// <summary>The widget itself or its nearest focusable ancestor; null when neither can take focus.</summary>
@@ -242,6 +282,7 @@ public sealed class Gui
             _popup?.PopupPointerUp(this, position);
             return;
         }
+        _panned = null;
         if (Captured is not { } captured) return;
         Captured = null;
         captured.OnPointerUp(this, position, HitTest(position) == captured);

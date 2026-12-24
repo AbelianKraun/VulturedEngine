@@ -9,7 +9,7 @@ using MouseButton = Silk.NET.Input.MouseButton;
 /// Screens, text, sound and 2D overlays in one hall. Along the back wall: a TV playing a video (with its GUI player
 /// panel), three paintable surfaces under a 3D text sign, and a monitor fed by an inspection camera. In front: a spark
 /// fountain with a positional hum, the 3D text exhibits and the inspected model. The canvas draws a HUD title, a
-/// crosshair and the inspection feed. A cube in front moves with input actions, and a model of a monitor shows the window that scripts resize. G opens the GUI widget gallery and V cycles split-screen layouts.
+/// crosshair and the inspection feed. A cube in front moves with input actions, and a model of a monitor shows the window that scripts resize. Z tries out the screen of a phone. G opens the GUI widget gallery and V cycles split-screen layouts.
 /// </summary>
 internal sealed class UiScene : DemoScene
 {
@@ -52,7 +52,7 @@ internal sealed class UiScene : DemoScene
 
     public override string Name => "ui";
     public override string Description =>
-        "Video on a TV and a GUI panel, the GUI widget gallery, UV painting and GPU stamps, 3D text, positional audio, a 2D HUD, a monitor camera, split-screen views, input actions and a settings menu.";
+        "Video on a TV and a GUI panel, the GUI widget gallery, UV painting and GPU stamps, 3D text, positional audio, a 2D HUD, a monitor camera, split-screen views, input actions, a phone's screen and a settings menu.";
 
     protected override void OnLoad()
     {
@@ -85,6 +85,7 @@ internal sealed class UiScene : DemoScene
         _input = _runtime.App.AddBehaviour<InputStation>(Scene.Root.Find("Input cube")!);
         _window = _runtime.App.AddBehaviour<WindowStation>(Scene.Root.Find("Window station")!, station => station.Picture = Scene.Root.Find("Window picture"));
         _menu = _runtime.App.AddBehaviour<MenuStation>(Scene.Root.Find("Menu station")!);
+        _runtime.App.AddBehaviour<PhoneStation>(Scene.Root.Add(new Node("Phone station")));
         if (Options.Deterministic)
         {
             // Fixed playback position for the image comparison. Decode still runs on the worker.
@@ -432,7 +433,7 @@ internal sealed class UiScene : DemoScene
         DrawHud();
         DrawHint("F  Borderless   X  Exclusive   Y  Window size   U  Next display   C  VSync   O  30 fps cap   I  Settings menu", 1);
         DrawHint($"G  Gallery   P  Play/Pause   J/K  Seek   L  Loop   R  Speed   Left mouse  Paint   1-4  {_mode}   " +
-            $"T  Text FX {(_textEffects ? "ON" : "OFF")}   B  Beep   V  Views {Layouts[_layout]}   Arrows  Move   N  Rebind   M  Touch controls");
+            $"T  Text FX {(_textEffects ? "ON" : "OFF")}   B  Beep   V  Views {Layouts[_layout]}   Arrows  Move   N  Rebind   M  Touch controls   Z  Phone");
     }
 
     private void PaintUnderPointer()

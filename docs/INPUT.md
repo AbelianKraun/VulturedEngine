@@ -26,7 +26,7 @@ Bindings name controls by path:
 | `Mouse/Left`, `Mouse/Delta`, `Mouse/DeltaX`, `Mouse/DeltaY`, `Mouse/Scroll` | buttons, movement in pixels, wheel notches |
 | `Pad/A`, `Pad/LeftBumper`, `Pad/DPadUp`, `Pad/LeftStickPress` | gamepad buttons, by position: `A` is the lower one on every pad |
 | `Pad/LeftStick`, `Pad/LeftStickX`, `Pad/LeftStickUp`, `Pad/DPad`, `Pad/LeftTrigger` | sticks, their axes and directions, triggers |
-| `Touch/Tap`, `Touch/SwipeLeft`, `Touch/Drag`, `Touch/Pinch` | gestures off the GUI |
+| `Touch/Tap`, `Touch/SwipeLeft`, `Touch/Drag`, `Touch/DragX`, `Touch/Pinch` | gestures off the GUI |
 | `Touch/Stick:Move`, `Touch/StickX:Move`, `Touch/Button:Jump` | on-screen controls, by the name you give them |
 
 Mouse movement, drag and pinch report how far something moved in this frame, so do not multiply them by the frame time.
@@ -70,6 +70,8 @@ The widget kinds **TouchStick** and **TouchButton** are on-screen controls. Add 
 
 Each control keeps the finger that came down on it. The left mouse button works them too, so you can try them without a touch screen. `App.Input.Touches` lists the fingers. The desktop window backend reports no touch.
 
+An action with the role **Look** and a `Mouse/Delta` binding needs none for touch: a finger dragged beside the widgets stands for the mouse. Give the action a touch binding to decide otherwise.
+
 ## Let the player rebind
 
 The [settings menu](PLAYER_SETTINGS.md#rebind-controls) has a page that does all of this. To build your own:
@@ -90,7 +92,7 @@ For prompts, `Prompt("Jump")` gives the text and glyph ids for the device used l
 
 ## In the browser
 
-The player reads pads through the Gamepad API. A pad appears after its first button press, only on a secure page (HTTPS or localhost), and only with the browser's standard mapping. In an `iframe`, the page around it must allow `gamepad`. Fingers arrive as pointer events, and the canvas turns off the page's own touch gestures. The first finger also moves the mouse, so menus and scripts that read the raw mouse work.
+The player reads pads through the Gamepad API. A pad appears after its first button press, only on a secure page (HTTPS or localhost), and only with the browser's standard mapping. In an `iframe`, the page around it must allow `gamepad`. Fingers arrive as pointer events, and the canvas turns off the page's own touch gestures. The first finger also moves the mouse, so menus and scripts that read the raw mouse work. For what a phone adds, see [Phones and gamepads](WEB.md#phones-and-gamepads).
 
 ## From the command line
 
