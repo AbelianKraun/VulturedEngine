@@ -66,6 +66,7 @@ internal sealed unsafe class GrassRenderer : IDisposable
         if (terrain is null) return;
         terrain.SplatChanged += OnSplatChanged;
         terrain.HolesChanged += OnHolesChanged;
+        terrain.HeightsChanged += OnHeightsChanged;
         _tilesPerSide = (int)MathF.Ceiling(terrain.Heightfield.WorldSize / TileSize);
         _tiles = new Tile?[_tilesPerSide * _tilesPerSide];
     }
@@ -175,6 +176,12 @@ internal sealed unsafe class GrassRenderer : IDisposable
         Rebuild(rect, splat.WorldSize / splat.Resolution, margin: 0.5f);
     }
 
+    // The slope that grass grows on looks two cells away.
+    private void OnHeightsChanged(TexelRect samples)
+    {
+        if (_terrain is not null) Rebuild(samples, _terrain.Heightfield.CellSize, margin: 2);
+    }
+
     private void OnHolesChanged(TexelRect cells)
     {
         if (_terrain is not null) Rebuild(cells, _terrain.Heightfield.CellSize, margin: 0);
@@ -197,6 +204,7 @@ internal sealed unsafe class GrassRenderer : IDisposable
         if (_terrain is null) return;
         _terrain.SplatChanged -= OnSplatChanged;
         _terrain.HolesChanged -= OnHolesChanged;
+        _terrain.HeightsChanged -= OnHeightsChanged;
     }
 
     private void ClearTiles()

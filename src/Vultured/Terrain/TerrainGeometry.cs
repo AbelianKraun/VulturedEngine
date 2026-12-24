@@ -26,6 +26,10 @@ internal sealed class TerrainGeometry
     /// <summary>World-space height error of each level against the full-resolution grid, the largest over all chunks.</summary>
     public float[] LodErrors { get; }
 
+    /// <summary>The same for each chunk, one after the other.</summary>
+    private readonly float[] _chunkErrors;
+    private readonly float[] _skirts;
+
     public TerrainGeometry(Heightfield field, int chunkCells)
     {
         if (chunkCells is < 8 or > 128 || (chunkCells & (chunkCells - 1)) != 0)
@@ -41,12 +45,16 @@ internal sealed class TerrainGeometry
         LodCount = BitOperations.Log2((uint)chunkCells) - 2; // Coarsest level keeps 8 cells per side.
 
         LodErrors = new float[LodCount];
+        _chunkErrors = new float[ChunksPerSide * ChunksPerSide * LodCount];
+        _skirts = new float[ChunksPerSide * ChunksPerSide];
         Vertices = new Vertex[ChunksPerSide * ChunksPerSide * VerticesPerChunk];
         Chunks = new ChunkInfo[ChunksPerSide * ChunksPerSide];
         for (var cz = 0; cz < ChunksPerSide; cz++)
         for (var cx = 0; cx < ChunksPerSide; cx++)
             Chunks[cz * ChunksPerSide + cx] = BuildChunk(field, cx, cz);
-        Finish();
+        for (var i = 0; i < _chunkErrors.Length; i++) LodErrors[i % LodCount] = MathF.Max(LodErrors[i % LodCount], _chunkErrors[i]);
+        SkirtDepth = LodErrors.Max() * 2f + 0.5f;
+        for (var i = 0; i < Chunks.Length; i++) Finish(i, SkirtDepth);
 
         var indices = new List<ushort>();
         Lods = new LodRange[LodCount];
@@ -61,8 +69,52 @@ internal sealed class TerrainGeometry
         Indices = [.. indices];
     }
 
-    /// <summary>How far skirts hang below the surface: enough to cover the gap two neighbours can open.</summary>
-    public float SkirtDepth => LodErrors.Max() * 2f + 0.5f;
+    /// <summary>
+    /// How far skirts hang below the surface: enough to cover the gap two neighbours can open. An edit can hang those around it
+    /// deeper, which leaves the rest of a large terrain alone.
+    /// </summary>
+    public float SkirtDepth { get; }
+
+    /// <summary>Follows changed heights. Returns the chunks whose vertices changed; their indices never do.</summary>
+    internal List<int> Update(Heightfield field, TexelRect samples)
+    {
+        if (samples.IsEmpty) return [];
+        // Normals look one sample further, and chunks share the samples on their edges.
+        int x0 = Math.Max((samples.X - 2) / ChunkCells, 0), x1 = Math.Min((samples.X + samples.Width) / ChunkCells, ChunksPerSide - 1);
+        int z0 = Math.Max((samples.Y - 2) / ChunkCells, 0), z1 = Math.Min((samples.Y + samples.Height) / ChunkCells, ChunksPerSide - 1);
+        List<int> changed = [];
+        for (var z = z0; z <= z1; z++)
+        for (var x = x0; x <= x1; x++)
+        {
+            Chunks[z * ChunksPerSide + x] = BuildChunk(field, x, z);
+            changed.Add(z * ChunksPerSide + x);
+        }
+        for (var lod = 0; lod < LodCount; lod++)
+        {
+            LodErrors[lod] = 0;
+            for (var i = lod; i < _chunkErrors.Length; i += LodCount) LodErrors[lod] = MathF.Max(LodErrors[lod], _chunkErrors[i]);
+        }
+        for (var z = Math.Max(z0 - 1, 0); z <= Math.Min(z1 + 1, ChunksPerSide - 1); z++)
+        for (var x = Math.Max(x0 - 1, 0); x <= Math.Min(x1 + 1, ChunksPerSide - 1); x++)
+        {
+            var chunk = z * ChunksPerSide + x;
+            var rebuilt = x >= x0 && x <= x1 && z >= z0 && z <= z1;
+            var depth = MathF.Max(_skirts[chunk], NeededSkirt(x, z));
+            if (!rebuilt && depth == _skirts[chunk]) continue;
+            Finish(chunk, depth);
+            if (!rebuilt) changed.Add(chunk);
+        }
+        return changed;
+    }
+
+    private float NeededSkirt(int cx, int cz)
+    {
+        var error = 0f;
+        for (var z = Math.Max(cz - 1, 0); z <= Math.Min(cz + 1, ChunksPerSide - 1); z++)
+        for (var x = Math.Max(cx - 1, 0); x <= Math.Min(cx + 1, ChunksPerSide - 1); x++)
+            foreach (var e in _chunkErrors.AsSpan((z * ChunksPerSide + x) * LodCount, LodCount)) error = MathF.Max(error, e);
+        return error * 2f + 0.5f;
+    }
 
     internal static (int Level, float Morph) SelectLod(float distance, float firstSwitch, int lodCount)
     {
@@ -128,6 +180,8 @@ internal sealed class TerrainGeometry
         }
 
         // Error of each coarser triangle mesh at this chunk's full-resolution vertices.
+        var errors = _chunkErrors.AsSpan((cz * ChunksPerSide + cx) * LodCount, LodCount);
+        errors.Clear();
         for (var lod = 1; lod < LodCount; lod++)
         {
             var stride = 1 << lod;
@@ -141,36 +195,33 @@ internal sealed class TerrainGeometry
                 var approx = fx + fz <= 1f
                     ? H(x0, z0) * (1f - fx - fz) + H(x1, z0) * fx + H(x0, z1) * fz
                     : H(x1, z1) * (fx + fz - 1f) + H(x1, z0) * (1f - fz) + H(x0, z1) * (1f - fx);
-                LodErrors[lod] = MathF.Max(LodErrors[lod], MathF.Abs(approx - H(x, z)));
+                errors[lod] = MathF.Max(errors[lod], MathF.Abs(approx - H(x, z)));
             }
         }
         return new ChunkInfo(cx, cz, offset, minY, maxY, default);
     }
 
-    /// <summary>Fills in the skirt vertices once the skirt depth is known, and each chunk's bounds.</summary>
-    private void Finish()
+    /// <summary>Fills in a chunk's skirt vertices and bounds.</summary>
+    private void Finish(int index, float depth)
     {
+        _skirts[index] = depth;
         var side = ChunkCells + 1;
-        var depth = SkirtDepth;
-        for (var i = 0; i < Chunks.Length; i++)
+        var chunk = Chunks[index];
+        var skirt = chunk.VertexOffset + side * side;
+        for (var k = 0; k < side; k++)
         {
-            var chunk = Chunks[i];
-            var skirt = chunk.VertexOffset + side * side;
-            for (var k = 0; k < side; k++)
-            {
-                // Order must match SkirtVertex: north (z = 0), south, west (x = 0), east.
-                Drop(skirt + 0 * side + k, chunk.VertexOffset + k, depth);
-                Drop(skirt + 1 * side + k, chunk.VertexOffset + ChunkCells * side + k, depth);
-                Drop(skirt + 2 * side + k, chunk.VertexOffset + k * side, depth);
-                Drop(skirt + 3 * side + k, chunk.VertexOffset + k * side + ChunkCells, depth);
-            }
-            var first = Vertices[chunk.VertexOffset].Position;
-            var last = Vertices[chunk.VertexOffset + side * side - 1].Position;
-            var min = new Vector3(first.X, chunk.MinY - depth, first.Z);
-            var max = new Vector3(last.X, chunk.MaxY, last.Z);
-            var center = (min + max) / 2;
-            Chunks[i] = chunk with { Bounds = new BoundingSphere(center, Vector3.Distance(center, max)) };
+            // Order must match SkirtVertex: north (z = 0), south, west (x = 0), east.
+            Drop(skirt + 0 * side + k, chunk.VertexOffset + k, depth);
+            Drop(skirt + 1 * side + k, chunk.VertexOffset + ChunkCells * side + k, depth);
+            Drop(skirt + 2 * side + k, chunk.VertexOffset + k * side, depth);
+            Drop(skirt + 3 * side + k, chunk.VertexOffset + k * side + ChunkCells, depth);
         }
+        var first = Vertices[chunk.VertexOffset].Position;
+        var last = Vertices[chunk.VertexOffset + side * side - 1].Position;
+        var min = new Vector3(first.X, chunk.MinY - depth, first.Z);
+        var max = new Vector3(last.X, chunk.MaxY, last.Z);
+        var center = (min + max) / 2;
+        Chunks[index] = chunk with { Bounds = new BoundingSphere(center, Vector3.Distance(center, max)) };
     }
 
     private void Drop(int target, int source, float depth)

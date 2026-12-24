@@ -81,6 +81,11 @@ public sealed class SplatMap
     private readonly double[] _sums;
     private TexelRect _dirty;
 
+    /// <summary>What painted the map, so that ground whose shape changes can be painted again as a fresh map would be.</summary>
+    private SplatRule[]? _rules;
+    private int _fallback;
+    private readonly List<LandscapeBrush> _strokes = [];
+
     public int Resolution { get; }
     public int LayerCount { get; }
 
@@ -190,6 +195,8 @@ public sealed class SplatMap
     public void Fill(int layer)
     {
         ValidateLayer(layer);
+        (_rules, _fallback) = (null, 0);
+        _strokes.Clear();
         Array.Clear(_weights);
         for (var i = 0; i < Resolution * Resolution; i++) _weights[i * LayerCount + layer] = 1f;
         ReplaceAll();
@@ -206,16 +213,25 @@ public sealed class SplatMap
     {
         ValidateLayer(layer);
         if (radius <= 0 || strength <= 0) return default;
-        strength = Math.Min(strength, 1f);
-        falloff = Math.Clamp(falloff, 0f, 1f);
+        var stroke = new LandscapeBrush(layer, center, radius, Math.Min(strength, 1f), Math.Clamp(falloff, 0f, 1f));
+        var changed = Paint(stroke, new(0, 0, Resolution, Resolution));
+        if (changed.IsEmpty) return default;
+        _strokes.Add(stroke);
+        Requantize(changed);
+        _dirty = _dirty.Union(changed);
+        return changed;
+    }
 
+    private TexelRect Paint(LandscapeBrush stroke, TexelRect clip)
+    {
+        var (layer, center, radius, strength, falloff) = stroke;
         var texel = WorldSize / Resolution;
         var min = (center - new Vector2(radius) - Origin) / texel;
         var max = (center + new Vector2(radius) - Origin) / texel;
-        int x0 = (int)Math.Clamp(MathF.Floor(min.X), 0f, Resolution);
-        int y0 = (int)Math.Clamp(MathF.Floor(min.Y), 0f, Resolution);
-        int x1 = (int)Math.Clamp(MathF.Ceiling(max.X), 0f, Resolution) - 1;
-        int y1 = (int)Math.Clamp(MathF.Ceiling(max.Y), 0f, Resolution) - 1;
+        int x0 = (int)Math.Clamp(MathF.Floor(min.X), clip.X, clip.X + clip.Width);
+        int y0 = (int)Math.Clamp(MathF.Floor(min.Y), clip.Y, clip.Y + clip.Height);
+        int x1 = (int)Math.Clamp(MathF.Ceiling(max.X), clip.X, clip.X + clip.Width) - 1;
+        int y1 = (int)Math.Clamp(MathF.Ceiling(max.Y), clip.Y, clip.Y + clip.Height) - 1;
 
         var inner = radius * (1f - falloff);
         int left = Resolution, top = Resolution, right = -1, bottom = -1;
@@ -242,11 +258,7 @@ public sealed class SplatMap
             bottom = Math.Max(bottom, y);
         }
 
-        if (right < left) return default;
-        var changed = new TexelRect(left, top, right - left + 1, bottom - top + 1);
-        Requantize(changed);
-        _dirty = _dirty.Union(changed);
-        return changed;
+        return right < left ? default : new TexelRect(left, top, right - left + 1, bottom - top + 1);
     }
 
     /// <summary>
@@ -256,13 +268,54 @@ public sealed class SplatMap
     public void AutoPaint(Heightfield field, ReadOnlySpan<SplatRule> rules, int fallbackLayer = 0)
     {
         ValidateLayer(fallbackLayer);
+        (_rules, _fallback) = (rules.ToArray(), fallbackLayer);
+        _strokes.Clear();
+        AutoPaint(field, rules, fallbackLayer, new(0, 0, Resolution, Resolution));
+        ReplaceAll();
+    }
+
+    /// <summary>
+    /// Paints the ground around changed heights again: the rules of the last <see cref="AutoPaint"/>, then the strokes since.
+    /// A map that no rules painted stays as it is.
+    /// </summary>
+    internal void Follow(Heightfield field, TexelRect samples)
+    {
+        if (_rules is null || samples.IsEmpty) return;
+        var texel = WorldSize / Resolution;
+        // The slope looks two cells away, and sheltered snow as far as Shelter.
+        var margin = new Vector2(Shelter(field) + field.CellSize);
+        var min = (new Vector2(samples.X, samples.Y) * field.CellSize - margin) / texel;
+        var max = (new Vector2(samples.X + samples.Width - 1, samples.Y + samples.Height - 1) * field.CellSize + margin) / texel;
+        int x0 = (int)MathF.Floor(min.X), y0 = (int)MathF.Floor(min.Y);
+        var rect = new TexelRect(x0, y0, (int)MathF.Ceiling(max.X) - x0 + 1, (int)MathF.Ceiling(max.Y) - y0 + 1).Clamp(Resolution, Resolution);
+        if (rect.IsEmpty) return;
+        Count(rect, -1);
+        AutoPaint(field, _rules, _fallback, rect);
+        Count(rect, 1);
+        foreach (var stroke in _strokes) Paint(stroke, rect);
+        Requantize(rect);
+        _dirty = _dirty.Union(rect);
+    }
+
+    private void Count(TexelRect rect, int sign)
+    {
+        for (var y = rect.Y; y < rect.Y + rect.Height; y++)
+        for (var x = rect.X; x < rect.X + rect.Width; x++)
+            Count(_weights.AsSpan((y * Resolution + x) * LayerCount, LayerCount), sign);
+    }
+
+    /// <summary>How far around a place the ground decides whether snow lies sheltered there.</summary>
+    private static float Shelter(Heightfield field) => Math.Max(field.CellSize * 2, field.WorldSize * 0.006f);
+
+    private void AutoPaint(Heightfield field, ReadOnlySpan<SplatRule> rules, int fallbackLayer, TexelRect rect)
+    {
         var texel = WorldSize / Resolution;
         Span<float> claim = stackalloc float[LayerCount];
         var shelter = false;
         foreach (var rule in rules) shelter |= rule.ShelteredSnow;
-        var reach = Math.Max(field.CellSize * 2, field.WorldSize * 0.006f);
-        for (var y = 0; y < Resolution; y++)
-        for (var x = 0; x < Resolution; x++)
+        var reach = Shelter(field);
+        for (var y = rect.Y; y < rect.Y + rect.Height; y++)
+        for (var x = rect.X; x < rect.X + rect.Width; x++)
         {
             float wx = Origin.X + (x + 0.5f) * texel, wz = Origin.Y + (y + 0.5f) * texel;
             var height = field.GetHeight(wx, wz);
@@ -302,7 +355,6 @@ public sealed class SplatMap
             for (var l = 0; l < LayerCount; l++) _weights[i + l] = claim[l] / total;
             Limit(_weights.AsSpan(i, LayerCount));
         }
-        ReplaceAll();
     }
 
     private void ReplaceAll()

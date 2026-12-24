@@ -6,9 +6,9 @@ namespace Vultured;
 /// Square grid of terrain heights in world units, with no GPU state. Sample (x, z) sits at world
 /// position <see cref="Origin"/> + (x, z) * <see cref="CellSize"/>. Heights are stored row by row,
 /// index = z * <see cref="Samples"/> + x, which is also the layout a physics heightfield expects.
-/// The heights never change; <see cref="Holes"/> says where there is no ground.
+/// <see cref="Apply"/> and <see cref="WriteHeights"/> change them, and <see cref="Holes"/> says where there is no ground.
 /// </summary>
-public sealed class Heightfield
+public sealed partial class Heightfield
 {
     private readonly float[] _heights;
 
@@ -21,8 +21,8 @@ public sealed class Heightfield
     /// <summary>World X and Z of sample (0, 0), the minimum corner.</summary>
     public Vector2 Origin { get; }
 
-    public float MinHeight { get; }
-    public float MaxHeight { get; }
+    public float MinHeight { get; private set; }
+    public float MaxHeight { get; private set; }
 
     /// <summary>Side length of the terrain in world units.</summary>
     public float WorldSize => (Samples - 1) * CellSize;

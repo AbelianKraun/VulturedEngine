@@ -246,7 +246,8 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
 
     /// <summary>
     /// Static terrain from a <see cref="Heightfield"/>, in the same place, spacing and orientation as the rendered one.
-    /// It follows the field's <see cref="Heightfield.Holes"/>: bodies fall through, and rays and shape casts pass.
+    /// It follows the field: where <see cref="Heightfield.Holes"/> open, bodies fall through and rays and shape casts pass, and
+    /// where the ground rises it takes the bodies and characters on it along.
     /// </summary>
     public PhysicsBody CreateHeightfield(Heightfield field, PhysicsMaterial? material = null) =>
         CreateHeightfield(field.Heights, field.Samples, field.Samples, field.CellSize, 1f,

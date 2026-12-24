@@ -23,6 +23,12 @@ public sealed class Terrain : ITerrainGround, IDisposable
     internal readonly record struct CutChunk(GpuBuffer? Indices, int GridCount, int TotalCount);
     private readonly Dictionary<int, CutChunk> _cutChunks = [];
     private int _holesVersion;
+    private TexelRect _changedHeights;
+    private readonly GpuPatch _vertexPatch;
+    private readonly SortedSet<int> _staleChunks = [];
+
+    /// <summary>Grows when chunks take new heights and with them new bounds.</summary>
+    internal int ShapeVersion { get; private set; }
 
     /// <summary>Layer weights over the terrain. Change them through <see cref="Paint"/> and <see cref="AutoPaint"/> so the GPU copy follows.</summary>
     public SplatMap Splat { get; }
@@ -42,6 +48,9 @@ public sealed class Terrain : ITerrainGround, IDisposable
 
     /// <summary>Raised with the cells that changed once the drawn terrain has followed <see cref="Vultured.Heightfield.Holes"/>.</summary>
     internal event Action<TexelRect>? HolesChanged;
+
+    /// <summary>Raised with the samples that changed once the drawn terrain has followed the heights.</summary>
+    internal event Action<TexelRect>? HeightsChanged;
     private TexelRect _changedCells;
 
     IReadOnlyList<string> ITerrainGround.LayerNames => [.. Layers.Select(layer => layer.Name)];
@@ -77,14 +86,53 @@ public sealed class Terrain : ITerrainGround, IDisposable
         SplatTexture = new SplatTexture(gd, Options.SplatResolution, Splat.SliceCount, Format.R8G8B8A8Unorm, 4, Filter.Linear, "Terrain splat map");
         PatchTexture = new SplatTexture(gd, Splat.PatchesPerSide, null, Format.R16Uint, 2, Filter.Nearest, "Terrain layer patches");
         Splat.TakeDirty();
+        _vertexPatch = new GpuPatch(gd, "Terrain vertices");
         heightfield.Holes.Changed += OnHolesChanged;
+        heightfield.HeightsChanged += OnHeightsChanged;
         _changedCells = new(0, 0, heightfield.Samples - 1, heightfield.Samples - 1);
     }
 
     private void OnHolesChanged(TexelRect cells) => _changedCells = _changedCells.Union(cells);
 
-    /// <summary>Makes what is drawn follow the holes. The renderer calls it before it uses the terrain in a frame.</summary>
-    internal void RefreshHoles()
+    private void OnHeightsChanged(HeightChange change)
+    {
+        _changedHeights = _changedHeights.Union(change.Rect);
+        // Scripts read the layers right after an edit, and so do the surfaces under wheels and feet.
+        Splat.Follow(Heightfield, change.Rect);
+        FlushSplat();
+        Vegetation?.Follow(Heightfield, change.Rect);
+    }
+
+    /// <summary>Makes what is drawn follow the heights and holes. The renderer calls it before it uses the terrain in a frame.</summary>
+    internal void Refresh()
+    {
+        RefreshHeights();
+        RefreshHoles();
+    }
+
+    private void RefreshHeights()
+    {
+        if (_changedHeights.IsEmpty) return;
+        var changed = _changedHeights;
+        _changedHeights = default;
+        _staleChunks.UnionWith(Geometry.Update(Heightfield, changed));
+        ShapeVersion++;
+        HeightsChanged?.Invoke(changed);
+    }
+
+    /// <summary>Copies the chunks that changed since the last upload.</summary>
+    internal void RecordUploads(CommandBuffer cmd, int frameIndex)
+    {
+        if (_staleChunks.Count == 0) return;
+        var vertices = System.Runtime.InteropServices.MemoryMarshal.AsBytes(Geometry.Vertices.AsSpan());
+        var size = vertices.Length / Geometry.Chunks.Length;
+        _vertexPatch.Begin(frameIndex, _staleChunks.Count * size);
+        foreach (var chunk in _staleChunks) _vertexPatch.Add(vertices.Slice(chunk * size, size), (ulong)chunk * (ulong)size);
+        _vertexPatch.Record(cmd, VertexBuffer, PipelineStageFlags2.VertexInputBit, AccessFlags2.VertexAttributeReadBit);
+        _staleChunks.Clear();
+    }
+
+    private void RefreshHoles()
     {
         if (_holesVersion == Heightfield.Holes.Version) return;
         _holesVersion = Heightfield.Holes.Version;
@@ -105,7 +153,7 @@ public sealed class Terrain : ITerrainGround, IDisposable
             _cutChunks[chunk] = new(indices.Length == 0 ? null
                 : GpuBuffer.CreateWithData<ushort>(_gd, indices, BufferUsageFlags.IndexBufferBit, "Terrain chunk with a hole"), grid, indices.Length);
         }
-        Vegetation?.HideInHoles(Heightfield.Holes);
+        Vegetation?.HideInHoles(Heightfield);
         HolesChanged?.Invoke(changed);
     }
 
@@ -127,7 +175,7 @@ public sealed class Terrain : ITerrainGround, IDisposable
         // The previous set may still be in flight on the GPU, so it lives until the terrain is disposed.
         Vegetation = new VegetationSet(_gd, Heightfield, Splat, kinds, seed);
         _vegetationSets.Add(Vegetation);
-        Vegetation.HideInHoles(Heightfield.Holes);
+        Vegetation.HideInHoles(Heightfield);
     }
 
     /// <summary>
@@ -159,6 +207,8 @@ public sealed class Terrain : ITerrainGround, IDisposable
     public void Dispose()
     {
         Heightfield.Holes.Changed -= OnHolesChanged;
+        Heightfield.HeightsChanged -= OnHeightsChanged;
+        _vertexPatch.Dispose();
         foreach (var cut in _cutChunks.Values) cut.Indices?.Dispose();
         foreach (var set in _vegetationSets) set.Dispose();
         SplatTexture.Dispose();

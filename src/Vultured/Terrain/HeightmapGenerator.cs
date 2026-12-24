@@ -67,6 +67,51 @@ public static class HeightmapGenerator
         return MathF.Cos(angle) * offset.X + MathF.Sin(angle) * offset.Y;
     }
 
+    /// <summary>A square, row-major grid with another number of samples per side: linear between samples, averaged where samples are lost.</summary>
+    internal static float[] Resample(ReadOnlySpan<float> source, int from, int to)
+    {
+        if (from == to) return source.ToArray();
+        var step = (from - 1f) / (to - 1);
+        var reach = MathF.Max(1, step);
+        var rows = new float[to * from];
+        var result = new float[to * to];
+        for (var i = 0; i < to; i++)
+        {
+            var at = i * step;
+            int first = Math.Max((int)MathF.Ceiling(at - reach), 0), last = Math.Min((int)MathF.Floor(at + reach), from - 1);
+            var total = 0f;
+            for (var k = first; k <= last; k++) total += 1 - MathF.Abs(k - at) / reach;
+            for (var k = first; k <= last; k++)
+            {
+                var weight = (1 - MathF.Abs(k - at) / reach) / total;
+                for (var row = 0; row < from; row++) rows[row * to + i] += weight * source[row * from + k];
+            }
+        }
+        for (var i = 0; i < to; i++)
+        {
+            var at = i * step;
+            int first = Math.Max((int)MathF.Ceiling(at - reach), 0), last = Math.Min((int)MathF.Floor(at + reach), from - 1);
+            var total = 0f;
+            for (var k = first; k <= last; k++) total += 1 - MathF.Abs(k - at) / reach;
+            for (var k = first; k <= last; k++)
+            {
+                var weight = (1 - MathF.Abs(k - at) / reach) / total;
+                for (var x = 0; x < to; x++) result[i * to + x] += weight * rows[k * to + x];
+            }
+        }
+        return result;
+    }
+
+    /// <summary>Between the four samples around a place in a square grid; outside it, the nearest edge.</summary>
+    internal static float Bilinear(ReadOnlySpan<float> grid, int samples, float x, float z)
+    {
+        x = Math.Clamp(x, 0f, samples - 1);
+        z = Math.Clamp(z, 0f, samples - 1);
+        int ix = Math.Min((int)x, samples - 2), iz = Math.Min((int)z, samples - 2);
+        var i = iz * samples + ix;
+        return float.Lerp(float.Lerp(grid[i], grid[i + 1], x - ix), float.Lerp(grid[i + samples], grid[i + samples + 1], x - ix), z - iz);
+    }
+
     /// <summary>Hash of a lattice point to 0..1.</summary>
     internal static float Hash(int x, int z, int seed)
     {

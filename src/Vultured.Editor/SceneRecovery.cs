@@ -103,7 +103,7 @@ internal sealed class SceneRecovery(Workspace project, string folder) : IDisposa
             .Select(key => key.Node).Distinct().Select(id => names[id]).ToArray();
         bool In(SceneEditState state, SceneEditKey key) => state.ContainsKey(new(SceneEditPart.Node, key.Node));
         return new(Nodes(key => !In(before, key)), Nodes(key => !In(after, key)), Nodes(key => In(before, key) && In(after, key)),
-            changed.Where(key => key.Part == SceneEditPart.Settings).Select(key => key.Setting!).ToArray());
+            changed.Where(key => key.Part == SceneEditPart.Settings).Select(key => key.Setting!).Distinct().ToArray());
     }
 
     /// <summary>

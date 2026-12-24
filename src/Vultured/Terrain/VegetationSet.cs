@@ -12,9 +12,9 @@ internal sealed class VegetationSet : IDisposable
 
     public sealed class Cell
     {
-        public required BoundingSphere Bounds { get; init; }
+        public required BoundingSphere Bounds { get; set; }
         public required List<VegetationInstance>[] PerKind { get; set; }
-        /// <summary>Every plant of the cell while some of them stand over a hole.</summary>
+        /// <summary>Every plant of the cell while some of them stand over a hole or on ground that has become too steep.</summary>
         public List<VegetationInstance>[]? Planted { get; set; }
     }
 
@@ -24,6 +24,10 @@ internal sealed class VegetationSet : IDisposable
     public Cell[] Cells { get; }
     public int CellsPerSide { get; }
     public int Count { get; private set; }
+
+    // How much steeper than a plant may be placed the ground can become before the plant goes.
+    private const float SlopeMargin = 10;
+    private readonly float _tallest;
 
     public VegetationSet(GraphicsDevice gd, Heightfield field, SplatMap splat, IReadOnlyList<VegetationKind> kinds, int seed)
     {
@@ -44,25 +48,13 @@ internal sealed class VegetationSet : IDisposable
             Count++;
         }
 
-        var tallest = kinds.Count == 0 ? 0f : kinds.Max(k => k.MeshHeight * k.MaxScale);
+        _tallest = kinds.Count == 0 ? 0f : kinds.Max(k => k.MeshHeight * k.MaxScale);
         Cells = new Cell[perCell.Length];
         for (var i = 0; i < Cells.Length; i++)
         {
-            var min = field.Origin + new Vector2(i % CellsPerSide, i / CellsPerSide) * CellSize;
-            float low = float.MaxValue, high = float.MinValue;
-            for (var a = 0; a <= 4; a++)
-            for (var b = 0; b <= 4; b++)
-            {
-                var h = field.GetHeight(min.X + a * CellSize / 4, min.Y + b * CellSize / 4);
-                low = MathF.Min(low, h);
-                high = MathF.Max(high, h);
-            }
-            var lo = new Vector3(min.X, low - 2f, min.Y);
-            var hi = new Vector3(min.X + CellSize, high + tallest + 2f, min.Y + CellSize);
-            var center = (lo + hi) / 2;
             Cells[i] = new Cell
             {
-                Bounds = new BoundingSphere(center, Vector3.Distance(center, hi)),
+                Bounds = Measure(field, i),
                 PerKind = perCell[i] is { } lists
                     ? [.. lists.Select(l => l ?? [])]
                     : [.. kinds.Select(_ => new List<VegetationInstance>())],
@@ -70,20 +62,70 @@ internal sealed class VegetationSet : IDisposable
         }
     }
 
-    /// <summary>Takes away the plants over holes and brings back those whose ground has returned.</summary>
-    public void HideInHoles(TerrainHoles holes)
+    private BoundingSphere Measure(Heightfield field, int index)
     {
-        Count = 0;
-        foreach (var cell in Cells)
+        var min = field.Origin + new Vector2(index % CellsPerSide, index / CellsPerSide) * CellSize;
+        float low = float.MaxValue, high = float.MinValue;
+        for (var a = 0; a <= 4; a++)
+        for (var b = 0; b <= 4; b++)
         {
-            var planted = cell.Planted ?? cell.PerKind;
-            var hidden = holes.Count > 0 && planted.Any(kind => kind.Any(OverHole));
-            cell.PerKind = hidden ? [.. planted.Select(kind => kind.Where(plant => !OverHole(plant)).ToList())] : planted;
-            cell.Planted = hidden ? planted : null;
-            foreach (var kind in cell.PerKind) Count += kind.Count;
+            var h = field.GetHeight(min.X + a * CellSize / 4, min.Y + b * CellSize / 4);
+            low = MathF.Min(low, h);
+            high = MathF.Max(high, h);
         }
+        var lo = new Vector3(min.X, low - 2f, min.Y);
+        var hi = new Vector3(min.X + CellSize, high + _tallest + 2f, min.Y + CellSize);
+        var center = (lo + hi) / 2;
+        return new BoundingSphere(center, Vector3.Distance(center, hi));
+    }
 
-        bool OverHole(VegetationInstance plant) => holes.Contains(plant.PositionYaw.X, plant.PositionYaw.Z);
+    /// <summary>Takes away the plants over holes and brings back those whose ground has returned.</summary>
+    public void HideInHoles(Heightfield field)
+    {
+        foreach (var cell in Cells) Hide(cell, field);
+    }
+
+    /// <summary>Puts the plants on changed ground at its new height, and takes away those that would stand on a cliff.</summary>
+    public void Follow(Heightfield field, TexelRect samples)
+    {
+        // The slope at a plant looks two samples away.
+        var min = new Vector2(samples.X - 2, samples.Y - 2) * field.CellSize;
+        var max = new Vector2(samples.X + samples.Width + 1, samples.Y + samples.Height + 1) * field.CellSize;
+        int x0 = Math.Max((int)(min.X / CellSize), 0), x1 = Math.Min((int)(max.X / CellSize), CellsPerSide - 1);
+        int z0 = Math.Max((int)(min.Y / CellSize), 0), z1 = Math.Min((int)(max.Y / CellSize), CellsPerSide - 1);
+        for (var z = z0; z <= z1; z++)
+        for (var x = x0; x <= x1; x++)
+        {
+            var cell = Cells[z * CellsPerSide + x];
+            foreach (var kind in cell.Planted ?? cell.PerKind)
+            foreach (ref var plant in System.Runtime.InteropServices.CollectionsMarshal.AsSpan(kind))
+                plant.PositionYaw.Y = field.GetHeight(plant.PositionYaw.X, plant.PositionYaw.Z) - 0.05f;
+            Hide(cell, field);
+            var bounds = Measure(field, z * CellsPerSide + x);
+            // Peaks between the probes of Measure still have to be inside.
+            foreach (var kind in cell.PerKind)
+            foreach (var plant in kind)
+                bounds = bounds with { Radius = MathF.Max(bounds.Radius, Vector3.Distance(bounds.Center, plant.PositionYaw.AsVector3()) + _tallest) };
+            cell.Bounds = bounds;
+        }
+    }
+
+    private void Hide(Cell cell, Heightfield field)
+    {
+        foreach (var kind in cell.PerKind) Count -= kind.Count;
+        var planted = cell.Planted ?? cell.PerKind;
+        var hidden = false;
+        for (var k = 0; k < planted.Length && !hidden; k++) hidden = planted[k].Exists(plant => Gone(plant, Kinds[k]));
+        cell.PerKind = hidden ? [.. planted.Select((kind, k) => kind.Where(plant => !Gone(plant, Kinds[k])).ToList())] : planted;
+        cell.Planted = hidden ? planted : null;
+        foreach (var kind in cell.PerKind) Count += kind.Count;
+
+        bool Gone(VegetationInstance plant, VegetationKind kind)
+        {
+            var (x, z) = (plant.PositionYaw.X, plant.PositionYaw.Z);
+            return field.Holes.Contains(x, z)
+                || field.Sculpt is not null && field.GetNormal(x, z).Y < MathF.Cos((kind.MaxSlopeDegrees + SlopeMargin) * MathF.PI / 180);
+        }
     }
 
     public void Dispose()

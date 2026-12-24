@@ -59,6 +59,7 @@ internal sealed unsafe class TerrainRenderer : IDisposable
     private Terrain? _terrain;
     private DescriptorSet _materialSet;
     private Vector3[] _min = [], _max = [];
+    private int _shapeVersion;
     private TerrainStats _stats;
 
     public TerrainStats Stats => _stats;
@@ -112,19 +113,31 @@ internal sealed unsafe class TerrainRenderer : IDisposable
             _vegetation.SetSet(null);
             if (value is null) return;
             BuildMaterial(value);
-            var geometry = value.Geometry;
-            var side = geometry.ChunkCells;
-            _min = new Vector3[geometry.Chunks.Length];
-            _max = new Vector3[geometry.Chunks.Length];
-            for (var i = 0; i < geometry.Chunks.Length; i++)
-            {
-                var chunk = geometry.Chunks[i];
-                var first = geometry.Vertices[chunk.VertexOffset].Position;
-                var last = geometry.Vertices[chunk.VertexOffset + (side + 1) * (side + 1) - 1].Position;
-                _min[i] = new Vector3(first.X, chunk.MinY, first.Z);
-                _max[i] = new Vector3(last.X, chunk.MaxY, last.Z);
-            }
+            Measure(value);
         }
+    }
+
+    private void Measure(Terrain terrain)
+    {
+        _shapeVersion = terrain.ShapeVersion;
+        var geometry = terrain.Geometry;
+        var side = geometry.ChunkCells;
+        _min = new Vector3[geometry.Chunks.Length];
+        _max = new Vector3[geometry.Chunks.Length];
+        for (var i = 0; i < geometry.Chunks.Length; i++)
+        {
+            var chunk = geometry.Chunks[i];
+            var first = geometry.Vertices[chunk.VertexOffset].Position;
+            var last = geometry.Vertices[chunk.VertexOffset + (side + 1) * (side + 1) - 1].Position;
+            _min[i] = new Vector3(first.X, chunk.MinY, first.Z);
+            _max[i] = new Vector3(last.X, chunk.MaxY, last.Z);
+        }
+    }
+
+    private void Refresh(Terrain terrain)
+    {
+        terrain.Refresh();
+        if (_shapeVersion != terrain.ShapeVersion) Measure(terrain);
     }
 
     /// <param name="allocateMaterialSet">Allocates a descriptor set of the renderer's material layout (five image samplers).</param>
@@ -182,7 +195,7 @@ internal sealed unsafe class TerrainRenderer : IDisposable
         _stats = default;
         if (_terrain is not { } terrain) return;
 
-        terrain.RefreshHoles();
+        Refresh(terrain);
         var geometry = terrain.Geometry;
         var triangles = 0;
         for (var i = 0; i < geometry.Chunks.Length; i++)
@@ -222,6 +235,8 @@ internal sealed unsafe class TerrainRenderer : IDisposable
     internal void RecordUploads(CommandBuffer cmd, int frameIndex)
     {
         if (_terrain is not { } terrain) return;
+        Refresh(terrain);
+        terrain.RecordUploads(cmd, frameIndex);
         terrain.SplatTexture.RecordUpload(cmd, frameIndex, terrain.Splat.Texels);
         terrain.PatchTexture.RecordUpload(cmd, frameIndex, MemoryMarshal.AsBytes(terrain.Splat.Patches));
     }

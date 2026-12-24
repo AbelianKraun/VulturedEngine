@@ -51,6 +51,8 @@ internal sealed unsafe class GrassFieldRenderer : IDisposable
     private Terrain? _terrain;
     private GrassFieldMap? _map;
     private int _holesVersion;
+    private TexelRect _changedHeights;
+    private readonly GpuPatch _heightPatch;
     private GpuBuffer? _terrainData, _trail, _blades;
     private FrameSlot? _frame;
     private int _tileSide, _trailSide, _capacity;
@@ -94,6 +96,7 @@ internal sealed unsafe class GrassFieldRenderer : IDisposable
         _cards = PipelineFactory.Create(gd, graphicsLayout, cards, "Grass cards");
         _cardsPrepass = PipelineFactory.Create(gd, graphicsLayout, ScreenSpacePasses.PrepassOptions(cards), "Grass cards prepass");
         _slots = Enumerable.Range(0, Renderer.FramesInFlight).Select(_ => new FrameSlot(gd)).ToArray();
+        _heightPatch = new GpuPatch(gd, "Grass terrain heights");
         _white = new Texture(gd, 1, 1, [255, 255, 255, 255], srgb: false, "Grass depth stand-in");
         _commands = new GpuBuffer(gd, CommandWords * 4,
             Storage | BufferUsageFlags.IndirectBufferBit | BufferUsageFlags.TransferSrcBit | BufferUsageFlags.TransferDstBit,
@@ -102,7 +105,10 @@ internal sealed unsafe class GrassFieldRenderer : IDisposable
 
     public void SetTerrain(Terrain? terrain)
     {
+        if (_terrain is not null) _terrain.HeightsChanged -= OnHeightsChanged;
         _terrain = terrain;
+        if (terrain is not null) terrain.HeightsChanged += OnHeightsChanged;
+        _changedHeights = default;
         _terrainData?.Dispose();
         _terrainData = null;
         _trail?.Dispose();
@@ -147,6 +153,8 @@ internal sealed unsafe class GrassFieldRenderer : IDisposable
             Barrier(cmd, PipelineStageFlags2.TransferBit, AccessFlags2.TransferWriteBit,
                 PipelineStageFlags2.ComputeShaderBit, AccessFlags2.ShaderStorageReadBit);
         }
+        else if (!_changedHeights.IsEmpty) PatchHeights(cmd, frameIndex, field);
+        _changedHeights = default;
         _trail ??= new GpuBuffer(_gd, (ulong)_trailSide * (uint)_trailSide * 4, Storage | BufferUsageFlags.TransferDstBit,
             Local, "Grass trampling field");
         var limit = Math.Clamp(settings.MaxInstances, 1, GrassFieldMath.MaxBlades);
@@ -232,6 +240,31 @@ internal sealed unsafe class GrassFieldRenderer : IDisposable
         foreach (var node in _lastContacts.Keys)
             if (!_activeContacts.Contains(node)) _lastContacts.Remove(node);
         return count;
+    }
+
+    private void OnHeightsChanged(TexelRect samples) => _changedHeights = _changedHeights.Union(samples);
+
+    /// <summary>Rewrites the changed rows and the height bounds of the tiles they lie in.</summary>
+    private void PatchHeights(CommandBuffer cmd, int frameIndex, Heightfield field)
+    {
+        var rect = _changedHeights;
+        var perTile = GrassFieldMath.TileSize / field.CellSize;
+        int x0 = Math.Max((int)((rect.X - 1) / perTile), 0), x1 = Math.Min((int)((rect.X + rect.Width) / perTile), _tileSide - 1);
+        int z0 = Math.Max((int)((rect.Y - 1) / perTile), 0), z1 = Math.Min((int)((rect.Y + rect.Height) / perTile), _tileSide - 1);
+        if (_tileSide > CachedTileSideLimit) z1 = z0 - 1;
+        var bounds = new Vector2[x1 - x0 + 1];
+        _heightPatch.Begin(frameIndex, rect.Width * rect.Height * 4 + bounds.Length * (z1 - z0 + 1) * 8);
+        for (var z = rect.Y; z < rect.Y + rect.Height; z++)
+        {
+            var first = z * field.Samples + rect.X;
+            _heightPatch.Add(MemoryMarshal.AsBytes(field.Heights.Slice(first, rect.Width)), (ulong)first * 4);
+        }
+        for (var z = z0; z <= z1; z++)
+        {
+            for (var x = x0; x <= x1; x++) bounds[x - x0] = GrassFieldMath.HeightBounds(field, x, z) is var (low, high) ? new(low, high) : default;
+            _heightPatch.Add(MemoryMarshal.AsBytes(bounds.AsSpan()), (ulong)(field.Heights.Length + 2 * (z * _tileSide + x0)) * 4);
+        }
+        _heightPatch.Record(cmd, _terrainData!.Handle, PipelineStageFlags2.ComputeShaderBit, AccessFlags2.ShaderStorageReadBit);
     }
 
     private void UploadTerrainData(Heightfield field, GrassFieldMap? map)
@@ -388,6 +421,7 @@ internal sealed unsafe class GrassFieldRenderer : IDisposable
         foreach (var slot in _slots) slot.Dispose();
         _commands.Dispose();
         _white.Dispose();
+        _heightPatch.Dispose();
         _vk.DestroyPipeline(_gd.Device, _generate, null);
         _vk.DestroyPipeline(_gd.Device, _trample, null);
         _vk.DestroyPipeline(_gd.Device, _graphics, null);
