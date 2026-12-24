@@ -19,6 +19,8 @@ public override void Update(Time time)
 }
 ```
 
+For a place in the scene, put a **Post volume** there and tick **Blending**: the mode changes when the volume counts for half at the camera. Each view with a camera of its own follows the volumes at that camera.
+
 The setting is saved with the scene and works the same on desktop and in the browser. The editor CLI and MCP set it with `transparency` in `presentation_set`.
 
 ## What to expect from the average
@@ -39,7 +41,7 @@ The setting is saved with the scene and works the same on desktop and in the bro
 | Sprites, particles, trails, flames, rain, snow and world text | Drawn after the average in their usual order, so they blend over the transparent meshes, as in **Sorted** |
 | Shader assets, layered and displaced materials | Take part in the average |
 | Emitting planes of area lights | Take part in the average |
-| Mirrors, reflection probes, views and view textures | Follow the mode of the scene |
+| Mirrors, reflection probes, views and view textures | Follow the mode of the scene. A view with a camera of its own follows the post volumes there |
 | Screen-space reflections | Show the averaged glass, because they read the finished scene of the last frame |
 | Ray-traced reflections, shadows and global illumination | Contain opaque objects only, in both modes |
 | Bloom, depth of field, tone mapping and other post-processing | Receive the averaged picture |

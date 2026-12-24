@@ -15,7 +15,7 @@ public sealed class TransparencyTests
     private static TransparentDraws Draw(Scene scene, DebugView view)
     {
         var draws = new TransparentDraws();
-        var weighted = WeightedTransparency.Applies(scene.Rendering, view);
+        var weighted = WeightedTransparency.Applies(scene.Rendering.Transparency, view);
         foreach (var distance in new[] { 1f, 2, 3 })
             draws.Add(new RenderItem(null!, null!, Matrix4x4.CreateTranslation(0, 0, distance)), distance * distance, weighted, refracts: distance == 2);
         draws.Sort();

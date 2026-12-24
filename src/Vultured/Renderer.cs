@@ -744,7 +744,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _needsRefraction = _needsSubsurface = _needsSheen = false;
         var casterCount = 0;
         var sunShadows = _sunShadowChannels;
-        var weighted = WeightedTransparency.Applies(_settings, debugView);
+        var weighted = WeightedTransparency.Applies(_blended.Transparency, debugView);
         ParallaxObjects = TessellatedObjects = 0;
         foreach (var item in items)
         {

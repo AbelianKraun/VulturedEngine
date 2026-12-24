@@ -1278,6 +1278,8 @@ internal static class ComponentEditing
             "postVolume.bloomStrength" => "Bloom",
             "postVolume.godRayStrength" => "God rays",
             "postVolume.lensFlareStrength" => "Lens flare",
+            "postVolume.fogBeams" => "Fog light beams",
+            "postVolume.transparency" => "Blending",
             "postVolume.motionBlurMaxRadius" => "Motion blur radius",
             "fluid.color" => "Tint",
             "body.centerOfMassOffset" => "Centre of mass",

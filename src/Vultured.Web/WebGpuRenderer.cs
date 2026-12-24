@@ -174,7 +174,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
                 reflections, parameters));
         else Screen.Reset();
         var debugView = BrowserDebugView(active.Rendering.DebugView);
-        DrawWeighted(WeightedTransparency.Applies(active.Rendering, debugView));
+        DrawWeighted(WeightedTransparency.Applies(look.Transparency, debugView));
         var (groundMarks, groundCamera) = PrepareGroundMarks(active.GroundMarks, camera.Position);
         var frame = new Frame(projection, inverse, sun, new(camera.Position, Selected.Count), new(sunLight.Direction, enabled ? 1 : 0),
             new(lighting.SunColor, (float)debugView), new(lighting.SkyHorizon, 0), new(lighting.SkyZenith, 0), new(lighting.GroundColor, 0),

@@ -1,6 +1,6 @@
 namespace Vultured;
 
-/// <summary>How a scene blends its transparent meshes. Set <see cref="SceneRendering.Transparency"/>.</summary>
+/// <summary>How a scene blends its transparent meshes. Set <see cref="SceneRendering.Transparency"/>, or <see cref="PostVolumeSettings.Transparency"/> for a place.</summary>
 public enum TransparencyMode
 {
     /// <summary>
@@ -19,6 +19,6 @@ public enum TransparencyMode
 internal static class WeightedTransparency
 {
     /// <summary>Whether a view averages its transparent layers. The debug views that recolour surfaces keep the sorted path.</summary>
-    internal static bool Applies(SceneRendering scene, DebugView view) =>
-        scene.Transparency == TransparencyMode.WeightedBlended && view is (DebugView.Lit or DebugView.LitWireframe);
+    internal static bool Applies(TransparencyMode mode, DebugView view) =>
+        mode == TransparencyMode.WeightedBlended && view is (DebugView.Lit or DebugView.LitWireframe);
 }

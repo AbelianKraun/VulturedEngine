@@ -87,6 +87,11 @@ public sealed record PostVolumeSettings
     public float? FogDensity { get; init; }
     /// <summary>Overrides <see cref="VolumetricFogSettings.Albedo"/>, the tint of the scattered light.</summary>
     public Vector3? FogColor { get; init; }
+    /// <summary>Overrides <see cref="VolumetricFogSettings.BeamQuality"/>.</summary>
+    public FogBeamQuality? FogBeams { get; init; }
+
+    /// <summary>Overrides <see cref="SceneRendering.Transparency"/>, for a greenhouse in a scene that sorts, say.</summary>
+    public TransparencyMode? Transparency { get; init; }
 
     public void Validate()
     {
@@ -103,6 +108,8 @@ public sealed record PostVolumeSettings
         InRange(FogDensity, "fogDensity", 0);
         if (FogColor is { } color && !(color.X is >= 0 and <= 1 && color.Y is >= 0 and <= 1 && color.Z is >= 0 and <= 1))
             throw new ArgumentException("fogColor requires linear RGB from 0 to 1.");
+        if (FogBeams is { } beams && !Enum.IsDefined(beams)) throw new ArgumentException("Set fogBeams to Off, Low, Medium or High.");
+        if (Transparency is { } mode && !Enum.IsDefined(mode)) throw new ArgumentException("Set transparency to Sorted or WeightedBlended.");
         // The overrides obey the limits of the settings they replace.
         var post = new PostProcessSettings();
         PostVolumes.Apply(this, 1, post);

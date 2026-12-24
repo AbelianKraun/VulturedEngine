@@ -43,7 +43,7 @@ internal sealed partial class WebGpuRenderer
             var post = debugView.ShowsData() ? DataPost() : PostUniforms.Create(authored, view.Exposure ?? look.Exposure,
                 view.BloomStrength ?? look.BloomStrength, (ulong)_frameNumber, lutSize);
             DrawView(TextureId(assets, target.Image), left, top, width, height, Bytes(frame), Bytes(post), (int)view.LayerMask, lut,
-                WeightedTransparency.Applies(active.Rendering, debugView));
+                WeightedTransparency.Applies(look.Transparency, debugView));
         }
     }
 

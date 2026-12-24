@@ -131,6 +131,24 @@ public sealed class PostVolumeTests
     }
 
     [Fact]
+    public void Transparency_and_fog_beams_change_at_half_the_weight()
+    {
+        var (scene, app) = Stage();
+        scene.Rendering.Fog.Enabled = true;
+        var node = scene.CreatePostVolume("Greenhouse", default, new() { Weight = 0.4f, Transparency = TransparencyMode.WeightedBlended, FogBeams = FogBeamQuality.High });
+        Assert.Equal((TransparencyMode.Sorted, FogBeamQuality.Medium, FogBeamQuality.Medium), Now());
+        var volume = app.GetPostVolume(node)!;
+        volume.Settings = volume.Settings with { Weight = 0.5f };
+        Assert.Equal((TransparencyMode.WeightedBlended, FogBeamQuality.High, FogBeamQuality.High), Now());
+        // The scene keeps what it says, and the rest of its fog holds.
+        Assert.Equal((TransparencyMode.Sorted, FogBeamQuality.Medium), (scene.Rendering.Transparency, scene.Rendering.Fog.BeamQuality));
+        Assert.Equal((true, scene.Rendering.Fog.Density), (app.GetBlendedPost().Fog.Enabled, app.GetBlendedPost().FogDensity));
+        Assert.Throws<ArgumentException>(() => volume.Settings = new() { Transparency = (TransparencyMode)7 });
+
+        (TransparencyMode, FogBeamQuality, FogBeamQuality) Now() => app.GetBlendedPost() is var look ? (look.Transparency, look.FogBeams, look.Fog.BeamQuality) : default;
+    }
+
+    [Fact]
     public void Fog_blends_from_none_when_the_scene_has_it_off()
     {
         var (scene, app) = Stage();

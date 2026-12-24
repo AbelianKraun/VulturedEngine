@@ -20,6 +20,7 @@ internal sealed partial class EditorApp
             "bloomStrength" => "Bloom and finish",
             "depthOfField" => "Lens",
             "fogDensity" => "Fog",
+            "transparency" => "Transparency",
             _ => null,
         };
         if (heading is not null) EditorWidgets.Section(EditorIcon.Settings, heading);
@@ -69,6 +70,8 @@ internal static class PostVolumeEditing
             "lensFlareStrength" => rendering.LensFlareStrength,
             "fogDensity" => rendering.Fog.Density,
             "fogColor" => rendering.Fog.Albedo,
+            "fogBeams" => rendering.Fog.BeamQuality,
+            "transparency" => rendering.Transparency,
             "lut" => rendering.PostProcessing.Lut ?? "",
             _ => null,
         };

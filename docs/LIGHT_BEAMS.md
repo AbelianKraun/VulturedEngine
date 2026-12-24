@@ -39,6 +39,7 @@ With `Off`, and for a light without a shadow map, the light shines through walls
 
 - **Scattering in fog** of a point or spot light.
 - **Scene → Fog light beams**, in the image and post-processing section.
+- **Fog light beams** of a Post volume, for a place that needs finer or no beams.
 
 ```powershell
 & $editor call $project component_set '{"scene":"Main","nodeId":"<id>","component":"spotLight","settings":{"castShadows":true,"fogScattering":2}}'

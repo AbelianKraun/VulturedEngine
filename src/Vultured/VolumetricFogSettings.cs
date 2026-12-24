@@ -67,11 +67,11 @@ public sealed class VolumetricFogSettings
     /// <summary>Whether Post volumes made these settings, which then change a little every frame while a camera moves.</summary>
     internal bool IsBlended { get; private init; }
 
-    /// <summary>These settings with the density and albedo a camera gets from Post volumes; no density is no fog.</summary>
-    internal VolumetricFogSettings Blended(float density, Vector3 albedo) => new()
+    /// <summary>These settings with what a camera gets from Post volumes; no density is no fog.</summary>
+    internal VolumetricFogSettings Blended(float density, Vector3 albedo, FogBeamQuality beams) => new()
     {
         Enabled = density > 0, Density = density, HeightFalloff = HeightFalloff, BaseHeight = BaseHeight, Albedo = albedo,
-        Anisotropy = Anisotropy, Wind = Wind, FollowWind = FollowWind, NoiseStrength = NoiseStrength, LightChannels = LightChannels, BeamQuality = BeamQuality, _volumes = _volumes, HistoryVersion = HistoryVersion,
+        Anisotropy = Anisotropy, Wind = Wind, FollowWind = FollowWind, NoiseStrength = NoiseStrength, LightChannels = LightChannels, BeamQuality = beams, _volumes = _volumes, HistoryVersion = HistoryVersion,
         IsBlended = true,
     };
 

@@ -83,6 +83,10 @@ public sealed record BlendedPost
     public float FogDensity { get; internal set; }
     /// <summary>Tint of the light the fog scatters, linear RGB.</summary>
     public Vector3 FogColor { get; internal set; }
+    /// <summary>How finely the fog follows the shadows of lights.</summary>
+    public FogBeamQuality FogBeams { get; internal set; }
+    /// <summary>How transparent meshes blend.</summary>
+    public TransparencyMode Transparency { get; internal set; }
 
     /// <summary>The colour table <see cref="PostProcessing"/> names, or null without one.</summary>
     internal Texture? Lut { get; set; }
@@ -132,7 +136,7 @@ internal sealed class PostVolumes
         {
             Exposure = scene.Exposure, BloomStrength = scene.BloomStrength, GodRayStrength = scene.GodRayStrength,
             LensFlareStrength = scene.LensFlareStrength, PostProcessing = scene.PostProcessing, Fog = fog,
-            FogDensity = fog.Enabled ? fog.Density : 0, FogColor = fog.Albedo,
+            FogDensity = fog.Enabled ? fog.Density : 0, FogColor = fog.Albedo, FogBeams = fog.BeamQuality, Transparency = scene.Transparency,
             Lut = Lut(scene.PostProcessing),
         };
         var copied = false;
@@ -149,13 +153,15 @@ internal sealed class PostVolumes
             result.LensFlareStrength = Mix(result.LensFlareStrength, settings.LensFlareStrength, weight);
             result.FogDensity = Mix(result.FogDensity, settings.FogDensity, weight);
             result.FogColor = Mix(result.FogColor, settings.FogColor, weight);
-            foggy |= settings.FogDensity is not null || settings.FogColor is not null;
+            result.FogBeams = Switch(result.FogBeams, settings.FogBeams, weight);
+            result.Transparency = Switch(result.Transparency, settings.Transparency, weight);
+            foggy |= settings.FogDensity is not null || settings.FogColor is not null || settings.FogBeams is not null;
             BlendLut(result, volume, settings, owner, weight);
             Apply(settings, weight, result.PostProcessing);
         }
         CheckLayout(result.Lut);
         if (_active?.Weather?.At(position).ExposureOffset is { } stops and not 0) result.Exposure *= MathF.Pow(2, stops);
-        if (foggy) result.Fog = fog.Blended(result.FogDensity, result.FogColor);
+        if (foggy) result.Fog = fog.Blended(result.FogDensity, result.FogColor, result.FogBeams);
         scene.Photo?.Apply(result, position);
         Options?.Adjust(result);
         return result;
