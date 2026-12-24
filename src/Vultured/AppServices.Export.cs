@@ -95,7 +95,7 @@ public sealed partial class AppServices
                 if (GltfImages.IsPng(file) || GltfImages.IsJpeg(file)) return file;
             }
             catch (IOException) { }
-            return Bytes(app.OpenTextureStream?.Invoke(key, true, false) ?? app.OpenAsset(key));
+            return Bytes(app.OpenTextureStream?.Invoke(key, true, false)?.Invoke() ?? app.OpenAsset(key));
         }
 
         public override GltfSurface? Surface(Node node)

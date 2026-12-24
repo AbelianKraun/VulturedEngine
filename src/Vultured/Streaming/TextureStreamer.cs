@@ -17,6 +17,7 @@ internal sealed unsafe class TextureStreamer : TextureStreaming.IBackend, IDispo
     private readonly List<Texture> _streamed = [];
     private readonly Dictionary<Texture, string> _resident = new(ReferenceEqualityComparer.Instance);
     private readonly List<TextureLoad> _loads = [];
+    // Neither goes before the copies that need it are recorded.
     private readonly List<((Image, GpuAllocation, ImageView) Image, TextureLoad? After)> _retired = [];
     private readonly List<(GpuBuffer Buffer, TextureLoad After)> _retiredStaging = [];
     private readonly List<(string Texture, string Message)> _problems = [];
@@ -70,6 +71,8 @@ internal sealed unsafe class TextureStreamer : TextureStreaming.IBackend, IDispo
         if (texture.Streaming is not { } streamed) return;
         _streamed.Remove(texture);
         Cancel(streamed);
+        // Its image goes with the texture. A frame that is not drawn, as in a minimized window, leaves the copies into it waiting.
+        if (streamed.Load is { Recorded: false } shown) shown.Abandoned = true;
         foreach (var request in streamed.Requests.ToArray()) request.Finish(whole: false);
         streamed.Requests.Clear();
         _changed = true;
@@ -148,7 +151,8 @@ internal sealed unsafe class TextureStreamer : TextureStreaming.IBackend, IDispo
         Advance();
         if (planned)
         {
-            _changed = false;
+            // What could not be measured in time is looked at again in the next frame.
+            _changed = !seen;
             Plan();
             if (Api.Synchronous) ApplyNow();
         }
@@ -317,20 +321,23 @@ internal sealed unsafe class TextureStreamer : TextureStreaming.IBackend, IDispo
         var old = texture.Swap(load.Image, load.Allocation, load.View, load.First);
         load.Shown = true;
         streamed.Failures = 0;
+        _retired.Add((old, load));
+        if (load.Staging is { } staging) _retiredStaging.Add((staging, load));
         _gd.QueueTextureUpdate((cmd, _) =>
         {
-            Record(cmd);
-            texture.CopyShared(cmd, old.Item1, from, load.Image, load.First);
-            texture.Finish(cmd, load.Image, load.First);
+            if (!load.Abandoned)
+            {
+                Record(cmd);
+                texture.CopyShared(cmd, old.Item1, from, load.Image, load.First);
+                texture.Finish(cmd, load.Image, load.First);
+            }
             load.Recorded = true;
-            _retired.Add((old, null));
-            if (load.Staging is { } staging) _retiredStaging.Add((staging, load));
         });
         return copied;
 
         void Record(CommandBuffer cmd)
         {
-            if (load.Cancelled) return;
+            if (load.Cancelled || load.Abandoned) return;
             if (begins) texture.Prepare(cmd, load.Image, load.First);
             foreach (var (offset, level, row, rows) in copies) texture.CopyRows(cmd, load.Staging!, offset, load.Image, level, load.First, row, rows);
         }
@@ -352,6 +359,8 @@ internal sealed unsafe class TextureStreamer : TextureStreaming.IBackend, IDispo
         if (load.Staging is { } staging) _retiredStaging.Add((staging, load));
     }
 
+    private static bool Waits(TextureLoad? load) => load is { Shown: true, Recorded: false };
+
     /// <summary>
     /// Hands what the last frame may still have used to the device, which frees it when the graphics card is done. Not sooner:
     /// waiting for the queue frees what the device holds, and that can happen while the frame that uses it is being recorded.
@@ -361,12 +370,16 @@ internal sealed unsafe class TextureStreamer : TextureStreaming.IBackend, IDispo
         for (var i = _retired.Count - 1; i >= 0; i--)
         {
             var (image, after) = _retired[i];
-            if (after is { Shown: true, Recorded: false }) continue;
+            if (Waits(after)) continue;
             _gd.DeferDestroy(() => Texture.Free(_gd, image));
             _retired.RemoveAt(i);
         }
-        foreach (var (buffer, _) in _retiredStaging) buffer.Dispose();
-        _retiredStaging.Clear();
+        for (var i = _retiredStaging.Count - 1; i >= 0; i--)
+        {
+            if (Waits(_retiredStaging[i].After)) continue;
+            _retiredStaging[i].Buffer.Dispose();
+            _retiredStaging.RemoveAt(i);
+        }
     }
 
     private void Fail(Texture texture, Exception error)

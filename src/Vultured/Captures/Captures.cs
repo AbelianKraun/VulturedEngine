@@ -57,18 +57,52 @@ public sealed class Captures
     /// <returns>The saved file. The task fails with an <see cref="IOException"/> that says why when there is none.</returns>
     /// <exception cref="ArgumentException">A setting is out of range.</exception>
     /// <exception cref="InvalidOperationException">The scene runs without a screen.</exception>
-    public Task<CaptureResult> TakePicture(PictureSettings? settings = null)
+    public Task<CaptureResult> TakePicture(PictureSettings? settings = null) => TakePicture(settings, Task.CompletedTask);
+
+    // Pictures that wait for something, such as textures on their way.
+    private readonly List<(Task Ready, Action Take)> _waiting = [];
+
+    /// <summary>Takes the pictures whose wait is over, or all that wait.</summary>
+    internal void TakeWaiting(bool all = false)
+    {
+        for (var index = 0; index < _waiting.Count;)
+        {
+            var (ready, take) = _waiting[index];
+            if (!all && !ready.IsCompleted) index++;
+            else
+            {
+                _waiting.RemoveAt(index);
+                take();
+            }
+        }
+    }
+
+    /// <summary>The size a picture gets, as a share of the height of the screen.</summary>
+    internal float HeightOf(PictureSettings settings)
+    {
+        var (width, height) = Host.Screen;
+        return settings.IncludeHud ? 1 : settings.Size(width, height).Height / (float)Math.Max(1, height);
+    }
+
+    /// <param name="ready">What the picture waits for; <see cref="TakeWaiting"/> looks.</param>
+    internal Task<CaptureResult> TakePicture(PictureSettings? settings, Task ready)
     {
         settings ??= new();
         settings.Validate();
         var host = Host;
         var logo = settings.Frame.Logo is { } key ? Logo(key) : null;
         PendingPictures++;
-        return Answer(_pictureSaved, done => host.TakePicture(settings, logo, Folder(settings.Folder), (result, error) =>
+        return Answer(_pictureSaved, done =>
         {
-            PendingPictures--;
-            done(result, error);
-        }));
+            if (ready.IsCompleted) Take();
+            else _waiting.Add((ready, Take));
+
+            void Take() => host.TakePicture(settings, logo, Folder(settings.Folder), (result, error) =>
+            {
+                PendingPictures--;
+                done(result, error);
+            });
+        });
     }
 
     /// <summary>Gives the textures under Assets/ of the active scene.</summary>

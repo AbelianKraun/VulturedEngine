@@ -145,7 +145,7 @@ public sealed partial class SceneRuntime : IDisposable
             FollowerOf = node => _followers.Find(entry => entry.Node == node).Follower,
             TweensOf = node => [.. _authoredTweens.Where(entry => entry.Node == node).Select(static entry => entry.Tween)],
             ShaderSource = assets.ShaderSource,
-            OpenTextureStream = assets.OpenTextureAsset,
+            OpenTextureStream = assets.TextureOpener ?? (assets.OpenTextureAsset is { } openTexture ? (key, srgb, normal) => () => openTexture(key, srgb, normal) : null),
             ResolveSoft = node => _deformables.TryGetValue(node, out var soft) && soft.Body.World is not null ? soft.Body : null,
             AddDeformable = AddDeformable,
             RemoveDeformable = RemoveDeformable,

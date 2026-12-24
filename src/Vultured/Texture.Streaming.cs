@@ -108,6 +108,8 @@ internal sealed class TextureLoad(Texture texture, int first)
     /// <summary>A command buffer holds the last of its copies.</summary>
     public bool Recorded { get; set; }
     public bool Cancelled { get; set; }
+    /// <summary>The texture was disposed after it took the image, and before the copies were recorded.</summary>
+    public bool Abandoned { get; set; }
 }
 
 public unsafe partial class Texture

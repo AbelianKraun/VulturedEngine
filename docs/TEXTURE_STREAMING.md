@@ -88,6 +88,10 @@ A game that opens textures itself, through `SceneRuntimeResources.OpenTextureAss
 
 When a scene has been loaded, the loading screen stays until the textures its cameras see are sharp. The `Start` of the scripts has run by then; their updates, physics and the clock of the game wait. **Scene → Wait for textures (s)** is the time limit: 5 seconds unless set, and 0 starts the scene at once. From a script it is `Scene.Rendering.TextureWaitSeconds`, and `textureWaitSeconds` of `presentation_set` from the CLI. The player logs a line when the limit ends the wait. Scenes added to a running one do not wait.
 
+## Pictures
+
+A picture taken in the [photo mode](PHOTO_MODE.md) waits up to five seconds for the textures it shows, at the size of the picture and not of the window. `App.Captures.TakePicture` takes the next frame as it is, because the game goes on meanwhile: await `App.Textures.WaitUntilSharp()` first when it matters. A run that has to repeat itself exactly, such as `render_capture` or a game test with `--deterministic`, loads what each frame needs before it draws it.
+
 ## See what happens
 
 - The debug view `TextureStreaming` colours each surface by the loaded level against the one it needs: green when they match, yellow to red the more levels are missing, cyan to blue where finer levels are loaded than the pixel shows. Grey surfaces have a texture that stays whole. See [Debug views](DEBUG_VIEWS.md).

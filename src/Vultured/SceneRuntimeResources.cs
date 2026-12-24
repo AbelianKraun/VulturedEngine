@@ -34,6 +34,8 @@ public sealed record SceneRuntimeResources
     /// stream: then it is called again, from other threads, and has to open the same file.
     /// </summary>
     public Func<string, bool, bool, Stream>? OpenTextureAsset { get; init; }
+    /// <summary>Finds a texture as <see cref="OpenTextureAsset"/> does, once, and gives what opens the file it found each time.</summary>
+    internal Func<string, bool, bool, Func<Stream>?>? TextureOpener { get; init; }
     public Func<string, string> AssetPath { get; init; } = Path.GetFullPath;
     public Func<string, Texture?>? ResolveTexture { get; init; }
     public Func<string, Texture?>? ResolveLinearTexture { get; init; }

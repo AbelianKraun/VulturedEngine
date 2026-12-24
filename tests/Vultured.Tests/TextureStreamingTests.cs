@@ -241,6 +241,14 @@ public sealed class TextureStreamingTests : IDisposable
         Assert.Throws<ArgumentException>(() => textures.Prefetch(default, default));
     }
 
+    [Fact]
+    public void A_new_game_forgets_what_a_script_set()
+    {
+        var textures = new TextureStreaming(null) { Budget = 5, UploadBytesPerFrame = 64 * 1024, Enabled = false };
+        textures.Reset(synchronous: false);
+        Assert.Equal((false, 8 * 1024 * 1024, true), (textures.HasOwnBudget, textures.UploadBytesPerFrame, textures.Enabled));
+    }
+
     private const string Setup = """
         using System;
         using System.Collections.Generic;

@@ -132,6 +132,8 @@ public sealed partial class PhotoMode
     public void Close()
     {
         if (!IsOpen) return;
+        // They show what the photo mode does, or nothing.
+        _captures.TakeWaiting(all: true);
         IsOpen = false;
         HidePanel();
         if (_app is { } app)
@@ -151,9 +153,17 @@ public sealed partial class PhotoMode
     }
 
     /// <summary>Saves what the camera sees, without the panel. The file is also told by <see cref="Captures.PictureSaved"/>.</summary>
-    /// <returns>As <see cref="Captures.TakePicture"/>.</returns>
-    public Task<CaptureResult> TakePicture() =>
-        _captures.TakePicture(Picture with { IncludeHud = false, Frame = Look.Frame, Folder = Settings.Folder });
+    /// <remarks>While the photo mode is open the picture waits up to five seconds for the textures it shows, at its own size.</remarks>
+    /// <returns>As <see cref="Captures.TakePicture(PictureSettings)"/>.</returns>
+    public Task<CaptureResult> TakePicture()
+    {
+        var picture = Picture with { IncludeHud = false, Frame = Look.Frame, Folder = Settings.Folder };
+        if (!IsOpen || _app?.Textures is not { Available: true } textures) return _captures.TakePicture(picture);
+        textures.PictureScale = MathF.Max(1, _captures.HeightOf(picture));
+        var saved = _captures.TakePicture(picture, textures.Synchronous ? Task.CompletedTask : textures.WaitUntilSharp());
+        _ = saved.ContinueWith(_ => textures.PictureScale = 1, TaskScheduler.Default);
+        return saved;
+    }
 
     /// <summary>
     /// Focuses on what is at a point of the picture, from 0,0 at the top-left to 1,1, and turns depth of field on. Where
@@ -261,6 +271,7 @@ public sealed partial class PhotoMode
         if (!IsOpen) return;
 
         // A picture takes a few frames, in which nothing may move.
+        _captures.TakeWaiting();
         if (!_captures.TakingPicture) ReadControls(app, time.UnscaledDelta);
         Camera.Follow();
         app.LoadedScene.Cameras.ShowPhoto(app.LoadedScene.MainCamera, Camera.Pose, HideSubject ? _subject : null);

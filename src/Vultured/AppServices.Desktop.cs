@@ -188,7 +188,8 @@ public sealed partial class AppServices
     internal SceneLoading? SceneLoader { get; set; }
     internal Func<string, Stream>? OpenAssetStream { get; set; }
     internal Func<string, (string Path, Func<string>? Read)>? ShaderSource { get; init; }
-    internal Func<string, bool, bool, Stream>? OpenTextureStream { get; set; }
+    /// <summary>Finds a texture and gives what opens it again and again, the same file each time, or null when there is none.</summary>
+    internal Func<string, bool, bool, Func<Stream>?>? OpenTextureStream { get; set; }
     public SceneLoading Scenes => SceneLoader ?? throw new InvalidOperationException("This host has no scene catalog.");
     public Stream OpenAsset(string relativePath) => OpenAssetStream?.Invoke(relativePath) ?? File.OpenRead(AssetPath(relativePath));
     public string AssetPath(string relativePath) => _assetPath(relativePath);
@@ -197,9 +198,9 @@ public sealed partial class AppServices
     /// <param name="sampling">Replaces the filter, wrap mode and mipmaps of the import settings; null keeps them.</param>
     public Texture LoadTexture(string key, bool srgb = true, bool normal = false, TextureSampling? sampling = null)
     {
-        using var stream = OpenTextureStream?.Invoke(key, srgb && !normal, normal) ?? OpenAsset(key);
-        return Texture.FromStream(Graphics, stream, srgb && !normal, key, key, sampling: sampling,
-            reopen: OpenTextureStream is { } open ? () => open(key, srgb && !normal, normal) : null);
+        var open = OpenTextureStream?.Invoke(key, srgb && !normal, normal);
+        using var stream = open?.Invoke() ?? OpenAsset(key);
+        return Texture.FromStream(Graphics, stream, srgb && !normal, key, key, sampling: sampling, reopen: open);
     }
 
     /// <summary>A paintable texture released on exit; the same call works in the browser player.</summary>

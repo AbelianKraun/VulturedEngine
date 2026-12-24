@@ -828,7 +828,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
         OpenAsset = assets.Open,
         ReadStamp = assets.ReadStamp,
         ShaderSource = assets.ShaderSource,
-        OpenTextureAsset = (key, srgb, normal) => assets.OpenTexture(key, srgb, normal)
+        TextureOpener = (key, srgb, normal) => assets.TextureOpener(key, srgb, normal)
             ?? throw new FileNotFoundException($"Texture '{key}' was not found."),
         ReadPcm = assets.ReadAudio,
         OpenAudioStream = assets.OpenAudioStream,

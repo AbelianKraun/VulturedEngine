@@ -49,6 +49,42 @@ public sealed class PhotoModeTests
         }
     }
 
+    /// <summary>Textures that are on their way.</summary>
+    private sealed class Loading : TextureStreaming.IBackend
+    {
+        public IReadOnlyList<TextureResidency> List() => [];
+        public void Request(TextureRequest request) { }
+        public void Release(TextureRequest request) { }
+    }
+
+    [Fact]
+    public void A_picture_of_the_photo_mode_waits_until_the_textures_are_sharp()
+    {
+        using var game = new Game(new());
+        var textures = game.App.Textures = new(new Loading()) { IsSharp = false };
+        game.Step();
+        game.App.PhotoMode.Open();
+        game.App.PhotoMode.Picture = new() { Scale = 2 };
+        _ = game.App.PhotoMode.TakePicture();
+        for (var frame = 0; frame < 3; frame++)
+        {
+            textures.EndFrame();
+            game.Step();
+        }
+        Assert.Empty(game.Host.Pictures);
+        Assert.Equal((2, true), (textures.PictureScale, game.App.Captures.TakingPicture));
+        textures.IsSharp = true;
+        textures.EndFrame();
+        game.Step();
+        Assert.Single(game.Host.Pictures);
+
+        // One that still waits is taken before the photo mode gives the camera back.
+        textures.IsSharp = false;
+        _ = game.App.PhotoMode.TakePicture();
+        game.App.PhotoMode.Close();
+        Assert.Equal(2, game.Host.Pictures.Count);
+    }
+
     private sealed class Game : IDisposable
     {
         private readonly ScriptAssembly _scripts = new(Type.EmptyTypes);

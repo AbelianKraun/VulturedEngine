@@ -8,7 +8,7 @@ public sealed partial class AppServices
     /// The memory of the loaded textures: <c>App.Textures.Budget</c>, <c>Used</c>, <c>Request(texture)</c> for all of one
     /// texture, <c>Prefetch(position, direction)</c> before a cut and <c>await App.Textures.WaitUntilSharp()</c>.
     /// </summary>
-    public TextureStreaming Textures { get => field ??= FindTextures(); internal init; }
+    public TextureStreaming Textures { get => field ??= FindTextures(); internal set; }
 }
 
 /// <summary>A streamed texture as it is now, or a loaded one that stays whole.</summary>
@@ -127,7 +127,9 @@ public sealed class TextureStreaming
             ArgumentOutOfRangeException.ThrowIfLessThan(value, 64 * 1024);
             field = value;
         }
-    } = 8 * 1024 * 1024;
+    } = DefaultUpload;
+
+    private const int DefaultUpload = 8 * 1024 * 1024;
 
     /// <summary>Bytes the loaded textures take. This and the numbers below are those of the last frame.</summary>
     public long Used { get; internal set; }
@@ -192,6 +194,8 @@ public sealed class TextureStreaming
 
     // What the streamer reads and reports
 
+    /// <summary>How much larger than the screen the picture is that is about to be taken.</summary>
+    internal float PictureScale { get; set; } = 1;
     internal long AutomaticBudget { get; set; } = long.MaxValue;
     internal IReadOnlyList<Prefetched> Places => _prefetched;
 
@@ -214,15 +218,17 @@ public sealed class TextureStreaming
         _prefetched.RemoveAll(place => _seconds >= (place.Until ??= _seconds + place.Seconds));
     }
 
-    /// <summary>Back to the state of a new game: a script's budget and places end with its session.</summary>
+    /// <summary>Back to the state of a new game: what a script set ends with its session.</summary>
     internal void Reset(bool synchronous)
     {
         _budget = null;
         Enabled = true;
+        UploadBytesPerFrame = DefaultUpload;
         Synchronous = synchronous;
         _prefetched.Clear();
         foreach (var waiter in _waiters) waiter.Done.TrySetResult(false);
         _waiters.Clear();
+        PictureScale = 1;
         PeakMilliseconds = 0;
     }
 }

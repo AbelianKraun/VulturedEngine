@@ -14,8 +14,9 @@ public sealed unsafe partial class Renderer
     /// <summary>A place something is seen from. <paramref name="Scale"/> is pixels per unit of size at distance 1, or at any with parallel rays.</summary>
     private readonly record struct Eye(Vector3 Position, Vector3 Forward, float Near, float Scale, bool Parallel, float Reach, Frustum Frustum);
 
-    /// <summary>The time a frame may spend measuring meshes it has not seen before.</summary>
+    /// <summary>The time a frame may spend measuring meshes it has not seen before. One is measured however long it takes.</summary>
     private const double MeasureMilliseconds = 1;
+    private double _measuring;
 
     private readonly Dictionary<ulong, List<StreamedSlot>> _streamedSlots = [];
     private readonly List<Eye> _eyes = [];
@@ -60,8 +61,9 @@ public sealed unsafe partial class Renderer
         if (planned)
         {
             GatherEyes(camera, views, streamer.Api);
+            _measuring = streamer.Api.Synchronous ? double.NegativeInfinity : 0;
             foreach (ref readonly var item in CollectionsMarshal.AsSpan(items))
-                measured &= See(item, streamer.Api.Synchronous ? 0 : start);
+                measured &= See(item);
         }
         streamer.Update(tier, planned, measured);
         if (streamer.Api.StreamedCount > 0) Timings.Lap("Texture streaming (CPU)", start);
@@ -70,7 +72,7 @@ public sealed unsafe partial class Renderer
     private void GatherEyes(Camera camera, ReadOnlySpan<View> views, TextureStreaming api)
     {
         _eyes.Clear();
-        var (width, height) = PictureSize;
+        var (width, height) = (PictureSize.Width * api.PictureScale, PictureSize.Height * api.PictureScale);
         // Views draw in place of the main camera, unless they draw into textures.
         var window = views.IsEmpty;
         foreach (var view in views)
@@ -104,8 +106,7 @@ public sealed unsafe partial class Renderer
     }
 
     /// <summary>Says how large the item's streamed textures are seen. False when its mesh has to be measured in a later frame.</summary>
-    /// <param name="deadline">The start of the time meshes may be measured in; 0 for no limit.</param>
-    private bool See(in RenderItem item, long deadline)
+    private bool See(in RenderItem item)
     {
         _streamedSlots.TryGetValue(item.Material.DescriptorSet.Handle, out var slots);
         var swapped = item.Swapped?.Maps ?? default;
@@ -136,12 +137,13 @@ public sealed unsafe partial class Renderer
         var known = item.Material.Root is not CustomMaterial;
         var mapping = item.Mapping(0);
         var density = 0f;
+        var measured = true;
         var mode = (int)mapping.Triplanar.X;
         if (known && mode != (int)TextureProjection.Uv)
             density = mapping.Triplanar.Y / (mode == (int)TextureProjection.TriplanarObject ? Stretch(item, bounds) : 1);
         else if (known)
         {
-            if (!item.Mesh.TexelDensity(deadline == 0 || Stopwatch.GetElapsedTime(deadline).TotalMilliseconds < MeasureMilliseconds, out density)) return false;
+            measured = Density(item.Mesh, out density);
             density /= Stretch(item, bounds);
         }
 
@@ -155,7 +157,7 @@ public sealed unsafe partial class Renderer
         Swapped(swapped.Occlusion, false);
         Swapped(swapped.Emissive, false);
         Swapped(swapped.ClearCoatNormal, false);
-        return true;
+        return measured;
 
         void Swapped(Texture? texture, bool normal)
         {
@@ -164,6 +166,12 @@ public sealed unsafe partial class Renderer
 
         void Tell(Texture texture, StreamedLevels streamed, bool normal)
         {
+            if (!measured)
+            {
+                // Until its size is known it keeps the levels it has.
+                streamed.Visible = Math.Min(streamed.Visible, streamed.Loaded);
+                return;
+            }
             var uv = mapping.Uv;
             if (normal)
             {
@@ -174,6 +182,17 @@ public sealed unsafe partial class Renderer
             if (closest > 0) TextureStreamer.See(streamed, texels / closest, visible: true);
             if (turned > 0) TextureStreamer.See(streamed, texels / turned, visible: false);
         }
+    }
+
+    /// <summary>False when the time to measure in is up for this frame.</summary>
+    private bool Density(Mesh mesh, out float density)
+    {
+        if (mesh.TexelDensity(measure: false, out density)) return true;
+        if (_measuring >= MeasureMilliseconds) return false;
+        var start = Stopwatch.GetTimestamp();
+        mesh.TexelDensity(measure: true, out density);
+        _measuring += Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        return true;
     }
 
     private static bool Streams(in MaterialMaps maps) => maps.Replaced != 0 && (Active(maps.Albedo) || Active(maps.Normal) || Active(maps.MetallicRoughness)
