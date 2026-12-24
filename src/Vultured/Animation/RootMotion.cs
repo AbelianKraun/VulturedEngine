@@ -70,6 +70,7 @@ internal sealed class RootTrack
     }
 
     public int Bone { get; }
+    public bool Vertical => _vertical;
 
     public bool Animates(AnimationClip clip) => _channels.ContainsKey(clip);
 

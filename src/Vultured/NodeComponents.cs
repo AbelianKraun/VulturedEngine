@@ -64,6 +64,9 @@ public sealed record NodeComponents
     public AnimatorSettings? Animator { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SpringBonesSettings? SpringBones { get; init; }
+    /// <summary>Shapes on the bones of a character that shots and blows are tested against. App.Hitboxes asks them.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HitboxesSettings? Hitboxes { get; init; }
     public JointSettings? Joint { get; init; }
     public CharacterSettings? Character { get; init; }
     public PathSettings? Path { get; init; }

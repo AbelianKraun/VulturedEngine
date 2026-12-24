@@ -571,6 +571,7 @@ internal sealed partial class BrowserSession : IDisposable
 
     /// <summary>Seconds the last frame spent in C# and in recording its draws.</summary>
     private float _frameWork;
+    private readonly List<View> _seenViews = [];
 
     internal void Frame(double seconds, int width, int height, float scale)
     {
@@ -651,6 +652,9 @@ internal sealed partial class BrowserSession : IDisposable
         active.Weather?.Advance(_time.Delta, camera.Position);
         _thunder.Update(active.Weather, camera.Position, _time.Total);
         (camera, var sceneWidth, var sceneHeight) = WebGpuRenderer.FitPicture(camera, drawnWidth, drawnHeight, CaptureHost.IsPhoto);
+        WebSceneRendering.TargetViews(active.Views, _seenViews);
+        SceneAnimation.Look([active, .. _running.Values.Select(item => item.Scene).Where(scene => scene != active)], camera,
+            System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_seenViews), (float)sceneWidth / sceneHeight, _options.Graphics.Active, picture: true);
         WebGpuRenderer.BeginFrame(_project, active, _running.Values.Select(item => item.Scene), camera, sceneWidth,
             sceneHeight, _time.Total);
         _worldUi.Draw([camera, .. _running.Values.SelectMany(item => item.Scene.Views).Select(view => view.Camera)], _canvas.Size);

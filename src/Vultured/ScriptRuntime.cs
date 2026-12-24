@@ -162,6 +162,7 @@ internal sealed class ScriptSession : IDisposable
         BehaviourFields.Apply(script);
         configure?.Invoke(script);
         _running.Add(script);
+        Node.CountEdit();
         if (script.ListensToContacts)
         {
             _contactScripts[node] = [.. _contactScripts.GetValueOrDefault(node) ?? [], script];
@@ -184,6 +185,9 @@ internal sealed class ScriptSession : IDisposable
     public T? Find<T>(Node node) where T : Behaviour =>
         _running.OfType<T>().FirstOrDefault(script => script.Node == node);
 
+    /// <summary>All the behaviours that run.</summary>
+    internal IEnumerable<Behaviour> Running => _running.OfType<Behaviour>();
+
     /// <summary>The behaviours running on <paramref name="node"/>, in the order they were attached.</summary>
     internal IEnumerable<Behaviour> On(Node node) => _running.OfType<Behaviour>().Where(script => script.Node == node);
 
@@ -199,6 +203,7 @@ internal sealed class ScriptSession : IDisposable
             _removed = true;
         }
         else _running.RemoveAt(index);
+        Node.CountEdit();
         if (_contactScripts.TryGetValue(script.Node, out var listeners))
         {
             listeners = [.. listeners.Where(listener => listener != script)];

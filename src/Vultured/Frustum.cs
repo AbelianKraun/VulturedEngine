@@ -74,6 +74,16 @@ public readonly struct Frustum
         OnInnerSide(_left, box) && OnInnerSide(_right, box) && OnInnerSide(_bottom, box)
         && OnInnerSide(_top, box) && OnInnerSide(_near, box) && OnInnerSide(_far, box);
 
+    /// <summary>False only when the sphere is certainly outside all the way from where it is to <paramref name="sweep"/> further.</summary>
+    internal bool Reaches(in BoundingSphere sphere, Vector3 sweep)
+    {
+        var end = sphere with { Center = sphere.Center + sweep };
+        return Swept(_left, sphere, end) && Swept(_right, sphere, end) && Swept(_bottom, sphere, end)
+            && Swept(_top, sphere, end) && Swept(_near, sphere, end) && Swept(_far, sphere, end);
+
+        static bool Swept(in Plane plane, in BoundingSphere from, in BoundingSphere to) => OnInnerSide(plane, from) || OnInnerSide(plane, to);
+    }
+
     private static bool OnInnerSide(in Plane plane, in Aabb box)
     {
         var positive = new Vector3(

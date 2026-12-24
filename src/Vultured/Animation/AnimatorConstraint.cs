@@ -94,6 +94,9 @@ internal sealed class ConstrainedPose(ModelInstance model)
     /// <summary>The local transforms of the bones as they stand.</summary>
     public AnimationPose Local => _pose;
 
+    /// <summary>As <see cref="Local"/>, for the scene nodes of the bones.</summary>
+    public AnimationPose Nodes => _nodes;
+
     /// <summary>Whether <paramref name="target"/> is there to follow: a node that left the scene no longer is.</summary>
     public bool Holds(Node? target) => target is not null && Top(target) == _scene;
 
@@ -130,6 +133,8 @@ internal sealed class ConstrainedPose(ModelInstance model)
     public void SetRotation(int bone, Quaternion local)
     {
         _pose.Rotation[bone] = _nodes.Rotation[bone] = local;
+        _pose.Animated[bone] |= PoseParts.Rotation;
+        _nodes.Animated[bone] |= PoseParts.Rotation;
         model.WriteRotation(bone, local);
     }
 
@@ -137,6 +142,8 @@ internal sealed class ConstrainedPose(ModelInstance model)
     public void SetPosition(int bone, Vector3 local)
     {
         _pose.Translation[bone] = _nodes.Translation[bone] = local;
+        _pose.Animated[bone] |= PoseParts.Translation;
+        _nodes.Animated[bone] |= PoseParts.Translation;
         model.WritePosition(bone, local);
     }
 

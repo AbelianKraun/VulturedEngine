@@ -94,6 +94,20 @@ public sealed class AnimatorLayer
 
     internal bool Active => _count > 0;
 
+    /// <summary>The clips in play, with every one a blend space may turn to.</summary>
+    internal IEnumerable<AnimationClip> Clips
+    {
+        get
+        {
+            for (var i = 0; i < _count; i++)
+            {
+                if (_states[i].Space is { } space)
+                    for (var point = 0; point < space.Count; point++) yield return _animator.Model.Clips[space.ClipAt(point)];
+                else if (_states[i].Clip >= 0) yield return _animator.Model.Clips[_states[i].Clip];
+            }
+        }
+    }
+
     private State? Top => _count > 0 ? _states[_count - 1] : null;
 
     /// <summary>

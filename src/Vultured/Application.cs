@@ -413,6 +413,7 @@ public abstract partial class Application : IDisposable
                 if (scene.Baking.ShowNavigation) scene.Navigation.Mesh?.DrawDebug();
             }
             if (Scene.Wind.ShowArrows) Scene.Wind.DrawArrows(camera);
+            SceneAnimation.Look(_waterScenes, camera, RenderViews, (float)Renderer.PictureSize.Width / Math.Max(1, Renderer.PictureSize.Height), PlayerOptions.Graphics.Active);
             Scene.CollectRenderItems(_renderItems, AdditiveScenes);
             _renderDecals.Clear();
             Scene.CollectDecals(_renderDecals);

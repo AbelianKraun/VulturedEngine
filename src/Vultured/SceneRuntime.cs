@@ -304,6 +304,9 @@ public sealed partial class SceneRuntime : IDisposable
         }
         _audio.Update(_scene);
         if (_application is not null) return;
+        // A window looks once per frame drawn; without one the scene's own cameras do.
+        if (_scene.Views.Count > 0 || _scene.MainCameraNode is not null)
+            SceneAnimation.Look([_scene], _scene.MainCamera, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_scene.Views), 16f / 9, _services.Options.Graphics.Active);
         var camera = _scene.MainCamera;
         _worldUi.Draw([camera, .. _scene.Views.Select(static view => view.Camera)], HeadlessSize);
         _audioDevice.SetListener(camera.Position, camera.Forward, camera.Up);
@@ -580,6 +583,7 @@ public sealed partial class SceneRuntime : IDisposable
         if (ReferenceEquals(_scene.ResolveSceneTexture, _sceneTextureResolver)) _scene.ResolveSceneTexture = null;
         if (ReferenceEquals(_scene.ResolveLinearSceneTexture, _linearTextureResolver)) _scene.ResolveLinearSceneTexture = null;
         _scene.FluidBodies = null;
+        _scene.Animation.Release(_animators);
         _scene.Cables.Disconnect();
         _scene.FluidsFollowPhysics = false;
         if (_physics is not null) _physics.Stepped -= _scene.StepFluidsWithPhysics;

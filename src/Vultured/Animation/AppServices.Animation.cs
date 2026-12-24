@@ -24,13 +24,16 @@ public sealed partial class AppServices
     {
         _advancing.Clear();
         foreach (var (node, animator) in Animators) _advancing.Add((node, animator));
+        _scene.Animation.Plan(Animators, scripts.Running, seconds, Options.Graphics.Active);
         foreach (var (node, animator) in _advancing)
         {
-            animator.Advance(seconds);
+            animator.AdvancePlanned(seconds);
             if (animator.RootMotionMode == RootMotionMode.Character) WalkCharacter(node, animator.RootMotion, seconds);
         }
         foreach (var (node, animator) in _advancing)
         {
+            // A script finds the foot where the step sounds, also when nobody sees it.
+            if (animator.RaisedEvents.Count > 0 && animator.UpdateState == AnimatorUpdate.Culled && _scene.Animation.HasScript(node)) animator.Refresh(springs: false);
             Raise(node, animator.RaisedEvents);
         }
         _flipping.Clear();
@@ -90,7 +93,7 @@ public sealed partial class AppServices
         foreach (var (node, animator) in Animators)
         {
             if (animator.Constraints.Count > 0) animator.Ground = CharacterAbove(node)?.Character is { IsGrounded: false } ? null : Ground;
-            animator.SolveConstraints(seconds);
+            animator.Settle(seconds);
         }
         // Nodes without an Animator may hang from the bones of one.
         foreach (var springs in _springs)

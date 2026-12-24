@@ -22,6 +22,7 @@ public sealed class ModelInstance
             : new AnimationRig(animated, animated.Keys.Concat(clips.SelectMany(clip => clip.Channels).Select(channel => channel.TargetNode)).DefaultIfEmpty(-1).Max() + 1);
         Pose = new AnimationPose(Rig);
         _applied = new PoseParts[Rig.Count];
+        Data = data;
         Root = root;
         Clips = clips;
         _skins = skins;
@@ -67,6 +68,14 @@ public sealed class ModelInstance
 
     public Node Root { get; }
     public IReadOnlyList<AnimationClip> Clips { get; }
+    /// <summary>What was imported, or null for an instance over plain nodes.</summary>
+    internal ImportedModel? Data { get; }
+    internal AnimationReach? Reach => field ??= Data is null ? null : AnimationReach.For(Data);
+    /// <summary>Whether the nodes stand where the model has them, so that what is known of the model holds for them too.</summary>
+    internal bool FollowsRig => NodePose == Pose || HasSkins;
+    /// <summary>The scene nodes the clips move.</summary>
+    internal bool IsBone(Node node) => (_bones ??= [.. _poses.Values.Select(rest => rest.Node)]).Contains(node);
+    private HashSet<Node>? _bones;
     internal AnimationRig Rig { get; }
     /// <summary>The pose of the skins, over the model's own rest.</summary>
     internal AnimationPose Pose { get; }

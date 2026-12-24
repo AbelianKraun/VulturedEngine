@@ -56,12 +56,21 @@ public sealed record QualityTier(string Name)
     public bool Fxaa { get; init; } = true;
 
     public FogDetail Fog { get; init; } = FogDetail.Full;
-    /// <summary>Factor for the distances at which terrain, plants and grass get simpler and disappear, from 0.25 to 4. More is finer.</summary>
+    /// <summary>
+    /// Factor for the distances at which terrain, plants and grass get simpler and disappear and characters move by fewer
+    /// poses, from 0.25 to 4. More is finer.
+    /// </summary>
     public float LodBias { get; init; } = 1;
+    /// <summary>
+    /// The most characters of a scene that take a new pose in one frame, from 1 to 10000. The others blend their last two
+    /// until their turn; near ones wait less. Characters that come into view and those that always animate do not count.
+    /// </summary>
+    public int AnimationPoses { get; init; } = MaxAnimationPoses;
     /// <summary>Samples for the soft shadows of 2D lights.</summary>
     public SoftShadowQuality Lights2D { get; init; } = SoftShadowQuality.High;
 
     internal const int MaxProbeFaces = 96;
+    internal const int MaxAnimationPoses = 10000;
 
     /// <summary>Changes nothing.</summary>
     internal static QualityTier Authored { get; } = new("High");
@@ -73,12 +82,12 @@ public sealed record QualityTier(string Name)
         {
             ResolutionScale = 0.75f, ShadowResolution = 0.5f, ShadowDistance = 0.6f, PointShadows = 1, SpotShadows = 4, SoftShadows = SoftShadowQuality.Low,
             RayTracing = false, AmbientOcclusion = false, ScreenReflections = false, MirrorResolution = 0.5f, ReflectionProbeFaces = 1,
-            LightShafts = false, DepthOfField = false, MotionBlur = false, Fog = FogDetail.Half, LodBias = 0.6f, Lights2D = SoftShadowQuality.Low,
+            LightShafts = false, DepthOfField = false, MotionBlur = false, Fog = FogDetail.Half, LodBias = 0.6f, AnimationPoses = 60, Lights2D = SoftShadowQuality.Low,
         },
         new("Medium")
         {
             ShadowDistance = 0.8f, PointShadows = 2, SpotShadows = 8, SoftShadows = SoftShadowQuality.Medium,
-            RayTracing = false, MirrorResolution = 0.75f, LodBias = 0.8f, Lights2D = SoftShadowQuality.Medium,
+            RayTracing = false, MirrorResolution = 0.75f, LodBias = 0.8f, AnimationPoses = 200, Lights2D = SoftShadowQuality.Medium,
         },
         Authored,
         new("Ultra") { ShadowResolution = 1.5f, LodBias = 1.5f },
@@ -99,6 +108,7 @@ public sealed record QualityTier(string Name)
         Check(MirrorResolution, 0.125f, 1, "mirrorResolution");
         Check(ReflectionProbeFaces, 0, MaxProbeFaces, "reflectionProbeFaces");
         Check(LodBias, MinLodBias, MaxLodBias, "lodBias");
+        Check(AnimationPoses, 1, MaxAnimationPoses, "animationPoses");
         if (!Enum.IsDefined(SoftShadows) || !Enum.IsDefined(Lights2D)) throw new ArgumentException($"{Name}: choose Low, Medium or High for softShadows and lights2D.");
         if (!Enum.IsDefined(Fog)) throw new ArgumentException($"{Name}: choose Half or Full for fog.");
 

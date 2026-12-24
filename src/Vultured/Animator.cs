@@ -10,7 +10,7 @@ public readonly record struct AnimationEvent(string Name, string Clip, float Tim
 /// Plays a model's clips. The members on the animator itself drive its base layer; <see cref="AddLayer(string, bool)"/> puts
 /// others over it. Times are in seconds.
 /// </summary>
-public sealed class Animator
+public sealed partial class Animator
 {
     private readonly List<AnimatorLayer> _layers = [];
     private readonly Dictionary<string, float> _parameters = new(StringComparer.Ordinal);
@@ -80,7 +80,9 @@ public sealed class Animator
     }
 
     /// <summary>Moves every layer on, poses the model and raises the events passed. Does nothing while <see cref="Playing"/> is false.</summary>
-    public void Advance(float seconds)
+    public void Advance(float seconds) => Advance(seconds, evaluate: true);
+
+    private void Advance(float seconds, bool evaluate)
     {
         _raised.Clear();
         RootMotion = RootMotionDelta.None;
@@ -90,7 +92,8 @@ public sealed class Animator
             var moved = _layers[i].Advance(seconds, seconds * Speed, _raised, i == 0 ? _root : null);
             if (i == 0) RootMotion = moved;
         }
-        Evaluate();
+        _moved = true;
+        if (evaluate) Evaluate();
         if (RootMotionMode == RootMotionMode.Node) Move(Model.Root, RootMotion);
         if (EventRaised is { } handler)
             for (var i = 0; i < _raised.Count; i++) handler(_raised[i]);
@@ -99,9 +102,16 @@ public sealed class Animator
     /// <summary>Poses the model as it stands, for example after a parameter or weight changed while paused.</summary>
     public void Evaluate()
     {
+        Compute();
+        Model.ApplyPose();
+    }
+
+    /// <summary>Works out the pose of the clips without giving it to the nodes and skins.</summary>
+    private void Compute()
+    {
         Model.ResetPose();
         foreach (var layer in _layers) layer.Pose(Model, _blend, _root);
-        Model.ApplyPose();
+        (_moved, _solved) = (false, false);
     }
 
     /// <summary>Index of the clip named <paramref name="name"/>, or -1.</summary>
@@ -211,14 +221,25 @@ public sealed class Animator
     /// only after moving a target there, or after <see cref="Evaluate"/>, which shows the pose without them.
     /// <paramref name="seconds"/> is the time the smoothing moves on. Spring bones swing over the result.
     /// </summary>
-    public void SolveConstraints(float seconds = 0)
+    public void SolveConstraints(float seconds = 0) => Solve(seconds, MathF.Min(seconds, SwingStep));
+
+    private void Solve(float seconds, float swing)
     {
         if (_constraints.Count == 0 && Springs.Count == 0 && !_swung) return;
         _constrained ??= new(Model);
         if (!_constrained.Begin(Ground)) return;
         for (var index = 0; index < _constraints.Count; index++) _constraints[index].Solve(_constrained, seconds);
-        for (var index = 0; index < Springs.Count; index++) Springs[index].Solve(_constrained, seconds);
+        for (var index = 0; index < Springs.Count; index++)
+        {
+            var left = swing;
+            do
+            {
+                Springs[index].Solve(_constrained, MathF.Min(left, SwingStep));
+                left -= SwingStep;
+            } while (left > 0.0001f);
+        }
         _constrained.End();
+        _solved = true;
         // Without springs the next solve still has to take the last swing off.
         _swung = Springs.Count > 0;
     }

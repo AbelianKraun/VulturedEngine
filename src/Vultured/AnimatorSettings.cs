@@ -46,6 +46,12 @@ public sealed record AnimatorSettings
     public string? RootBone { get; init; }
     /// <summary>IK, look at and foot placement over the animated pose, applied in order.</summary>
     public AnimatorConstraintSettings[]? Constraints { get; init; }
+    /// <summary>What happens while no camera sees the model.</summary>
+    public AnimatorCulling Culling { get; init; }
+    /// <summary>Fewer poses per second beyond some distances, in any order. Null or empty takes one every frame.</summary>
+    public AnimatorUpdateRate[]? UpdateRates { get; init; }
+    /// <summary>Holds each pose of a lower rate until the next one instead of blending to it.</summary>
+    public bool HoldPose { get; init; }
 
     /// <summary>
     /// An animator over <paramref name="model"/> with these settings. A name the model does not have, for example after a new
@@ -73,6 +79,8 @@ public sealed record AnimatorSettings
                 animator.Seek(StartTime);
             });
         AddConstraints(animator, Report);
+        (animator.Culling, animator.HoldPose) = (Culling, HoldPose);
+        if (UpdateRates is { Length: > 0 }) Attempt(() => animator.UpdateRates = UpdateRates);
         animator.Playing = Play;
         return animator;
 

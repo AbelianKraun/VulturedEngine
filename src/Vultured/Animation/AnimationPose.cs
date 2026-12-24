@@ -134,6 +134,19 @@ internal sealed class AnimationPose
         other.Animated.CopyTo(Animated, 0);
     }
 
+    /// <summary>Takes the values between two poses of the same rig, <paramref name="amount"/> of the way from one to the other.</summary>
+    public void Blend(AnimationPose from, AnimationPose to, float amount)
+    {
+        for (var node = 0; node < Translation.Length; node++)
+        {
+            var parts = from.Animated[node] | to.Animated[node];
+            Animated[node] = parts;
+            Translation[node] = (parts & PoseParts.Translation) == 0 ? to.Translation[node] : Vector3.Lerp(from.Translation[node], to.Translation[node], amount);
+            Rotation[node] = (parts & PoseParts.Rotation) == 0 ? to.Rotation[node] : Quaternion.Lerp(from.Rotation[node], to.Rotation[node], amount);
+            Scale[node] = (parts & PoseParts.Scale) == 0 ? to.Scale[node] : Vector3.Lerp(from.Scale[node], to.Scale[node], amount);
+        }
+    }
+
     /// <summary>Gives a node another rest transform than the rig's.</summary>
     public void SetRest(int node, Vector3 translation, Quaternion rotation, Vector3 scale)
     {
