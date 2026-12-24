@@ -19,16 +19,18 @@ public sealed unsafe partial class Renderer
         && RayTracing.Probes is { IsValid: true };
     private bool UseRayReflections => SupportsRayMaterials && RayTracing.Reflections && RayTracing.ReflectionRoughness > 0;
 
-    private Vector4 SelectRayShadowLights(int pointCount, int spotCount, int lightCount)
+    private Vector4 SelectRayShadowLights(ReadOnlySpan<PointLight> points, ReadOnlySpan<SpotLight> spots, ReadOnlySpan<RectLight> rects, int lightCount)
     {
+        var (pointCount, spotCount) = (points.Length, spots.Length);
         Span<float> indices = stackalloc float[3];
         indices.Fill(-1);
         var count = 0;
+        // The rays meet every object, so a light that only some cast shadows from keeps its shadow map.
         // Lights that ask for shadows come first, then the remaining spot and area lights.
         foreach (var slot in _localShadows.Slots)
         {
             if (count == indices.Length) break;
-            if (!slot.Active) continue;
+            if (!slot.Active || slot.ShadowChannels != LightChannels.All) continue;
             var index = slot.LightIndex + slot.Kind switch
             {
                 ShadowLightKind.Spot => pointCount,
@@ -38,7 +40,9 @@ public sealed unsafe partial class Renderer
             if (index < lightCount) indices[count++] = index;
         }
         for (var index = pointCount; count < indices.Length && index < lightCount; index++)
-            if (!indices[..count].Contains(index)) indices[count++] = index;
+            if (!indices[..count].Contains(index)
+                && (index < pointCount + spotCount ? spots[index - pointCount].ShadowChannels : rects[index - pointCount - spotCount].ShadowChannels) == LightChannels.All)
+                indices[count++] = index;
         return new Vector4(indices[0], indices[1], indices[2], count);
     }
 

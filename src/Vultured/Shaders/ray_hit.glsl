@@ -1,12 +1,4 @@
-struct RayLight {
-    vec4 positionRange;
-    vec4 colorOffset;
-    vec4 directionScale;
-    vec4 extra;
-    vec4 axisA;
-    vec4 axisB;
-};
-layout(std430, set = 0, binding = 3) readonly buffer RayLights { RayLight rayLights[]; };
+#include "lights.glsl"
 
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer VertexAddress { float values[]; };
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer IndexAddress { uint values[]; };
@@ -14,7 +6,7 @@ struct HitMaterial {
     vec4 color;
     vec4 emissionMetallic;
     vec4 surface;
-    uvec4 textures;
+    uvec4 textures; // w = light channels
     vec4 uvMatrix; // the texture mapping of ObjectData (common.glsl)
     vec4 uvOffset;
     vec4 triplanar;
@@ -32,6 +24,7 @@ struct RayHit {
     float distance;
     float metallic;
     bool back;
+    uint channels;
 };
 
 vec3 rayVertexPosition(VertexAddress vertices, uint index) {
@@ -47,6 +40,16 @@ vec2 rayVertexUv(VertexAddress vertices, uint index) {
 vec3 rayVertexNormal(VertexAddress vertices, uint index) {
     uint i = index * 12u + 3u;
     return vec3(vertices.values[i], vertices.values[i + 1u], vertices.values[i + 2u]);
+}
+
+// Whether light with these shadow channels gets through. Objects outside them let it pass, which costs a look at each hit.
+float rayLightVisibility(vec3 position, vec3 direction, float distance, uint mask, uint channels) {
+    if (channels == 0xffffffffu) return rayVisibility(position, direction, distance, mask);
+    rayQueryEXT query;
+    rayQueryInitializeEXT(query, rayScene, gl_RayFlagsNoOpaqueEXT, mask, position, 0.001, direction, max(0.001, distance));
+    while (rayQueryProceedEXT(query))
+        if ((hitMaterials[rayQueryGetIntersectionInstanceCustomIndexEXT(query, false)].textures.w & channels) != 0u) return 0.0;
+    return 1.0;
 }
 
 vec3 raySurfaceTexel(uint map, MappingPlanes planes) {
@@ -76,6 +79,7 @@ bool raySurfaceHit(vec3 origin, vec3 direction, float maximum, uint mask, out Ra
     mat4x3 worldToObject = rayQueryGetIntersectionWorldToObjectEXT(query, true);
     vec3 geometric = normalize(transpose(mat3(worldToObject)) * cross(pb - pa, pc - pa));
 
+    hit.channels = material.textures.w;
     hit.distance = rayQueryGetIntersectionTEXT(query, true);
     hit.position = origin + direction * hit.distance;
     hit.back = dot(geometric, direction) > 0.0 && material.surface.y == 0.0;
@@ -101,11 +105,12 @@ vec3 rayHitRadiance(RayHit hit, float rayDistance, uint mask) {
     vec3 sun = normalize(-frame.sunDirection.xyz);
     float cosine = max(dot(hit.normal, sun), 0.0);
     vec3 irradiance = vec3(0);
-    if (cosine > 0.0)
-        irradiance += frame.sunColor.rgb * cosine * rayVisibility(P, sun, rayDistance, mask);
+    if (cosine > 0.0 && (frame.lightMasks.x & hit.channels) != 0u)
+        irradiance += frame.sunColor.rgb * cosine * rayLightVisibility(P, sun, rayDistance, mask, frame.lightMasks.w);
     uint lightCount = min(8u, uint(frame.lightGrid.w));
     for (uint i = 0u; i < lightCount; i++) {
-        RayLight light = rayLights[i];
+        Light light = lights[i];
+        if ((light.masks.x & hit.channels) == 0u) continue;
         vec3 delta = light.positionRange.xyz - P;
         float d2 = dot(delta, delta);
         float distance = sqrt(d2);
@@ -120,10 +125,10 @@ vec3 rayHitRadiance(RayHit hit, float rayDistance, uint mask) {
             float emitting = dot(-L, light.directionScale.xyz);
             emitting = light.extra.w > 0.5 ? abs(emitting) : max(emitting, 0.0);
             cone = sqrt(emitting * length(cross(light.axisA.xyz, light.axisB.xyz)));
-        }
+        } else if (cone > 0.0) cone *= sqrt(lightProfile(light, -L));
         if (cone > 0.0)
             irradiance += light.colorOffset.rgb * (nDotL * window * window * cone * cone / max(d2, 0.02))
-                * rayVisibility(P, L, distance - 0.02, mask);
+                * rayLightVisibility(P, L, distance - 0.02, mask, light.masks.y);
     }
     return hit.emission + hit.albedo * (1.0 - hit.metallic) * irradiance * (1.0 / 3.14159265);
 }

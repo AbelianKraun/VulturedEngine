@@ -311,7 +311,7 @@ public sealed class Node
                     : skin is not null ? renderer.SkinSpace?.WorldMatrix ?? WorldMatrix : WorldMatrix)
                 {
                     Source = material, Overrides = renderer.Overrides, Swapped = renderer.SwappedFor(material, scene),
-                    Skin = skin, LayerMask = LayerMask, MotionKey = this,
+                    Skin = skin, LayerMask = LayerMask, LightChannels = LightChannels.Of(this), MotionKey = this,
                     RayMask = renderer.Settings.RayMask, BakeScene = scene,
                     LayerSurface = simulation is null && Components?.DynamicLayers is not null ? Runtime.DynamicLayers : null,
                 });
@@ -614,6 +614,8 @@ public sealed partial class Scene
     internal Func<string, SurfaceType?>? ResolveSurfaceType { get; set; }
     /// <summary>Loads a point light's cube cookie by its six image keys joined by ';'.</summary>
     internal Func<string, CubeTexture?>? ResolveSceneCube { get; set; }
+    /// <summary>Loads a light's photometric profile by its asset key; the same key gives the same profile.</summary>
+    internal Func<string, LightProfile?>? ResolveSceneProfile { get; set; }
 #if !VULTURED_BROWSER
     /// <summary>Loads a linear (not sRGB) texture by key, such as a water flow or normal map.</summary>
     internal Func<string, Texture?>? ResolveLinearSceneTexture { get; set; }

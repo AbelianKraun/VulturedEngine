@@ -88,7 +88,7 @@ vec3 incidentSky(vec3 p, vec3 rayDirection, float depth) {
     vec3 ambient = 0.5 * (textureLod(irradianceMap, vec3(0.0, 1.0, 0.0), 0.0).rgb
                         + textureLod(irradianceMap, vec3(0.0, -1.0, 0.0), 0.0).rgb);
     vec3 toSun = -frame.sunDirection.xyz;
-    return ambient + frame.sunColor.rgb * phase(dot(rayDirection, toSun))
+    return ambient + sunLight() * phase(dot(rayDirection, toSun))
         * sunVisibility(p, vec3(0.0), depth);
 }
 
@@ -130,7 +130,7 @@ vec3 scatteringAt(vec2 uv, float depth, vec3 p, vec3 rayDirection, float extinct
     uvec2 range = lightCluster(uv, depth);
     for (uint i = 0u; i < range.y; ++i) {
         Light light = lights[clusterIndices[range.x + i]];
-        if (light.extra.x > 0.5) continue;
+        if (light.extra.x > 0.5 || (light.masks.x & lightReceiver()) == 0u) continue;
         if (light.directionScale.w > 0.0) {
             if (!sampledSpots) {
                 samples = spotSamples(centerRay, slice);

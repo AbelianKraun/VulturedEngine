@@ -160,7 +160,6 @@ public sealed unsafe partial class Renderer
             PrepareMirrorTargets(capture, size);
             WriteSceneDepthDescriptor(set, capture.Depth!, capture.ResolvedDepth);
             WriteIblImages(set, prefiltered, irradiance);
-            WriteLocalShadowAtlas(set);
             WriteImage(set, 20, _whiteTexture.Sampler, _whiteTexture.View);
             WriteImage(set, 21, _whiteTexture.Sampler, _whiteTexture.View);
             WriteImage(set, 22, _weatherDepth is null ? _whiteTexture.Sampler : _sceneDepthSampler,
@@ -168,6 +167,7 @@ public sealed unsafe partial class Renderer
 
             var reflectedLighting = ApplyWeather(PrepareAtmosphere(camera, in lighting, size));
             var uniforms = BuildUniforms(camera, size, slot, in reflectedLighting, pointLights, spotLights, rectLights, primary);
+            WriteLocalShadowAtlas(set);
             BindRayScreenFallbacks(set);
             for (uint binding = 25; binding <= 27; binding++)
                 WriteImage(set, binding, _whiteTexture.Sampler, _whiteTexture.View);

@@ -84,7 +84,7 @@ void main() {
     vec3 light = normalize(-frame.sunDirection.xyz);
     float sun = sunVisibility(position, normal, viewDepth);
     vec3 sky = texture(irradianceMap, normal).rgb;
-    vec3 lit = sky + frame.sunColor.rgb * (sun * max(dot(normal, light), 0.0) / PI);
+    vec3 lit = sky + sunLight() * (sun * max(dot(normal, light), 0.0) / PI);
 
     // Beer–Lambert: each channel fades with depth by how little of it the tint keeps, towards the light the liquid
     // scatters back in its own colour.
@@ -98,7 +98,7 @@ void main() {
     float fresnel = f0 + (1.0 - f0) * pow(1.0 - clamp(dot(normal, view), 0.0, 1.0), 5.0);
     vec3 reflected = reflectedSurroundings(position, reflect(-view, normal), roughness);
     color = mix(color, reflected, fresnel);
-    color += frame.sunColor.rgb * sun * waterSpecular(normal, view, light, roughness);
+    color += sunLight() * sun * waterSpecular(normal, view, light, roughness);
     color += waterPointHighlights(position, normal, view, roughness, false);
 
     // Foam: fast, thin liquid (spray, the lip of a pour) turns white.

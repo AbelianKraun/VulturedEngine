@@ -6,15 +6,7 @@
 #include "ray_query.glsl"
 #include "ray_shadow_settings.glsl"
 
-struct Light {
-    vec4 positionRange;
-    vec4 colorOffset;
-    vec4 directionScale;
-    vec4 extra;
-    vec4 axisA;
-    vec4 axisB;
-};
-layout(std430, set = 0, binding = 3) readonly buffer Lights { Light lights[]; };
+#include "lights.glsl"
 layout(set = 1, binding = 7, rgba8) uniform writeonly image2D rawVisibility;
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -29,7 +21,7 @@ void main() {
         vec3 origin = position + normal * 0.008;
         uint seed = rayHash(uint(pixel.x) + 8191u * uint(pixel.y) + 104729u * shadow.seed);
         vec3 sun = normalize(-frame.sunDirection.xyz);
-        if (dot(normal, sun) > 0.0) {
+        if (dot(normal, sun) > 0.0 && frame.lightMasks.w == 0xffffffffu) {
             vec3 direction = normalize(sun + rayDisk(sun, seed) * tan(shadow.radius.x));
             visibility.x = rayVisibility(origin, direction, 2.0 * frame.cascadeSplits.w, shadow.mask);
         }

@@ -4,13 +4,14 @@ using Silk.NET.Vulkan;
 
 namespace Vultured;
 
-/// <summary>Where light cookies and area-light images live on the GPU: a layer index per texture, -1 when there is none.</summary>
+/// <summary>Where light cookies, area-light images and light profiles live on the GPU: an index each, -1 when there is none.</summary>
 internal interface ILightImages
 {
     /// <summary>Called once per frame before the lookups below.</summary>
     void BeginFrame();
     int ImageLayer(Texture? texture);
     int CubeLayer(CubeTexture? cube);
+    int ProfileSlot(LightProfile? profile);
 }
 
 /// <summary>
@@ -84,14 +85,14 @@ internal sealed unsafe class ClusteredLights : IDisposable
         {
             if (n == count) break;
             _gpuLights[n] = LightPacking.Point(in light, _images.CubeLayer(light.Cookie),
-                light.Shadow.Casts ? shadows.SlotNumber(ShadowLightKind.Point, n) : 0);
+                light.Shadow.Casts ? shadows.SlotNumber(ShadowLightKind.Point, n) : 0, _images.ProfileSlot(light.Profile));
             _volumes[n++] = new ViewSphere(Vector3.Transform(light.Position, view), light.Range);
         }
         foreach (var light in spotLights)
         {
             if (n == count) break;
             _gpuLights[n] = LightPacking.Spot(in light, _images.ImageLayer(light.Cookie),
-                light.Shadow.Casts ? shadows.SlotNumber(ShadowLightKind.Spot, n - pointLights.Length) : 0);
+                light.Shadow.Casts ? shadows.SlotNumber(ShadowLightKind.Spot, n - pointLights.Length) : 0, _images.ProfileSlot(light.Profile));
             var direction = _gpuLights[n].DirectionScale;
             var bounds = SpotCone.BoundingSphere(light.Position, new Vector3(direction.X, direction.Y, direction.Z), light.Range, light.OuterAngle);
             _volumes[n++] = bounds with { Center = Vector3.Transform(bounds.Center, view) };

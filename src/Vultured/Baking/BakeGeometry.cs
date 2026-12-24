@@ -62,6 +62,9 @@ public readonly record struct BakeTriangle(Vector3 A, Vector3 B, Vector3 C)
 public sealed record BakeMesh(Guid Id, Matrix4x4 Transform, Vertex[] Vertices, uint[] Indices,
     Vector2[]? LightmapUvs, Vector3 Albedo, Vector3 Emission, bool Occluder, ulong GeometryHash)
 {
+    /// <summary>Light channels of the mesh: which lights the bake lets shine on it and cast shadows from it.</summary>
+    public uint LightChannels { get; init; } = Vultured.LightChannels.All;
+
     public IEnumerable<BakeTriangle> Triangles()
     {
         for (var i = 0; i + 2 < Indices.Length; i += 3)
@@ -124,7 +127,10 @@ public sealed record BakeGeometry(BakeTriangle[] Navigation, BakeMesh[] Meshes, 
                 var mesh = new BakeMesh(BakeIds.Of(node), world, [.. source.Vertices], [.. source.Indices],
                     source.LightmapUvs?.ToArray(), material is null ? Vector3.One :
                     new Vector3(values.BaseColor.X, values.BaseColor.Y, values.BaseColor.Z) * (1 - values.Metallic),
-                    values.EmissiveColor, components?.BakeOccluder == true, BakeMesh.Hash(source));
+                    values.EmissiveColor, components?.BakeOccluder == true, BakeMesh.Hash(source))
+                {
+                    LightChannels = LightChannels.Of(node),
+                };
                 if (bakeStatic || !staticCollider) navigation.AddRange(mesh.Triangles());
                 if (material is { AlphaMode: AlphaMode.Opaque, ShadingModel: ShadingModel.Lit }
                     && material.Root is not CustomMaterial && !material.Layers.Refracts)

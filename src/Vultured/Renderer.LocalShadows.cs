@@ -25,6 +25,8 @@ public sealed unsafe partial class Renderer
     private const int LocalShadowPass = ShadowCascades.Count + MaxVisibleProjectors;
     private const uint LocalShadowBinding = 29;
     private const uint LocalShadowDepthBinding = 39;
+    private const uint LightProfileBinding = 41;
+    private uint _sunShadowChannels = LightChannels.All;
 
     /// <summary>Layout of ShadowTile in common.glsl (std140).</summary>
     [StructLayout(LayoutKind.Sequential)]
@@ -85,6 +87,8 @@ public sealed unsafe partial class Renderer
 
     private void WriteLocalShadowAtlas(DescriptorSet set)
     {
+        // The buffer changes when a light brings in a new profile, so it is bound again with the view's lights.
+        WriteStorageBuffer(set, LightProfileBinding, _lightImages.Profiles);
         // The cascades provide a valid array view for frames with no local shadows.
         // A quality tier can replace the cascades' map, which also stands in for the projectors' until they have one.
         WriteImage(set, 1, _shadowSampler, _shadowMap.View);
@@ -141,7 +145,7 @@ public sealed unsafe partial class Renderer
             var animatedShader = false;
             foreach (var (item, bounds) in _shadowCandidates)
             {
-                if (!LocalShadowMath.Intersects(slot.Position, slot.Range, in bounds)) continue;
+                if ((item.LightChannels & slot.ShadowChannels) == 0 || !LocalShadowMath.Intersects(slot.Position, slot.Range, in bounds)) continue;
                 // What moves outside a spot's cone leaves its map as it is.
                 if (cone is { } view && !view.Intersects(bounds)) continue;
                 _nearbyShadowCasters.Add((item, bounds));
@@ -160,7 +164,7 @@ public sealed unsafe partial class Renderer
                     masked || relief.W == 3 ? item.Mapping(Now) : default));
             }
 
-            slot.DrawTerrain = terrainVisible && _terrain.IntersectsLocalShadow(slot.Position, slot.Range);
+            slot.DrawTerrain = terrainVisible && (slot.ShadowChannels & TerrainLayerMask) != 0 && _terrain.IntersectsLocalShadow(slot.Position, slot.Range);
             slot.Dirty = slot.Cache.Update(new LocalShadowProjection(slot.Views[0], slot.Resolution),
                 slot.DrawTerrain ? Terrain : null, CollectionsMarshal.AsSpan(_shadowStamps), animatedShader);
             if (!slot.Dirty) continue;

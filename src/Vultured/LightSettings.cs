@@ -46,15 +46,39 @@ public readonly record struct Lighting(Vector3 SkyZenith, Vector3 SkyHorizon, Ve
         GroundColor: new Vector3(0.16f, 0.15f, 0.14f));
 }
 
+/// <summary>
+/// Light channels are the 32 layers of the project. A light shines on the renderers that share a channel with its
+/// <c>Channels</c>, and those that share one with its <c>ShadowChannels</c> cast shadows from it. A renderer is on the
+/// channels of its node's layers unless its Mesh renderer sets <see cref="MeshRendererSettings.LightChannels"/>.
+/// </summary>
+public static class LightChannels
+{
+    public const uint All = uint.MaxValue;
+
+    /// <summary>The channels of what has no Mesh renderer: terrain, vegetation, water and particles stay on layer 0.</summary>
+    public const uint Default = 1;
+
+    /// <summary>The channels the renderer on <paramref name="node"/> is on.</summary>
+    public static uint Of(Node node) => node.Components?.MeshRenderer?.LightChannels
+        ?? (node.LayerMask == 0 ? All : node.LayerMask);
+}
+
 /// <summary>The environment and the sun of one frame, flattened for the renderer's passes.</summary>
 internal readonly record struct FrameLighting(
     Vector3 SunDirection, Vector3 SunColor, Vector3 SkyZenith, Vector3 SkyHorizon, Vector3 GroundColor, float ShadowDistance,
     float CloudCoverage, float CloudDensity, float CloudAltitude, float CloudThickness, Vector2 WindVelocity, bool CumulusClouds)
 {
+    public uint SunChannels { get; init; } = LightChannels.All;
+    public uint SunShadowChannels { get; init; } = LightChannels.All;
+
     public static FrameLighting From(in Lighting environment, in DirectionalLight sun) => new(
         sun.Direction, sun.Color, environment.SkyZenith, environment.SkyHorizon, environment.GroundColor, environment.ShadowDistance,
         environment.CloudCoverage, environment.CloudDensity, environment.CloudAltitude, environment.CloudThickness,
-        environment.WindVelocity, environment.CumulusClouds);
+        environment.WindVelocity, environment.CumulusClouds)
+    {
+        SunChannels = sun.Channels,
+        SunShadowChannels = sun.ShadowChannels,
+    };
 }
 
 /// <summary>
@@ -66,6 +90,10 @@ public readonly record struct DirectionalLight(Vector3 Direction, Vector3 Color)
 {
     /// <summary>No sun: black light shining straight down, so shadow setup still has a direction.</summary>
     public static DirectionalLight None { get; } = new(-Vector3.UnitY, Vector3.Zero);
+
+    /// <summary>Light channels it shines on and, separately, those that cast shadows from it.</summary>
+    public uint Channels { get; init; } = LightChannels.All;
+    public uint ShadowChannels { get; init; } = LightChannels.All;
 }
 
 /// <summary>
@@ -77,6 +105,13 @@ public readonly record struct DirectionalLight(Vector3 Direction, Vector3 Color)
 public readonly record struct PointLight(Vector3 Position, Vector3 Color, float Range = 10f, CubeTexture? Cookie = null)
 {
     public LightShadow Shadow { get; init; }
+    /// <summary>Light channels it shines on and, separately, those that cast shadows from it.</summary>
+    public uint Channels { get; init; } = LightChannels.All;
+    public uint ShadowChannels { get; init; } = LightChannels.All;
+    /// <summary>Angular shape of the light around <see cref="ProfileDirection"/>, its horizontal angle 0 along <see cref="ProfileAxis"/>.</summary>
+    public LightProfile? Profile { get; init; }
+    public Vector3 ProfileDirection { get; init; } = -Vector3.UnitY;
+    public Vector3 ProfileAxis { get; init; } = Vector3.UnitX;
 }
 
 /// <summary>
@@ -97,6 +132,12 @@ public readonly record struct SpotLight(
     Texture? Cookie = null)
 {
     public LightShadow Shadow { get; init; }
+    /// <summary>Light channels it shines on and, separately, those that cast shadows from it.</summary>
+    public uint Channels { get; init; } = LightChannels.All;
+    public uint ShadowChannels { get; init; } = LightChannels.All;
+    /// <summary>Angular shape of the light around <see cref="Direction"/>, its horizontal angle 0 along <see cref="ProfileAxis"/>.</summary>
+    public LightProfile? Profile { get; init; }
+    public Vector3 ProfileAxis { get; init; } = Vector3.UnitX;
 }
 
 /// <summary>
@@ -121,6 +162,9 @@ public readonly record struct RectLight(
     /// <summary>Draw the emitting plane in addition to lighting the scene.</summary>
     public bool ShowPlane { get; init; } = true;
     public LightShadow Shadow { get; init; }
+    /// <summary>Light channels it shines on and, separately, those that cast shadows from it.</summary>
+    public uint Channels { get; init; } = LightChannels.All;
+    public uint ShadowChannels { get; init; } = LightChannels.All;
 }
 
 /// <summary>A light that shines from the node's position in every direction. Colour and range are here; the position is the node's.</summary>
@@ -144,6 +188,14 @@ public sealed record PointLightSettings
     public float ShadowNearPlane { get; init; } = 0.05f;
     /// <summary>Optional cube map of six image keys (+X, -X, +Y, -Y, +Z, -Z) joined by ';' that tints the light by direction.</summary>
     public string? Cookie { get; init; }
+    /// <summary>Photometric file (<c>.ies</c>) that gives the light the angular shape of a real lamp, by asset key or one of <see cref="LightProfile.BuiltInKeys"/>.</summary>
+    public string? Profile { get; init; }
+    /// <summary>Take the light's strength from <see cref="Profile"/>: <see cref="Intensity"/> then multiplies its candela values.</summary>
+    public bool UseProfileIntensity { get; init; }
+    /// <summary>Renderers the light shines on: those with a light channel in common. Everything by default.</summary>
+    public uint Channels { get; init; } = LightChannels.All;
+    /// <summary>Renderers that cast a shadow from this light: those with a light channel in common. Everything by default.</summary>
+    public uint ShadowChannels { get; init; } = LightChannels.All;
 }
 
 /// <summary>A cone of light from the node's position along the node's forward axis (local -Z).</summary>
@@ -170,6 +222,14 @@ public sealed record SpotLightSettings
     public float ShadowNearPlane { get; init; } = 0.05f;
     /// <summary>Optional image key projected through the cone like a slide projector.</summary>
     public string? Cookie { get; init; }
+    /// <summary>Photometric file (<c>.ies</c>) that gives the light the angular shape of a real lamp, by asset key or one of <see cref="LightProfile.BuiltInKeys"/>.</summary>
+    public string? Profile { get; init; }
+    /// <summary>Take the light's strength from <see cref="Profile"/>: <see cref="Intensity"/> then multiplies its candela values.</summary>
+    public bool UseProfileIntensity { get; init; }
+    /// <summary>Renderers the light shines on: those with a light channel in common. Everything by default.</summary>
+    public uint Channels { get; init; } = LightChannels.All;
+    /// <summary>Renderers that cast a shadow from this light: those with a light channel in common. Everything by default.</summary>
+    public uint ShadowChannels { get; init; } = LightChannels.All;
 }
 
 /// <summary>
@@ -204,6 +264,10 @@ public sealed record AreaLightSettings
     public float ShadowNearPlane { get; init; } = 0.05f;
     /// <summary>Optional image key the rectangle shows and emits.</summary>
     public string? Image { get; init; }
+    /// <summary>Renderers the light shines on: those with a light channel in common. Everything by default.</summary>
+    public uint Channels { get; init; } = LightChannels.All;
+    /// <summary>Renderers that cast a shadow from this light: those with a light channel in common. Everything by default.</summary>
+    public uint ShadowChannels { get; init; } = LightChannels.All;
 }
 
 /// <summary>
@@ -214,6 +278,10 @@ public sealed record DirectionalLightSettings
 {
     public Vector3 Color { get; init; } = Vector3.One;
     public float Intensity { get; init; } = 1;
+    /// <summary>Renderers the light shines on: those with a light channel in common. Everything by default.</summary>
+    public uint Channels { get; init; } = LightChannels.All;
+    /// <summary>Renderers that cast a shadow from this light: those with a light channel in common. Everything by default.</summary>
+    public uint ShadowChannels { get; init; } = LightChannels.All;
 
     /// <summary>The warm midday sun new scenes start with.</summary>
     public static DirectionalLightSettings Daylight { get; } = new() { Color = new(1f, 0.95f, 0.85f), Intensity = 4.5f };
@@ -315,6 +383,76 @@ public sealed class Light
             spot => spot with { ShadowSoftness = value }, area => area with { ShadowSoftness = value });
     }
 
+    /// <summary>
+    /// The light channels it shines on, one bit per layer: renderers that share none stay dark to it. Direct light, fog,
+    /// reflection captures and bakes all follow it.
+    /// </summary>
+    public uint Channels
+    {
+        get => Node.Components switch
+        {
+            { DirectionalLight: { } sun } => sun.Channels,
+            { PointLight: { } point } => point.Channels,
+            { SpotLight: { } spot } => spot.Channels,
+            { AreaLight: { } area } => area.Channels,
+            _ => LightChannels.All,
+        };
+        set => Update(sun => sun with { Channels = value }, point => point with { Channels = value },
+            spot => spot with { Channels = value }, area => area with { Channels = value });
+    }
+
+    /// <summary>The light channels whose renderers cast shadows from it, whatever <see cref="Channels"/> says.</summary>
+    public uint ShadowChannels
+    {
+        get => Node.Components switch
+        {
+            { DirectionalLight: { } sun } => sun.ShadowChannels,
+            { PointLight: { } point } => point.ShadowChannels,
+            { SpotLight: { } spot } => spot.ShadowChannels,
+            { AreaLight: { } area } => area.ShadowChannels,
+            _ => LightChannels.All,
+        };
+        set => Update(sun => sun with { ShadowChannels = value }, point => point with { ShadowChannels = value },
+            spot => spot with { ShadowChannels = value }, area => area with { ShadowChannels = value });
+    }
+
+    /// <summary>
+    /// Whether the strength comes from <see cref="Profile"/>, with <see cref="Intensity"/> multiplying its candela
+    /// values. Area and directional lights have no profile and ignore writes.
+    /// </summary>
+    public bool UseProfileIntensity
+    {
+        get => Node.Components switch
+        {
+            { PointLight: { } point } => point.UseProfileIntensity,
+            { SpotLight: { } spot } => spot.UseProfileIntensity,
+            _ => false,
+        };
+        set => Update(sun => sun, point => point with { UseProfileIntensity = value },
+            spot => spot with { UseProfileIntensity = value }, area => area);
+    }
+
+    private LightProfile? _profile;
+    private string? _profileKey;
+
+    /// <summary>
+    /// The angular shape of a point or spot light. Loading resolves it from the settings key; a script can assign its
+    /// own, such as one from <c>App.LoadLightProfile</c>, <see cref="LightProfile.Parse"/> or
+    /// <see cref="LightProfile.Create"/>. Null shines evenly. Area and directional lights ignore it.
+    /// </summary>
+    public LightProfile? Profile
+    {
+        get => _profile;
+        set => (_profile, _profileKey) = (value, ProfileKey);
+    }
+
+    private string? ProfileKey => Node.Components switch
+    {
+        { PointLight: { } point } => point.Profile,
+        { SpotLight: { } spot } => spot.Profile,
+        _ => null,
+    };
+
     /// <summary>World position of the light: the node's.</summary>
     public Vector3 Position => Node.WorldMatrix.Translation;
 
@@ -357,7 +495,32 @@ public sealed class Light
         _ => null,
     };
 
-    /// <summary>Resolves the textures again when the key in the settings changed since the last time.</summary>
+    /// <summary>Resolves the profile and the textures again when their keys in the settings changed since the last time.</summary>
+    internal void Refresh(Scene scene)
+    {
+        RefreshProfile(scene.ResolveSceneProfile);
+        Refresh(scene.ResolveSceneTexture, scene.ResolveSceneCube);
+    }
+
+    private void RefreshProfile(Func<string, LightProfile?>? resolve)
+    {
+        var key = ProfileKey;
+        if (key == _profileKey) return;
+        var builtIn = key is not null && LightProfile.IsBuiltIn(key);
+        if (key is { Length: > 0 } && resolve is null && !builtIn) return;
+        _profileKey = key;
+        _profile = null;
+        if (key is not { Length: > 0 }) return;
+        try
+        {
+            _profile = builtIn ? LightProfile.BuiltIn(key) : resolve!(key);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException)
+        {
+            Log.Warning($"'{Node.Name}' shines without its profile '{key}': {error.Message}");
+        }
+    }
+
     internal void Refresh(Func<string, bool, Texture?>? resolveTexture, Func<string, CubeTexture?>? resolveCube)
     {
         var key = TextureKey;
@@ -418,19 +581,28 @@ internal sealed class LightGather
         {
             var world = node.WorldMatrix;
             var runtime = node.Runtime.Light;
-            runtime?.Refresh(scene.ResolveSceneTexture, scene.ResolveSceneCube);
+            runtime?.Refresh(scene);
             if (components.DirectionalLight is { } directional && sun && Sun is null)
-                Sun = new DirectionalLight(Forward(world), directional.Color * directional.Intensity);
-            if (components.PointLight is { } point)
-                Points.Add(new PointLight(world.Translation, point.Color * point.Intensity, point.Range, runtime!.CubeCookie)
+                Sun = new DirectionalLight(Forward(world), directional.Color * directional.Intensity)
                 {
+                    Channels = directional.Channels, ShadowChannels = directional.ShadowChannels,
+                };
+            if (components.PointLight is { } point)
+                Points.Add(new PointLight(world.Translation, point.Color * Strength(point.Intensity, point.UseProfileIntensity, runtime!),
+                    point.Range, runtime!.CubeCookie)
+                {
+                    Channels = point.Channels, ShadowChannels = point.ShadowChannels,
+                    Profile = runtime.Profile, ProfileDirection = Forward(world), ProfileAxis = Right(world),
                     Shadow = new(point.CastShadows, point.ShadowResolution, point.ShadowBias, point.ShadowNormalBias,
                         point.ShadowSoftness, point.ShadowNearPlane),
                 });
             if (components.SpotLight is { } spot)
-                Spots.Add(new SpotLight(world.Translation, Forward(world), spot.Color * spot.Intensity, spot.Range,
+                Spots.Add(new SpotLight(world.Translation, Forward(world),
+                    spot.Color * Strength(spot.Intensity, spot.UseProfileIntensity, runtime!), spot.Range,
                     spot.InnerAngle, spot.OuterAngle, runtime!.Cookie)
                 {
+                    Channels = spot.Channels, ShadowChannels = spot.ShadowChannels,
+                    Profile = runtime.Profile, ProfileAxis = Right(world),
                     Shadow = new(spot.CastShadows, spot.ShadowResolution, spot.ShadowBias, spot.ShadowNormalBias,
                         spot.ShadowSoftness, spot.ShadowNearPlane),
                 });
@@ -441,12 +613,24 @@ internal sealed class LightGather
                     runtime!.Cookie)
                 {
                     ShowPlane = area.ShowPlane,
+                    Channels = area.Channels, ShadowChannels = area.ShadowChannels,
                     Shadow = new(area.CastShadows, area.ShadowResolution, area.ShadowBias, area.ShadowNormalBias,
                         area.ShadowSoftness, area.ShadowNearPlane),
                 });
             }
         }
         foreach (var child in node.Children) Add(scene, child, sun);
+    }
+
+    /// <summary>Brightness of a point or spot light: its intensity, times the candela of its profile when it asks for them.</summary>
+    internal static float Strength(float intensity, bool fromProfile, Light light) =>
+        fromProfile && light.Profile is { } profile ? intensity * profile.MaxCandela : intensity;
+
+    /// <summary>The node's local +X in world space, unit length: the horizontal angle 0 of a light profile.</summary>
+    public static Vector3 Right(in Matrix4x4 world)
+    {
+        var right = new Vector3(world.M11, world.M12, world.M13);
+        return right.LengthSquared() > 1e-12f ? Vector3.Normalize(right) : Vector3.UnitX;
     }
 
     /// <summary>The node's forward axis (local -Z) in world space, unit length; straight down for a degenerate matrix.</summary>

@@ -242,7 +242,7 @@ public static partial class SceneSerializer
         {
             Enabled = r.Fog.Enabled, Density = r.Fog.Density, HeightFalloff = r.Fog.HeightFalloff, BaseHeight = r.Fog.BaseHeight,
             Albedo = Vec(r.Fog.Albedo), Anisotropy = r.Fog.Anisotropy, Wind = Vec(r.Fog.Wind), NoiseStrength = r.Fog.NoiseStrength,
-            FollowWind = r.Fog.FollowWind,
+            FollowWind = r.Fog.FollowWind, LightChannels = r.Fog.LightChannels == LightChannels.Default ? null : r.Fog.LightChannels,
             Volumes = r.Fog.Volumes.IsEmpty ? null : [.. r.Fog.Volumes.ToArray().Select(v => v.Blend == FogVolumeBlend.Clear
                 ? new FogVolumeDto(Vec(v.Center), Vec(v.HalfExtents), 0, v.IsSphere, v.Amount)
                 : new FogVolumeDto(Vec(v.Center), Vec(v.HalfExtents), v.Amount, v.IsSphere))],
@@ -279,6 +279,7 @@ public static partial class SceneSerializer
             target.Wind = Vec(fog.Wind);
             target.NoiseStrength = fog.NoiseStrength;
             target.FollowWind = fog.FollowWind;
+            target.LightChannels = fog.LightChannels ?? LightChannels.Default;
             target.SetVolumes([.. (fog.Volumes ?? []).Select(v => (v.Sphere, v.Clearing) switch
             {
                 (true, { } clearing) => FogVolume.ClearSphere(Vec(v.Center), v.HalfExtents.X, clearing),
@@ -373,6 +374,8 @@ public static partial class SceneSerializer
         public float NoiseStrength { get; set; } = Defaults.NoiseStrength;
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public bool FollowWind { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public uint? LightChannels { get; set; }
         public List<FogVolumeDto>? Volumes { get; set; }
     }
 

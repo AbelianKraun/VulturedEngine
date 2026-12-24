@@ -27,6 +27,9 @@ public sealed class VolumetricFogSettings
     /// <summary>Amplitude of the density variation, from 0 (uniform) to 1.</summary>
     public float NoiseStrength { get; set; } = 0.35f;
 
+    /// <summary>Light channels the fog is on: only lights that share one light it. Channel 0 by default, like a new node.</summary>
+    public uint LightChannels { get; set; } = Vultured.LightChannels.Default;
+
     public ReadOnlySpan<FogVolume> Volumes => _volumes;
 
     /// <summary>Replaces all local fog volumes. The renderer copies the supplied span.</summary>
@@ -46,7 +49,7 @@ public sealed class VolumetricFogSettings
     internal VolumetricFogSettings Blended(float density, Vector3 albedo) => new()
     {
         Enabled = density > 0, Density = density, HeightFalloff = HeightFalloff, BaseHeight = BaseHeight, Albedo = albedo,
-        Anisotropy = Anisotropy, Wind = Wind, FollowWind = FollowWind, NoiseStrength = NoiseStrength, _volumes = _volumes, HistoryVersion = HistoryVersion,
+        Anisotropy = Anisotropy, Wind = Wind, FollowWind = FollowWind, NoiseStrength = NoiseStrength, LightChannels = LightChannels, _volumes = _volumes, HistoryVersion = HistoryVersion,
         IsBlended = true,
     };
 

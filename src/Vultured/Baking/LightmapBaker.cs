@@ -160,7 +160,7 @@ public static class LightmapUvPacker
 
 public static class LightmapBaker
 {
-    private readonly record struct Surface(BakeTriangle Triangle, Vector3 Albedo, Vector3 Emission);
+    private readonly record struct Surface(BakeTriangle Triangle, Vector3 Albedo, Vector3 Emission, uint LightChannels);
 
     /// <summary>Bakes linear HDR diffuse irradiance divided by pi, with two cosine-weighted indirect bounces.</summary>
     public static LightmapBake Bake(BakeGeometry geometry, LightmapBakeSettings settings,
@@ -177,7 +177,7 @@ public static class LightmapBaker
         foreach (var t in mesh.Triangles())
         {
             token.ThrowIfCancellationRequested();
-            surfaces.Add(new(t, Vector3.Clamp(mesh.Albedo, Vector3.Zero, Vector3.One), mesh.Emission));
+            surfaces.Add(new(t, Vector3.Clamp(mesh.Albedo, Vector3.Zero, Vector3.One), mesh.Emission, mesh.LightChannels));
             foreach (var p in new[] { t.A, t.B, t.C })
             {
                 rayMesh.Indices.Add((uint)rayMesh.Vertices.Count);
@@ -235,7 +235,7 @@ public static class LightmapBaker
                 var w = weights[texel];
                 var position = t.A * w.X + t.B * w.Y + t.C * w.Z;
                 var normal = t.Normal;
-                var result = Direct(position, normal);
+                var result = Direct(position, normal, surfaces[chosen[texel]].LightChannels);
                 var random = (uint)(texel + 1);
                 var indirect = Vector3.Zero;
                 for (var sample = 0; sample < settings.Samples; sample++)
@@ -267,27 +267,33 @@ public static class LightmapBaker
             var n = surface.Triangle.Normal;
             if (Vector3.Dot(n, direction) >= 0) return Vector3.Zero;
             var hit = ray.GetPoint(distance);
-            var incoming = Direct(hit, n);
+            var incoming = Direct(hit, n, surface.LightChannels);
             if (bounces > 1) incoming += Trace(hit + n * 0.001f, Hemisphere(n, ref random), bounces - 1, ref random);
             return surface.Emission + surface.Albedo * incoming;
         }
 
-        Vector3 Direct(Vector3 position, Vector3 normal)
+        Vector3 Direct(Vector3 position, Vector3 normal, uint channels)
         {
             var origin = position + normal * 0.001f;
-            var total = Evaluate(sunDirection, float.PositiveInfinity, geometry.Sun.Color);
+            var total = (geometry.Sun.Channels & channels) == 0 ? Vector3.Zero
+                : Evaluate(sunDirection, float.PositiveInfinity, geometry.Sun.Color, geometry.Sun.ShadowChannels);
             foreach (var light in geometry.PointLights)
-                total += Local(light.Position, light.Range, light.Color);
+                if ((light.Channels & channels) != 0)
+                    total += Local(light.Position, light.Range,
+                        light.Color * Shape(light.Profile, light.Position, light.ProfileDirection, light.ProfileAxis), light.ShadowChannels);
             foreach (var light in geometry.SpotLights)
             {
+                if ((light.Channels & channels) == 0) continue;
                 var direction = Unit(position - light.Position);
                 var cosine = Vector3.Dot(direction, Unit(light.Direction));
                 var outer = MathF.Cos(light.OuterAngle);
                 var cone = Math.Clamp((cosine - outer) / Math.Max(1e-4f, MathF.Cos(light.InnerAngle) - outer), 0, 1);
-                total += Local(light.Position, light.Range, light.Color * (cone * cone));
+                total += Local(light.Position, light.Range, light.Color
+                    * (cone * cone * Shape(light.Profile, light.Position, light.Direction, light.ProfileAxis)), light.ShadowChannels);
             }
             foreach (var light in geometry.RectLights)
             {
+                if ((light.Channels & channels) == 0) continue;
                 var cross = Vector3.Cross(light.Right, light.Up);
                 var area = 4 * cross.Length();
                 var facing = Unit(cross);
@@ -297,12 +303,15 @@ public static class LightmapBaker
                         + light.Up * ((i & 2) == 0 ? -0.57735f : 0.57735f);
                     var cosine = Vector3.Dot(Unit(position - point), facing);
                     var emission = light.TwoSided ? MathF.Abs(cosine) : MathF.Max(0, cosine);
-                    total += Local(point, light.Range, light.Color * (light.Intensity * area * emission * 0.25f));
+                    total += Local(point, light.Range, light.Color * (light.Intensity * area * emission * 0.25f), light.ShadowChannels);
                 }
             }
             return total / MathF.PI;
 
-            Vector3 Local(Vector3 point, float range, Vector3 color)
+            float Shape(LightProfile? profile, Vector3 point, Vector3 direction, Vector3 axis) =>
+                profile?.Relative(Unit(position - point), Unit(direction), LightPacking.Across(axis, Unit(direction))) ?? 1;
+
+            Vector3 Local(Vector3 point, float range, Vector3 color, uint shadowChannels)
             {
                 var delta = point - position;
                 var distanceSquared = delta.LengthSquared();
@@ -310,15 +319,29 @@ public static class LightmapBaker
                 var distance = MathF.Sqrt(distanceSquared);
                 var ratio = distanceSquared / (range * range);
                 var window = 1 - ratio * ratio;
-                return Evaluate(delta / distance, distance - 0.002f, color * (window * window / Math.Max(distanceSquared, 1e-4f)));
+                return Evaluate(delta / distance, distance - 0.002f, color * (window * window / Math.Max(distanceSquared, 1e-4f)), shadowChannels);
             }
 
-            Vector3 Evaluate(Vector3 direction, float maximum, Vector3 radiance)
+            Vector3 Evaluate(Vector3 direction, float maximum, Vector3 radiance, uint shadowChannels)
             {
                 var cosine = Vector3.Dot(normal, direction);
-                if (cosine <= 0 || radiance == Vector3.Zero ||
-                    bvh.Raycast(new(origin, direction), maximum, false, out _, out _, out _, out _)) return Vector3.Zero;
+                if (cosine <= 0 || radiance == Vector3.Zero || Shadowed(direction, maximum, shadowChannels)) return Vector3.Zero;
                 return radiance * cosine;
+            }
+
+            bool Shadowed(Vector3 direction, float maximum, uint shadowChannels)
+            {
+                var from = origin;
+                while (bvh.Raycast(new(from, direction), maximum, false, out var index, out var distance, out _, out _))
+                {
+                    if ((surfaces[index].LightChannels & shadowChannels) != 0) return true;
+                    // What casts no shadow from this light lets it through; look behind it.
+                    var step = distance + 0.0005f;
+                    from += direction * step;
+                    maximum -= step;
+                    if (maximum <= 0) return false;
+                }
+                return false;
             }
         }
     }

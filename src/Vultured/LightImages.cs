@@ -8,7 +8,8 @@ namespace Vultured;
 /// share one 2D array texture (<see cref="ImageSize"/> squared per layer, with mips) and point cookies one cube array.
 /// A texture is copied in the first time a light uses it and keeps its layer until the layers run out; then the one
 /// unused for longest is overwritten (see <see cref="LayerCache{TKey}"/>), so changing scenes never fills them up.
-/// Also holds the LTC lookup tables. Bound as set 0 bindings 10 (images), 11 (cubes) and 12 (LTC).
+/// Also holds the LTC lookup tables and the tables of the light profiles. Bound as set 0 bindings 10 (images), 11 (cubes),
+/// 12 (LTC) and 41 (profiles).
 /// </summary>
 internal sealed unsafe class LightImages : ILightImages, IDisposable
 {
@@ -16,6 +17,7 @@ internal sealed unsafe class LightImages : ILightImages, IDisposable
     public const uint ImageLayers = 32;
     public const uint CubeSize = 128;
     public const uint CubeSlots = 8;
+    public const int ProfileSlots = LightProfileTables.Slots;
 
     private const Format ColorFormat = Format.R8G8B8A8Srgb;
     private const PipelineStageFlags2 CookieStages = PipelineStageFlags2.FragmentShaderBit | PipelineStageFlags2.ComputeShaderBit;
@@ -27,6 +29,8 @@ internal sealed unsafe class LightImages : ILightImages, IDisposable
     private readonly SampledImageArray _ltc;
     private readonly LayerCache<Texture> _imageLayers = new((int)ImageLayers);
     private readonly LayerCache<CubeTexture> _cubeSlots = new((int)CubeSlots);
+    private readonly LightProfileTables _profileTables = new();
+    private GpuBuffer _profiles;
     private bool _warnedImages;
     private bool _warnedCubes;
 
@@ -35,6 +39,8 @@ internal sealed unsafe class LightImages : ILightImages, IDisposable
     public ImageView ImagesView => _images.View;
     public ImageView CubesView => _cubes.View;
     public ImageView LtcView => _ltc.View;
+    /// <summary>The profile tables; another buffer after a light brings in a new profile.</summary>
+    public GpuBuffer Profiles => _profiles;
 
     public LightImages(GraphicsDevice gd)
     {
@@ -44,6 +50,7 @@ internal sealed unsafe class LightImages : ILightImages, IDisposable
         _cubes = new SampledImageArray(gd, CubeSize, MipCount(CubeSize), CubeSlots * 6, ColorFormat, cube: true, "Light cubes");
         _ltc = new SampledImageArray(gd, (uint)LtcTable.Size, 1, 2, Format.R16G16B16A16Sfloat, cube: false, "LTC table");
         UploadLtc();
+        _profiles = ProfileBuffer([0]);
 
         Sampler = CreateSampler(mipmapped: true);
         LtcSampler = CreateSampler(mipmapped: false);
@@ -72,6 +79,26 @@ internal sealed unsafe class LightImages : ILightImages, IDisposable
     {
         _imageLayers.BeginFrame();
         _cubeSlots.BeginFrame();
+        _profileTables.BeginFrame();
+    }
+
+    public int ProfileSlot(LightProfile? profile)
+    {
+        var slot = _profileTables.Slot(profile, out var changed);
+        if (!changed) return slot;
+        // Frames in flight still read the old tables.
+        var old = _profiles;
+        _profiles = ProfileBuffer(_profileTables.Words);
+        _gd.DeferDestroy(old.Dispose);
+        return slot;
+    }
+
+    private GpuBuffer ProfileBuffer(uint[] words)
+    {
+        var buffer = new GpuBuffer(_gd, (ulong)words.Length * sizeof(uint), BufferUsageFlags.StorageBufferBit,
+            MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit, "Light profiles");
+        buffer.Write<uint>(words);
+        return buffer;
     }
 
     public int ImageLayer(Texture? texture)
@@ -188,5 +215,6 @@ internal sealed unsafe class LightImages : ILightImages, IDisposable
         _images.Dispose();
         _cubes.Dispose();
         _ltc.Dispose();
+        _profiles.Dispose();
     }
 }

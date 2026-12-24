@@ -30,6 +30,7 @@ public sealed partial class SceneRuntime : IDisposable
     private readonly Func<string, bool, Texture?>? _sceneTextureResolver;
     private readonly Func<string, Tileset?>? _tilesetResolver;
     private readonly Func<string, SurfaceType?>? _surfaceResolver;
+    private readonly Func<string, LightProfile?>? _profileResolver;
     private readonly Func<string, Texture?>? _linearTextureResolver;
     private readonly Application _application;
     private readonly AppServices _services;
@@ -153,6 +154,8 @@ public sealed partial class SceneRuntime : IDisposable
                     using var reader = new StreamReader(open(key));
                     return Tileset.Parse(reader.ReadToEnd());
                 };
+            if (scene.ResolveSceneProfile is null)
+                scene.ResolveSceneProfile = _profileResolver = LightProfile.Cached(_services.OpenAsset);
             if (scene.ResolveSurfaceType is null && assets.OpenAsset is { } openType)
                 scene.ResolveSurfaceType = _surfaceResolver = key =>
                 {
@@ -540,6 +543,7 @@ public sealed partial class SceneRuntime : IDisposable
         _saves.Games.Remove(_scene);
         if (_ownsSaves) _saves.Games.Close();
         if (ReferenceEquals(_scene.ResolveTileset, _tilesetResolver)) _scene.ResolveTileset = null;
+        if (ReferenceEquals(_scene.ResolveSceneProfile, _profileResolver)) _scene.ResolveSceneProfile = null;
         if (ReferenceEquals(_scene.ResolveSurfaceType, _surfaceResolver)) _scene.ResolveSurfaceType = null;
         if (ReferenceEquals(_scene.ResolveSceneTexture, _sceneTextureResolver)) _scene.ResolveSceneTexture = null;
         if (ReferenceEquals(_scene.ResolveLinearSceneTexture, _linearTextureResolver)) _scene.ResolveLinearSceneTexture = null;

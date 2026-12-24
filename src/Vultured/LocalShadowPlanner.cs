@@ -44,6 +44,8 @@ internal sealed class LocalShadowPlanner
         public bool DrawTerrain;
         public Vector3 Position;
         public float Range;
+        /// <summary>Light channels whose renderers are drawn into the map.</summary>
+        public uint ShadowChannels;
         /// <summary>Texels along each tile, or 0 when the slot holds none.</summary>
         public int Resolution;
         public GpuShadow Gpu;
@@ -181,6 +183,7 @@ internal sealed class LocalShadowPlanner
             slot.Views[face] = LocalShadowMath.FaceMatrix(light.Position, near, light.Range, face);
         Describe(slot, light.Position, light.Range, near, light.Range, 1, light.Shadow, shadowDistance);
         SetSphere(slot, light.Shadow.Softness);
+        slot.ShadowChannels = light.ShadowChannels;
         slot.WantedResolution = LocalShadowMath.PointResolution(light.Shadow.Resolution);
     }
 
@@ -193,6 +196,7 @@ internal sealed class LocalShadowPlanner
         slot.Views[0] = LocalShadowMath.MapMatrix(light.Position, direction, up, tangent, near, light.Range);
         Describe(slot, light.Position, light.Range, near, light.Range, tangent, light.Shadow, shadowDistance);
         SetSphere(slot, light.Shadow.Softness);
+        slot.ShadowChannels = light.ShadowChannels;
         SetConeResolution(slot, light.Shadow.Resolution, Vector3.Distance(light.Position, camera), light.Range);
     }
 
@@ -207,6 +211,7 @@ internal sealed class LocalShadowPlanner
         var softness = Softness(light.Shadow.Softness);
         slot.Gpu.SourceX = new Vector4(light.Right * softness, slot.Gpu.SourceX.W);
         slot.Gpu.SourceY = new Vector4(light.Up * softness, 0);
+        slot.ShadowChannels = light.ShadowChannels;
         SetConeResolution(slot, light.Shadow.Resolution, Vector3.Distance(light.Position, camera), light.Range);
     }
 

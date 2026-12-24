@@ -8,7 +8,8 @@ namespace Vultured;
 internal struct ObjectData
 {
     public Matrix4x4 Model;
-    // Rows of NormalMatrix.Compute; the shader reads them as the columns of a mat3.
+    // Rows of NormalMatrix.Compute; the shader reads them as the columns of a mat3. W: 1 with a lightmap, 1 with dynamic
+    // layers, the light channel bits.
     public Vector4 NormalRow0;
     public Vector4 NormalRow1;
     public Vector4 NormalRow2;
@@ -31,7 +32,7 @@ internal struct ObjectData
             Mapping = TextureMapping.Identity,
             NormalRow0 = new Vector4(normal.M11, normal.M12, normal.M13, 0),
             NormalRow1 = new Vector4(normal.M21, normal.M22, normal.M23, 0),
-            NormalRow2 = new Vector4(normal.M31, normal.M32, normal.M33, 0),
+            NormalRow2 = new Vector4(normal.M31, normal.M32, normal.M33, BitConverter.UInt32BitsToSingle(LightChannels.All)),
         };
     }
 }

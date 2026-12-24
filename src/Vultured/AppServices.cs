@@ -18,6 +18,14 @@ public sealed partial class AppServices
     public Sprite? GetSprite(Node node) => node.Runtime.Sprite;
     /// <summary>The tilemap on <paramref name="node"/>, to read and change its tiles, or null when it has no Tilemap component. Add one with <see cref="Scene.CreateTilemap"/>.</summary>
     public Tilemap? GetTilemap(Node node) => node.Runtime.Tilemap?.Bind(_scene);
+    /// <summary>
+    /// A photometric profile (<c>.ies</c>) of the project, to assign to <see cref="Light.Profile"/>. The same key gives
+    /// the same profile, which needs no disposal. <see cref="LightProfile.Parse"/> and <see cref="LightProfile.Create"/>
+    /// make one without a file.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The file is not a photometric file the engine can read.</exception>
+    public LightProfile LoadLightProfile(string key) => _scene.ResolveSceneProfile?.Invoke(key)
+        ?? throw new FileNotFoundException($"There is no light profile '{key}'.", key);
     /// <summary>The project's sorting layers, shared by the scenes of the running game. Changes last until the game ends.</summary>
     public SortingLayers SortingLayers => _scene.SortingLayers;
     /// <summary>The runtime textures of <paramref name="node"/>'s decal, or null when it has no Decal component.</summary>

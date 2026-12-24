@@ -409,6 +409,8 @@ public readonly record struct RenderItem(Mesh Mesh, Material Material, Matrix4x4
             : (Mesh.Skin ?? throw new InvalidOperationException("The mesh has no skin weights."))
                 .Bounds.Evaluate(Skin.JointMatrices, Transform);
     public uint LayerMask { get; init; } = 1;
+    /// <summary>Light channels it is on; see <see cref="MeshRendererSettings.LightChannels"/>.</summary>
+    public uint LightChannels { get; init; } = Vultured.LightChannels.All;
     /// <summary>Vulkan ray-query visibility bits. Zero excludes the instance.</summary>
     public byte RayMask { get; init; } = byte.MaxValue;
 }

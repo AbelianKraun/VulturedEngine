@@ -3,8 +3,12 @@ using System.Runtime.InteropServices;
 
 namespace Vultured;
 
+/// <summary>Light channels in the Frame uniform block: the sun's, terrain's and water's, the fog's, and those that cast the sun's shadows.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal readonly record struct LightMasks(uint Sun, uint Unlayered, uint Fog, uint SunShadows);
+
 /// <summary>
-/// Layout of the Light struct in surface_lighting.glsl (std430). Six vec4s; the meaning of the last four depends on the light kind.
+/// Layout of the Light struct in lights.glsl (std430). The meaning of Extra and the axes depends on the light kind.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct GpuLight
@@ -17,23 +21,46 @@ internal struct GpuLight
     public Vector4 Extra; // x = kind, y = image layer or -1, z = cube layer or -1, w = rect two-sided
     public Vector4 AxisA; // spot: image x axis / tan(outer); rect: right half-extent
     public Vector4 AxisB; // xyz = spot: image y axis / tan(outer); rect: up half-extent; w = shadow slot + 1, 0 without a shadow map
+    public uint Channels; // Light channels it shines on.
+    public uint ShadowChannels; // Light channels whose renderers cast its shadows.
+    public uint Profile; // Profile slot + 1, 0 without one.
+    public uint Reserved;
+    public Vector4 ProfileAxis; // xyz = where the profile's horizontal angle 0 points
 }
 
 /// <summary>Turns light records into the GPU layout.</summary>
 internal static class LightPacking
 {
-    public static GpuLight Point(in PointLight light, int cubeLayer, int shadowSlot = 0) => new()
+    public static GpuLight Point(in PointLight light, int cubeLayer, int shadowSlot = 0, int profileSlot = -1) => new()
     {
         PositionRange = new Vector4(light.Position, light.Range),
         ColorOffset = new Vector4(light.Color, 1), // saturate(cos * 0 + 1) leaves a point light unchanged.
-        DirectionScale = default,
+        DirectionScale = profileSlot < 0 ? default : new Vector4(Unit(light.ProfileDirection), 0),
         Extra = new Vector4(GpuLight.KindPoint, -1, cubeLayer, 0),
         AxisB = new Vector4(0, 0, 0, shadowSlot),
+        Channels = light.Channels,
+        ShadowChannels = light.ShadowChannels,
+        Profile = (uint)(profileSlot + 1),
+        ProfileAxis = ProfileAxis(profileSlot, Unit(light.ProfileDirection), light.ProfileAxis),
     };
 
-    public static GpuLight Spot(in SpotLight light, int imageLayer, int shadowSlot = 0)
+    private static Vector3 Unit(Vector3 direction) =>
+        direction.LengthSquared() > 1e-12f ? Vector3.Normalize(direction) : -Vector3.UnitY;
+
+    private static Vector4 ProfileAxis(int slot, Vector3 direction, Vector3 axis) =>
+        slot < 0 ? default : new Vector4(Across(axis, direction), 0);
+
+    /// <summary>The unit part of <paramref name="axis"/> across a unit direction: where a profile's horizontal angle 0 points, also on a skewed node.</summary>
+    internal static Vector3 Across(Vector3 axis, Vector3 direction)
     {
-        var direction = light.Direction.LengthSquared() > 1e-12f ? Vector3.Normalize(light.Direction) : -Vector3.UnitY;
+        axis -= direction * Vector3.Dot(axis, direction);
+        if (axis.LengthSquared() < 1e-8f) axis = Vector3.Cross(direction, MathF.Abs(direction.Y) < 0.9f ? Vector3.UnitY : Vector3.UnitX);
+        return Vector3.Normalize(axis);
+    }
+
+    public static GpuLight Spot(in SpotLight light, int imageLayer, int shadowSlot = 0, int profileSlot = -1)
+    {
+        var direction = Unit(light.Direction);
         var (scale, offset) = SpotCone.ScaleOffset(light.InnerAngle, light.OuterAngle);
         var (right, up) = SpotCone.CookieAxes(direction, light.OuterAngle);
         return new GpuLight
@@ -44,6 +71,10 @@ internal static class LightPacking
             Extra = new Vector4(GpuLight.KindPoint, imageLayer, -1, 0),
             AxisA = new Vector4(right, 0),
             AxisB = new Vector4(up, shadowSlot),
+            Channels = light.Channels,
+            ShadowChannels = light.ShadowChannels,
+            Profile = (uint)(profileSlot + 1),
+            ProfileAxis = ProfileAxis(profileSlot, direction, light.ProfileAxis),
         };
     }
 
@@ -59,6 +90,8 @@ internal static class LightPacking
             Extra = new Vector4(GpuLight.KindRect, imageLayer, -1, light.TwoSided ? 1 : 0),
             AxisA = new Vector4(light.Right, 0),
             AxisB = new Vector4(light.Up, shadowSlot),
+            Channels = light.Channels,
+            ShadowChannels = light.ShadowChannels,
         };
     }
 }

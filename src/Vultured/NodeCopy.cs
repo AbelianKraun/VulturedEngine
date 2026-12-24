@@ -78,6 +78,7 @@ internal sealed class NodeCopy
         {
             if (light.Cookie is { } cookie) copy.Runtime.Light!.Cookie = cookie;
             if (light.CubeCookie is { } cube) copy.Runtime.Light!.CubeCookie = cube;
+            if (light.Profile is { } profile) copy.Runtime.Light!.Profile = profile;
         }
 #if !VULTURED_BROWSER
         if (source.Runtime.Projector?.Image is { } image) copy.Runtime.Projector!.Image = image;

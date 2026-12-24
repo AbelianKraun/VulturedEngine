@@ -25,7 +25,7 @@ internal sealed partial class BrowserSession
         AddTrails(item, nodes);
         foreach (var node in nodes)
         {
-            node.Runtime.Light?.Refresh(item.Scene.ResolveSceneTexture, item.Scene.ResolveSceneCube);
+            node.Runtime.Light?.Refresh(item.Scene);
             // Each Animator component poses its model through the desktop's Animator, as SceneRuntime creates it.
             if (node.Components?.Animator is not { Asset: { } modelKey } animator) continue;
             var player = item.App.Animators[node] = animator.Create(ModelInstance.Bind(item.Renderer.Model(modelKey), node));

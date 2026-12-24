@@ -12,6 +12,12 @@ public sealed record MeshRendererSettings
     /// <summary>Visibility bits for hardware ray queries. Zero leaves the mesh out of ray-traced effects.</summary>
     public byte RayMask { get; init; } = byte.MaxValue;
 
+    /// <summary>
+    /// Light channels the mesh is on, one bit per layer: only lights that share one shine on it, and it casts shadows
+    /// from the lights whose shadow channels share one. Null follows the node's layers.
+    /// </summary>
+    public uint? LightChannels { get; init; }
+
     /// <summary>Values this node draws in place of its material's; null for none.</summary>
     public MaterialOverrides? Overrides { get; init; }
 }
@@ -97,6 +103,16 @@ public sealed class MeshRenderer
     {
         get => _node.Components?.MeshRenderer?.Overrides;
         set => Settings = Settings with { Overrides = value is { IsEmpty: false } ? value : null };
+    }
+
+    /// <summary>
+    /// Light channels the node is on; see <see cref="MeshRendererSettings.LightChannels"/>. Null follows the node's
+    /// <see cref="Node.LayerMask"/>.
+    /// </summary>
+    public uint? LightChannels
+    {
+        get => _node.Components?.MeshRenderer?.LightChannels;
+        set => Settings = Settings with { LightChannels = value };
     }
 
     /// <summary>
