@@ -84,7 +84,11 @@ internal sealed partial class SurfacesScene
     private void SetLayersView(bool on)
     {
         if (on == _layersView) return;
-        if (on) SetComparisonView(false);
+        if (on)
+        {
+            SetComparisonView(false);
+            SetLodsView(false);
+        }
         _layersView = on;
         _layers.Active = on;
         if (on) PlaceCamera(LayersOrigin + new Vector3(0.2f, 2.6f, 5.6f), LayersOrigin + new Vector3(0, 0.7f, 0));

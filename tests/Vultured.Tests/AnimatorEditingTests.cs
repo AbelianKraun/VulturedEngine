@@ -23,6 +23,8 @@ public sealed class AnimatorEditingTests : IDisposable
     [Fact]
     public async Task Events_saved_with_the_model_reach_every_animator_that_plays_it()
     {
+        // A model without settings would get levels of detail when it is reimported.
+        _assets.SetImportSettings("ribbon.glb", _assets.ImportSettings("ribbon.glb") with { Model = new() });
         var before = _assets.Cook("ribbon.glb");
         await Call("asset_animation_events", new { asset = "ribbon.glb", clip = "Bend", events = new object[] { new { name = "back", time = 0.75f }, new { name = "peak", time = 0.5f } } });
         Assert.NotEqual(before, _assets.Cook("ribbon.glb"));

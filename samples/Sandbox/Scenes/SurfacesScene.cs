@@ -10,7 +10,8 @@ using StbImageSharp;
 /// Surface detail in one yard. Masonry bays on the left compare parallax occlusion, hardware tessellation and plain
 /// normal mapping; a concrete quay on the right carries projected decals and Behaviour-spawned impacts; a billboard
 /// behind shows one texture as RGBA8, BC1 and BC7. T switches to a flat, evenly lit view of the billboard. P flies to the
-/// Dynamic layers bay behind the camera, where a script washes, soaps and repaints meshes.
+/// Dynamic layers bay behind the camera, where a script washes, soaps and repaints meshes, and L to a row of one model
+/// drawn with simpler levels of detail the further it is.
 /// </summary>
 internal sealed partial class SurfacesScene : DemoScene
 {
@@ -34,7 +35,7 @@ internal sealed partial class SurfacesScene : DemoScene
 
     public override string Name => "surfaces";
     public override string Description =>
-        "Parallax occlusion and tessellation, projected decals with scripted impacts, RGBA8, BC1 and BC7 textures side by side, and dynamic layers washed and repainted by a script.";
+        "Parallax occlusion and tessellation, projected decals with scripted impacts, RGBA8, BC1 and BC7 textures side by side, dynamic layers washed and repainted by a script, and a detailed model at seven distances with its levels of detail.";
     public override bool FreeCamera => _beforeComparison is null;
 
     protected override void OnLoad()
@@ -56,6 +57,7 @@ internal sealed partial class SurfacesScene : DemoScene
         AddDecals();
         AddPanels();
         AddLayersBay();
+        AddLodRow();
     }
 
     private void PlaceOverviewCamera()
@@ -115,7 +117,11 @@ internal sealed partial class SurfacesScene : DemoScene
     private void SetComparisonView(bool on)
     {
         if (on == (_beforeComparison is not null)) return;
-        if (on) SetLayersView(false);
+        if (on)
+        {
+            SetLayersView(false);
+            SetLodsView(false);
+        }
         var rendering = Scene.Rendering;
         if (on)
         {
@@ -143,12 +149,17 @@ internal sealed partial class SurfacesScene : DemoScene
     public override void Update(float deltaSeconds)
     {
         var pointer = TryPointerRay(out var ray) ? ray : (Ray?)null;
-        _impacts.PointerRay = _layersView ? null : pointer;
+        _impacts.PointerRay = _layersView || _lodsView ? null : pointer;
         _layers.PointerRay = _layersView ? pointer : null;
         _runtime.Update(Time);
         if (_layersView)
         {
             DrawHint(_layers.Hint);
+            return;
+        }
+        if (_lodsView)
+        {
+            DrawLods();
             return;
         }
         // The yard view sees the billboard from afar, so its labels shrink there.
@@ -164,13 +175,14 @@ internal sealed partial class SurfacesScene : DemoScene
         }
         var error = _panels[0].ShowError ? "Textures (error: blue low, yellow high)" : "Error map";
         DrawHint(FormattableString.Invariant(
-            $"T {(flat ? "Yard view" : "Texture view")}   P Dynamic layers   H {error}   1 Compare  2 None  3 POM  4 Tess  -/+ Height ({_displacement.Height:F2} m)   F/Click Impact   C Clear"));
+            $"T {(flat ? "Yard view" : "Texture view")}   P Dynamic layers   L Levels of detail   H {error}   1 Compare  2 None  3 POM  4 Tess  -/+ Height ({_displacement.Height:F2} m)   F/Click Impact   C Clear"));
     }
 
     public override void KeyDown(Key key)
     {
         if (key == Key.P) SetLayersView(!_layersView);
-        if (_layersView) return;
+        if (key == Key.L) SetLodsView(!_lodsView);
+        if (_layersView || _lodsView) return;
         switch (key)
         {
             case Key.T: SetComparisonView(_beforeComparison is null); break;
