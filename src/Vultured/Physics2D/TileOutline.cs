@@ -8,10 +8,10 @@ namespace Vultured.Physics2D;
 /// </summary>
 internal static class TileOutline
 {
-    private readonly record struct Side(Vector2 A, Vector2 B);
+    private readonly record struct Side(Vector2 A, Vector2 B, string? Surface);
 
     /// <summary>One edge in cells with the solid on its left, and the points before and after it where the line goes on.</summary>
-    public readonly record struct Edge(Vector2 A, Vector2 B, Vector2? Before, Vector2? After);
+    public readonly record struct Edge(Vector2 A, Vector2 B, Vector2? Before, Vector2? After, string? Surface = null);
 
     /// <param name="pieces">The pieces of a chunk. The neighbours are read too, so the line goes on over the borders of chunks.</param>
     public static List<Edge> Build(Func<TileCell, IReadOnlyList<TileCollider>> pieces, TileCell at)
@@ -57,13 +57,13 @@ internal static class TileOutline
             var last = first;
             while (Straight(starts, last.B, first, before: false) is { } next && used.Add(next)) (last, to) = (next, next.B);
             used.Add(side);
-            edges.Add(new(from, to, Turn(ends, from, to - from, before: true)?.A, Turn(starts, to, to - from, before: false)?.B));
+            edges.Add(new(from, to, Turn(ends, from, to - from, before: true)?.A, Turn(starts, to, to - from, before: false)?.B, side.Surface));
         }
         return edges;
 
         Side? Straight(Dictionary<(long, long), List<Side>> joined, Vector2 corner, Side along, bool before)
         {
-            if (Turn(joined, corner, along.B - along.A, before) is not { } next || !mine.Contains(next)) return null;
+            if (Turn(joined, corner, along.B - along.A, before) is not { } next || next.Surface != along.Surface || !mine.Contains(next)) return null;
             var (a, b) = (Vector2.Normalize(along.B - along.A), Vector2.Normalize(next.B - next.A));
             return MathF.Abs(Math2D.Cross(a, b)) < 1e-4f && Math2D.Dot(a, b) > 0 ? next : null;
         }
@@ -82,7 +82,7 @@ internal static class TileOutline
             for (var index = 0; index < corners.Length; index++)
             {
                 var (a, b) = (corners[index], corners[(index + 1) % corners.Length]);
-                if (Vector2.DistanceSquared(a, b) > 1e-8f) sides.Add(new(a, b));
+                if (Vector2.DistanceSquared(a, b) > 1e-8f) sides.Add(new(a, b, piece.Surface));
             }
         }
     }
@@ -120,7 +120,7 @@ internal static class TileOutline
                 if (from - start > 1e-3f) open.Insert(i, (start, from));
             }
         }
-        return [.. open.Select(part => new Side(part.From == 0 ? side.A : side.A + way * part.From, part.To == length ? side.B : side.A + way * part.To))];
+        return [.. open.Select(part => new Side(part.From == 0 ? side.A : side.A + way * part.From, part.To == length ? side.B : side.A + way * part.To, side.Surface))];
     }
 
     private static void Put(Dictionary<(long, long), List<Side>> joined, Vector2 corner, Side side)
@@ -206,19 +206,24 @@ internal sealed class TilemapBody2D(Node node)
             Shape2D shape = piece.Polygon is null ? new Shape2D.Box(Vector2.Abs((piece.Max - piece.Min) * size)) : new Shape2D.Polygon(piece.Outline(size));
             // A shape scaled to nothing has no collider.
             if (shape.Problem is not null) continue;
-            colliders.Add(_body!.Add(shape, piece.Polygon is null ? (piece.Min + piece.Max) / 2 * size : default, 0, _build.Material,
+            colliders.Add(_body!.Add(shape, piece.Polygon is null ? (piece.Min + piece.Max) / 2 * size : default, 0, _build.Material with { Surface = piece.Surface },
                 isTrigger: false, piece.OneWay, piece.OneWay ? ColliderUse.Both : ColliderUse.Queries));
         }
         var mirrored = size.X * size.Y < 0;
-        var edges = new List<(Hull2D, ChainLink)>();
-        foreach (var edge in TileOutline.Build(_shapes.Pieces, chunk))
+        foreach (var group in TileOutline.Build(_shapes.Pieces, chunk).GroupBy(edge => edge.Surface))
+        {
+            var edges = new List<(Hull2D, ChainLink)>();
+            foreach (var edge in group) Add(edge, edges);
+            if (edges.Count > 0) colliders.Add(_body!.AddOutline(edges, _build.Material with { Surface = group.Key }));
+        }
+        _chunks.Add(chunk, colliders);
+
+        void Add(TileOutline.Edge edge, List<(Hull2D, ChainLink)> edges)
         {
             var (a, b, before, after) = (edge.A * size, edge.B * size, edge.Before * size, edge.After * size);
             if (mirrored) (a, b, before, after) = (b, a, after, before);
             if (Vector2.DistanceSquared(a, b) > 1e-8f) edges.Add((new([a, b]), new(before, after, twoSided: false)));
         }
-        if (edges.Count > 0) colliders.Add(_body!.AddOutline(edges, _build.Material));
-        _chunks.Add(chunk, colliders);
     }
 
     public void Destroy()

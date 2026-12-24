@@ -100,6 +100,8 @@ internal sealed partial class EditorApp
         var trigger = collider.IsTrigger;
         if (EditorWidgets.CheckProperty("Trigger", ref trigger)) collider = collider with { IsTrigger = trigger };
         if (trigger) return collider;
+        var surface = collider.Surface;
+        if (PickSurface(ref surface)) collider = collider with { Surface = surface };
         var (friction, bounce, oneWay) = (collider.Friction, collider.Bounce, collider.OneWay);
         if (EditorWidgets.DragFloat("Friction", ref friction, 0.01f)) collider = collider with { Friction = MathF.Max(0, friction) };
         if (EditorWidgets.DragFloat("Bounce", ref bounce, 0.01f)) collider = collider with { Bounce = Math.Clamp(bounce, 0, 1) };

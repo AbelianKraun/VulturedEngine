@@ -21,6 +21,7 @@ internal static class PhysicsAuthoring
             throw;
         }
         body.OwnedMaterial = material;
+        if (settings.Surface is not null) material.Surface = settings.Surface;
         try { Configure(body, node, settings, scale); }
         catch
         {

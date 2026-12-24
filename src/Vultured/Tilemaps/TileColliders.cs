@@ -3,7 +3,7 @@ using System.Numerics;
 namespace Vultured;
 
 /// <summary>One solid piece of a tilemap, in cells from the map's corner: a rectangle, or a convex polygon inside one cell.</summary>
-internal readonly record struct TileCollider(Vector2 Min, Vector2 Max, Vector2[]? Polygon, bool OneWay)
+internal readonly record struct TileCollider(Vector2 Min, Vector2 Max, Vector2[]? Polygon, bool OneWay, string? Surface = null)
 {
     /// <summary>The corners, after <paramref name="scale"/>, going counterclockwise when the scale is positive.</summary>
     public Vector2[] Outline(Vector2 scale)
@@ -93,12 +93,13 @@ internal static class TileColliders
     /// <summary>
     /// The pieces of one chunk over every layer that collides. Whole cells join into rectangles; rectangles that span
     /// the width of their cell, such as platforms and half blocks, join along their row; other shapes stay as they are.
+    /// Only tiles with the same surface join.
     /// </summary>
     public static List<TileCollider> Build(TilemapSettings settings, Tileset tileset, TileCell at)
     {
         var pieces = new List<TileCollider>();
-        var solid = new bool[TileChunk.Area];
-        var rows = new Dictionary<(float Bottom, float Top, bool OneWay), bool[]>();
+        var solids = new List<(string? Surface, bool[] Cells)>();
+        var rows = new Dictionary<(float Bottom, float Top, bool OneWay, string? Surface), bool[]>();
         var origin = new Vector2(at.X, at.Y) * TileChunk.Size;
         foreach (var layer in settings.Layers)
         {
@@ -107,17 +108,29 @@ internal static class TileColliders
             for (var index = 0; index < TileChunk.Area; index++)
             {
                 if (tiles[index] == 0 || tileset.Find(tiles[index]) is not { Collision: not TileCollision.None } tile) continue;
+                var surface = string.IsNullOrEmpty(tile.Surface) ? null : tile.Surface;
                 var (min, max) = tile.Collision == TileCollision.Full ? (Vector2.Zero, Vector2.One) : Box(tile.Polygon);
                 if (tile.Collision == TileCollision.Polygon && !IsBox(tile.Polygon, min, max) || min.X > 0 || max.X < 1)
                 {
                     var corner = origin + new Vector2(index % TileChunk.Size, index / TileChunk.Size);
-                    pieces.Add(IsBox(tile.Polygon, min, max) ? new(corner + min, corner + max, null, tile.OneWay)
-                        : new(corner + min, corner + max, [.. tile.Polygon.Select(point => corner + point)], tile.OneWay));
+                    pieces.Add(IsBox(tile.Polygon, min, max) ? new(corner + min, corner + max, null, tile.OneWay, surface)
+                        : new(corner + min, corner + max, [.. tile.Polygon.Select(point => corner + point)], tile.OneWay, surface));
                 }
-                else if (!tile.OneWay && min.Y <= 0 && max.Y >= 1) solid[index] = true;
+                else if (!tile.OneWay && min.Y <= 0 && max.Y >= 1)
+                {
+                    // Where layers overlap the upper one is what shows.
+                    foreach (var (_, other) in solids) other[index] = false;
+                    var same = solids.FindIndex(group => group.Surface == surface);
+                    if (same < 0)
+                    {
+                        same = solids.Count;
+                        solids.Add((surface, new bool[TileChunk.Area]));
+                    }
+                    solids[same].Cells[index] = true;
+                }
                 else
                 {
-                    var key = (min.Y, max.Y, tile.OneWay);
+                    var key = (min.Y, max.Y, tile.OneWay, surface);
                     if (!rows.TryGetValue(key, out var row)) rows.Add(key, row = new bool[TileChunk.Area]);
                     row[index] = true;
                 }
@@ -125,18 +138,21 @@ internal static class TileColliders
         }
 
         // Rows first suits floors and columns first suits walls; the chunk takes whichever leaves fewer pieces.
-        var wide = Rectangles(solid, across: true);
-        var tall = Rectangles(solid, across: false);
-        foreach (var (x, y, width, height) in tall.Count < wide.Count ? tall : wide)
-            pieces.Add(new(origin + new Vector2(x, y), origin + new Vector2(x + width, y + height), null, false));
-        foreach (var ((bottom, top, oneWay), cells) in rows)
+        foreach (var (surface, solid) in solids)
+        {
+            var wide = Rectangles(solid, across: true);
+            var tall = Rectangles(solid, across: false);
+            foreach (var (x, y, width, height) in tall.Count < wide.Count ? tall : wide)
+                pieces.Add(new(origin + new Vector2(x, y), origin + new Vector2(x + width, y + height), null, false, surface));
+        }
+        foreach (var ((bottom, top, oneWay, surface), cells) in rows)
             for (var y = 0; y < TileChunk.Size; y++)
             for (var x = 0; x < TileChunk.Size; x++)
             {
                 if (!cells[y * TileChunk.Size + x]) continue;
                 var first = x;
                 while (x + 1 < TileChunk.Size && cells[y * TileChunk.Size + x + 1]) x++;
-                pieces.Add(new(origin + new Vector2(first, y + bottom), origin + new Vector2(x + 1, y + top), null, oneWay));
+                pieces.Add(new(origin + new Vector2(first, y + bottom), origin + new Vector2(x + 1, y + top), null, oneWay, surface));
             }
         return pieces;
     }

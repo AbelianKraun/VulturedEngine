@@ -53,6 +53,47 @@ public sealed unsafe partial class PhysicsBody : IFluidBody
     /// <summary>A material made for this body alone, released with it.</summary>
     internal PhysicsMaterial? OwnedMaterial { get; set; }
 
+    /// <summary>More of them, for a body whose colliders have different surfaces.</summary>
+    internal PhysicsMaterial[] ExtraMaterials { get; set; } = [];
+
+    /// <summary>
+    /// What the body is made of: a name of the world's <see cref="PhysicsWorld.Surfaces"/>, or null. Reading gives the
+    /// surface of the first collider. Assigning sets it on every collider. A body from a Body component also takes the
+    /// friction and bounce of the type; another one takes them with <see cref="PhysicsMaterial.Surface"/>.
+    /// </summary>
+    public string? Surface
+    {
+        get => _colliders.Count > 0 ? _colliders[0].SurfaceName : null;
+        set
+        {
+            RequireActor();
+            if (OwnedMaterial is { } own) own.Surface = value;
+            foreach (var collider in _colliders) collider.Surface = collider.Material == OwnedMaterial ? null : value;
+        }
+    }
+
+    /// <summary>The material of a shape without a collider handle.</summary>
+    internal PhysicsMaterial? BaseMaterial { get; set; }
+
+    /// <summary>The surface at a point of a body without collider handles, such as the terrain's painted layers.</summary>
+    internal Func<Vector3, string?>? SurfaceAt
+    {
+        get;
+        set
+        {
+            field = value;
+            if (value is not null) _world.ReportSurfaces(this);
+        }
+    }
+
+    private Vector3 _stepCenter, _stepLinear, _stepAngular;
+
+    /// <summary>Keeps the motion the body has before a step: a contact is reported once the solver has stopped it.</summary>
+    internal void CaptureMotion() => (_stepCenter, _stepLinear, _stepAngular) = IsSleeping ? (_position, default, default) : (CenterOfMass, LinearVelocity, AngularVelocity);
+
+    /// <summary>How fast a point of the body moved before the last step.</summary>
+    internal Vector3 VelocityBefore(Vector3 point) => IsDynamic ? _stepLinear + Vector3.Cross(_stepAngular, point - _stepCenter) : Vector3.Zero;
+
     /// <summary>
     /// Free slot for the caller, for example the entity or game object this body belongs to. While it holds a
     /// <see cref="Node"/>, as it does for authored bodies, that node's scripts get the body's collision and trigger callbacks.

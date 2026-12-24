@@ -161,7 +161,7 @@ public sealed partial class PhysicsWorld2D
                 var grounded = a.InverseMass == 0 || b.InverseMass == 0;
                 if (grounded != (pass == 1)) continue;
                 ref var constraint = ref _constraints[count++];
-                var (first, second) = (contact.A.Collider.Material, contact.B.Collider.Material);
+                var (first, second) = (contact.A.Collider.Grip, contact.B.Collider.Grip);
                 constraint.Contact = contact;
                 (constraint.A, constraint.B) = (a.IsAwake ? a.SolverIndex : 0, b.IsAwake ? b.SolverIndex : 0);
                 constraint.Count = contact.Manifold.Count;

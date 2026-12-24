@@ -82,6 +82,8 @@ public sealed class Cannon : Behaviour
 
 The solid tiles of a tilemap stop 2D bodies and characters without a component. All the layers with `Collision` on make one static body, which `App.Physics2D` queries return with the map's node. Contacts use the outline around touching tiles rather than each tile, so nothing catches on the seams of a flat floor. A tile with `OneWay` works for bodies as well as for characters. Painting or erasing tiles updates the outline.
 
+Name a [surface type](SURFACES.md) on a collider or a tile to give it friction, bounce, footsteps and impact sounds.
+
 ## In the editor
 
 Add the components from **Add component → Physics**. Select a node to see its outlines, and turn on **Collider gizmo** in the inspector to drag them:

@@ -27,6 +27,7 @@ internal sealed class PhysicsQueries(ProjectAssets assets)
     {
         Check(query);
         scene.ResolveTileset ??= assets.ReadTileset;
+        scene.ResolveSurfaceType ??= assets.ReadSurfaceType;
         using var world = new PhysicsWorld();
         var geometry = new SceneRays(assets);
         if (scene.Landscape is { Collision: true } landscape)

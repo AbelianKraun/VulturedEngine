@@ -130,8 +130,8 @@ public sealed unsafe partial class PhysicsWorld
                 if (isTrigger) continue;
                 Vector3 normal = separated ? direction : Vector3.UnitY;
                 var side = Vector3.UnitY * (normal.Y > 0.5f ? -capsule.HalfHeight : normal.Y < -0.5f ? capsule.HalfHeight : 0);
-                touch.Contacts.Add(new(capsule.Center + side - normal * character.Options.Radius, normal,
-                    separated ? inflation - depth : 0, Vector3.Zero));
+                var point = capsule.Center + side - normal * character.Options.Radius;
+                touch.Contacts.Add(new(point, normal, separated ? inflation - depth : 0, Vector3.Zero) { Surface = SurfaceOf(body, (nint)hit.shape, point) });
             }
         }
     }

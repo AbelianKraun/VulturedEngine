@@ -449,6 +449,7 @@ internal sealed partial class EditorApp
         if (ProjectAssets.IsMaterial(asset)) return EditorIcon.Layers;
         if (ProjectAssets.IsInputMap(asset)) return EditorIcon.Keyboard;
         if (ProjectAssets.IsTileset(asset)) return EditorIcon.BrickWall;
+        if (ProjectAssets.IsSurfaceType(asset)) return EditorIcon.Layers;
         if (ProjectAssets.IsPreset(asset)) return EditorIcon.Settings;
         if (ProjectAssets.IsSkybox(asset)) return EditorIcon.Mountain;
         if (ProjectAssets.IsImage(asset)) return EditorIcon.Image;
@@ -509,6 +510,14 @@ internal sealed partial class EditorApp
                 _assets.WriteTileset(key, new(), overwrite: false);
                 return key;
             });
+        if (EditorWidgets.Toolbar(EditorIcon.Layers, "Surface type", enabled: valid))
+            CreateAsset(name =>
+            {
+                var key = ProjectAssets.InFolder(_assetFolder, name + SurfaceType.Extension);
+                _assets.WriteSurfaceType(key, new(), overwrite: false);
+                return key;
+            });
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) EditorWidgets.SetTooltip("Footsteps, impacts, friction and bounce of a material such as wood.");
         var selected = _selection.Ids.Count == 1 && _selection.Active is { } id ? SceneEditing.Find(_editScene, id) : null;
         var label = selected?.Prefab is null ? "Prefab from selection" : "Variant from selection";
         if (EditorWidgets.Toolbar(EditorIcon.Package, label, enabled: valid && selected?.Parent is not null))
@@ -608,6 +617,7 @@ internal sealed partial class EditorApp
             _inputMapDraft = null;
             _atlasDraft = null;
             _tilesetDraft = null;
+            _surfaceTypeDraft = null;
             return;
         }
         var settings = ProjectAssets.CanImport(key) ? _assets.ImportSettings(key) : null;
@@ -616,6 +626,7 @@ internal sealed partial class EditorApp
         var inputMap = ProjectAssets.IsInputMap(key) ? _assets.ReadInputMap(key) : null;
         var atlas = ProjectAssets.IsAtlas(key) ? _assets.ReadAtlas(key) : null;
         var tileset = ProjectAssets.IsTileset(key) ? _assets.ReadTileset(key) : null;
+        var surface = ProjectAssets.IsSurfaceType(key) ? _assets.ReadSurfaceType(key) : null;
         _selectedAssetGuid = _assets.Metadata(key).Guid;
         _selectedAsset = key;
         _importDraft = settings;
@@ -624,6 +635,7 @@ internal sealed partial class EditorApp
         _inputMapDraft = inputMap;
         _atlasDraft = atlas;
         _tilesetDraft = tileset;
+        _surfaceTypeDraft = surface;
         _regionText = null;
         if (broken is not null) Report($"{broken} Choose another parent.", error: true);
     }
@@ -739,6 +751,7 @@ internal sealed partial class EditorApp
         if (_inputMapDraft is not null) DrawInputMap(key);
         if (_atlasDraft is not null) DrawAtlas(key);
         if (_tilesetDraft is not null) DrawTileset(key);
+        if (_surfaceTypeDraft is not null) DrawSurfaceType(key);
         if (_importDraft is not { } settings) return;
         EditorWidgets.Section(EditorIcon.Settings, "Import settings");
         if (ProjectAssets.IsRasterImage(key))

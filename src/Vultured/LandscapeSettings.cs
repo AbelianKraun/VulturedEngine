@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json.Serialization;
 
 namespace Vultured;
 
@@ -25,5 +26,19 @@ public sealed record LandscapeSettings
     public LandscapeBrush[]? Brushes { get; init; }
 }
 
-public sealed record LandscapeLayer(string? Texture, float Tiling, float Roughness);
+public sealed record LandscapeLayer(string? Texture, float Tiling, float Roughness)
+{
+    /// <summary>What the ground is made of where this layer covers most: the asset key of a <see cref="SurfaceType"/>, or a name a script registered.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Surface { get; init; }
+
+    /// <summary>The surface of the layer with the most weight.</summary>
+    internal static string? SurfaceOf(LandscapeLayer[] layers, Vector4 weights)
+    {
+        var best = 0;
+        for (var index = 1; index < 4; index++)
+            if (weights[index] > weights[best]) best = index;
+        return best < layers.Length ? layers[best].Surface : null;
+    }
+}
 public sealed record LandscapeBrush(int Layer, Vector2 Center, float Radius, float Strength, float Falloff);

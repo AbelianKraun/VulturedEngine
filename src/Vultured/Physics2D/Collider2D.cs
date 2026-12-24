@@ -9,6 +9,12 @@ public readonly record struct PhysicsMaterial2D(float Friction, float Bounce)
 {
     public static PhysicsMaterial2D Default { get; } = new(0.6f, 0);
 
+    /// <summary>
+    /// What it is made of: a name of the world's <see cref="PhysicsWorld2D.Surfaces"/>, such as the asset key of a
+    /// <see cref="SurfaceType"/>, or null. A friction or a bounce of the type takes the place of these.
+    /// </summary>
+    public string? Surface { get; init; }
+
     internal void Validate()
     {
         if (!(Friction >= 0) || !float.IsFinite(Friction)) throw new ArgumentException("Friction cannot be negative.");
@@ -67,6 +73,12 @@ public sealed class Collider2D
             _material = value;
         }
     }
+
+    /// <summary>The type the material names, or null.</summary>
+    public SurfaceType? Surface => _material.Surface is { } name ? Body.World.Surfaces.Get(name) : null;
+
+    /// <summary>The friction and bounce in use, from the surface or the material.</summary>
+    internal (float Friction, float Bounce) Grip => Surface is { } type ? (type.Friction ?? _material.Friction, type.Bounce ?? _material.Bounce) : (_material.Friction, _material.Bounce);
 
     /// <summary>Stops nothing and reports what comes in.</summary>
     public bool IsTrigger

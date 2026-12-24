@@ -134,6 +134,9 @@ public sealed class PhysicsBody
         set => Write(Settings with { Layer = value });
     }
 
+    /// <summary>What the body is made of, as on desktop: queries and footsteps report it. Friction and bounce have nothing to act on here.</summary>
+    public string? Surface { get => Settings.Surface; set => Write(Settings with { Surface = string.IsNullOrEmpty(value) ? null : value }); }
+
     public CollisionDetection CollisionDetection { get => Settings.CollisionDetection; set => Write(Settings with { CollisionDetection = value }); }
     public BodyAxes LockedAxes { get => Settings.LockedAxes; set => Write(Settings with { LockedAxes = value }); }
     public float GravityScale { get => Settings.GravityScale; set => Write(Settings with { GravityScale = value }); }

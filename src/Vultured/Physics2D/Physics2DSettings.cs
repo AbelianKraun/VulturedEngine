@@ -73,6 +73,9 @@ public sealed record Collider2DSettings
     public float Friction { get; init; } = 0.6f;
     /// <summary>Share of the speed given back, 0 to 1.</summary>
     public float Bounce { get; init; }
+    /// <summary>What it is made of: the asset key of a <see cref="SurfaceType"/>, or a name a script registered.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Surface { get; init; }
     /// <summary>Stops nothing and calls the trigger callbacks.</summary>
     public bool IsTrigger { get; init; }
     /// <summary>Stops only what comes down on its upper side.</summary>

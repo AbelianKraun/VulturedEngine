@@ -8,7 +8,7 @@ namespace Vultured.Physics2D;
 /// Keeps the 2D world of a running scene and its nodes together. Before each step it looks at the components, so what a
 /// script adds, changes or removes takes effect in the next one. The desktop and the web player use the same.
 /// </summary>
-internal sealed class Physics2DScene(Scene scene, CollisionMatrix? matrix)
+internal sealed class Physics2DScene(Scene scene, CollisionMatrix? matrix, SurfaceEffects surfaces)
 {
     private sealed class BodyEntry(Node node)
     {
@@ -101,9 +101,9 @@ internal sealed class Physics2DScene(Scene scene, CollisionMatrix? matrix)
         get
         {
             if (_world is not null) return _world;
-            _world = new(matrix) { Gravity = scene.Gravity2D };
+            Start();
             Sync();
-            return _world;
+            return _world!;
         }
     }
 
@@ -268,7 +268,10 @@ internal sealed class Physics2DScene(Scene scene, CollisionMatrix? matrix)
             if (!children[index].Transient) Visit(children[index]);
     }
 
-    private PhysicsWorld2D Start() => _world ??= new(matrix) { Gravity = scene.Gravity2D };
+    private PhysicsWorld2D Start() => _world ??= new(matrix)
+    {
+        Gravity = scene.Gravity2D, Surfaces = surfaces.Types, SurfaceContacts = surfaces.Contacts,
+    };
 
     private void SyncBody(Node node, RigidBody2DSettings settings)
     {
@@ -343,7 +346,7 @@ internal sealed class Physics2DScene(Scene scene, CollisionMatrix? matrix)
                 var shape = item.ToShape(scale);
                 if (shape.Problem is not null) continue;
                 var (offset, angle) = item.Place(scale);
-                body.AddCollider(shape, offset, angle, new(item.Friction, item.Bounce), item.IsTrigger, item.OneWay);
+                body.AddCollider(shape, offset, angle, new(item.Friction, item.Bounce) { Surface = item.Surface }, item.IsTrigger, item.OneWay);
             }
         }
         body.FixedRotation = settings.FixedRotation;

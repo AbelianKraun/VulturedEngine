@@ -6,7 +6,7 @@ namespace Vultured;
 internal sealed class TilemapQueries(Tilemap map)
 {
     /// <summary>A convex piece in the map's space.</summary>
-    private readonly record struct Prism(Vector2 Min, Vector2 Max, Vector2[] Outline, bool OneWay);
+    private readonly record struct Prism(Vector2 Min, Vector2 Max, Vector2[] Outline, bool OneWay, string? Surface);
 
     private readonly TilemapShapes _shapes = new();
     private readonly Dictionary<TileCell, Prism[]> _prisms = [];
@@ -30,7 +30,7 @@ internal sealed class TilemapQueries(Tilemap map)
         {
             var pieces = _shapes.Pieces(chunk);
             if (pieces.Count == 0) _prisms.Remove(chunk);
-            else _prisms[chunk] = [.. pieces.Select(piece => new Prism(piece.Min * cellSize, piece.Max * cellSize, piece.Outline(cellSize), piece.OneWay))];
+            else _prisms[chunk] = [.. pieces.Select(piece => new Prism(piece.Min * cellSize, piece.Max * cellSize, piece.Outline(cellSize), piece.OneWay, piece.Surface))];
         }
     }
 
@@ -38,16 +38,16 @@ internal sealed class TilemapQueries(Tilemap map)
 
     /// <summary>The first piece a ray in the map's space enters; the distance is in lengths of its direction.</summary>
     /// <param name="feet">The ray looks for the ground under a character, which a one-way platform only gives from above.</param>
-    public bool Raycast(Ray ray, float limit, bool feet, out float distance, out Vector3 normal)
+    public bool Raycast(Ray ray, float limit, bool feet, out float distance, out Vector3 normal, out string? surface)
     {
-        (distance, normal) = (limit, default);
+        (distance, normal, surface) = (limit, default, null);
         var found = false;
         var end = ray.GetPoint(limit);
         var (from, to) = float.IsFinite(end.X + end.Y) ? (Min(ray.Origin, end), Max(ray.Origin, end)) : (new Vector2(float.NegativeInfinity), new(float.PositiveInfinity));
         foreach (var prism in Near(from, to))
         {
             if (!Enter(ray, prism, out var at, out var face) || at > distance || feet && prism.OneWay && at <= 0) continue;
-            (distance, normal, found) = (at, face, true);
+            (distance, normal, surface, found) = (at, face, prism.Surface, true);
         }
         return found;
 

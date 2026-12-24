@@ -3,7 +3,11 @@ using System.Numerics;
 namespace Vultured;
 
 /// <summary>Hit on a scene-authored collider in the browser's CPU query backend.</summary>
-public readonly record struct WebRaycastHit(Node Node, Vector3 Point, Vector3 Normal, float Distance, Vector2? UV);
+public readonly record struct WebRaycastHit(Node Node, Vector3 Point, Vector3 Normal, float Distance, Vector2? UV)
+{
+    /// <summary>What was hit is made of, as on desktop, or null.</summary>
+    public SurfaceType? Surface { get; init; }
+}
 
 /// <summary>
 /// Geometry queries over authored bodies, independent of the rigid body simulation. A Convex mesh or Triangle mesh body
@@ -14,6 +18,9 @@ public readonly record struct WebRaycastHit(Node Node, Vector3 Point, Vector3 No
 public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, MeshData?>? mesh = null)
 {
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<Node, MeshData> _colliders = new();
+
+    /// <summary>The surface types that bodies and tiles name.</summary>
+    internal SurfaceTypes Surfaces { get; } = new();
 
     /// <summary>Takes the triangles <paramref name="node"/> draws now as its mesh collider; false when it draws no CPU mesh.</summary>
     internal bool RebuildMeshCollider(Node node)
@@ -85,6 +92,10 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
     internal WebRaycastHit? ProbeFloor(Vector3 origin, float distance, Node self) =>
         Raycast(new Ray(origin, -Vector3.UnitY), distance, uint.MaxValue, includeTriggers: false, ignore: self, within: null, feet: true);
 
+    /// <summary>What lies under a point, past the colliders of <paramref name="self"/>: authored colliders and tiles only, since there is no terrain here.</summary>
+    internal SurfaceHit? ProbeSurface(Vector3 origin, float distance, Node self) =>
+        Raycast(new Ray(origin, -Vector3.UnitY), distance, uint.MaxValue, includeTriggers: false, ignore: null, within: self) is { } hit ? (SurfaceHit)hit : null;
+
     /// <summary>The ground under a foot, for <see cref="FootPlacement"/>: authored colliders only, since there is no terrain here.</summary>
     internal bool ProbeGround(Vector3 origin, float distance, uint layers, Node self, out Vector3 point, out Vector3 normal)
     {
@@ -146,16 +157,16 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
             normal = normal.LengthSquared() > 0 ? Vector3.Normalize(normal) : -ray.Direction;
             if (Vector3.Dot(normal, ray.Direction) > 0) normal = -normal;
             maxDistance = distance;
-            best = new(node, ray.GetPoint(distance), normal, distance, uv);
+            best = new(node, ray.GetPoint(distance), normal, distance, uv) { Surface = Surfaces.Get(body.Surface) };
         }
         foreach (var (node, tiles, _, inverse) in Tilemaps(layers, ignore))
         {
             if (within is not null && ConstrainedPose.IsWithin(node, within)) continue;
-            if (!tiles.Raycast(ray.Transform(inverse), maxDistance, feet, out var distance, out var normal) || within is not null && distance <= 0) continue;
+            if (!tiles.Raycast(ray.Transform(inverse), maxDistance, feet, out var distance, out var normal, out var surface) || within is not null && distance <= 0) continue;
             normal = Vector3.TransformNormal(normal, Matrix4x4.Transpose(inverse));
             normal = normal.LengthSquared() > 0 ? Vector3.Normalize(normal) : -ray.Direction;
             maxDistance = distance;
-            best = new(node, ray.GetPoint(distance), normal, distance, null);
+            best = new(node, ray.GetPoint(distance), normal, distance, null) { Surface = Surfaces.Get(surface) };
         }
         return best;
     }

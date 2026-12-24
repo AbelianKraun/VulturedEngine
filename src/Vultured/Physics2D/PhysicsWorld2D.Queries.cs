@@ -26,6 +26,8 @@ public readonly record struct RaycastHit2D(Collider2D Collider, Vector2 Point, V
     public PhysicsBody2D Body => Collider.Body;
     /// <summary>The node of the body, for bodies that belong to one.</summary>
     public Node? Node => Body.Tag as Node;
+    /// <summary>What the collider is made of, or null.</summary>
+    public SurfaceType? Surface => Collider.Surface;
 }
 
 public sealed partial class PhysicsWorld2D

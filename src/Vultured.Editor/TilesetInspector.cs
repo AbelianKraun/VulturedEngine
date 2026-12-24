@@ -101,6 +101,8 @@ internal sealed partial class EditorApp
         }
         var oneWay = tile.OneWay;
         if (tile.Collision != TileCollision.None && EditorWidgets.CheckProperty("One way", ref oneWay)) tile = tile with { OneWay = oneWay };
+        var surface = tile.Surface;
+        if (tile.Collision != TileCollision.None && PickSurface(ref surface)) tile = tile with { Surface = surface };
         var properties = string.Join('\n', tile.Properties.Select(property => $"{property.Key} = {property.Value}"));
         if (EditorWidgets.InputTextMultiline("Properties", ref properties, 4096, new Vector2(-1, 60 * Scale)))
             tile = tile with

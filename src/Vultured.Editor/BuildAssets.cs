@@ -56,6 +56,7 @@ internal static class BuildDependencies
         Add(scene.Rendering.SkyboxKey);
         Add(scene.Rendering.PostProcessing.Lut, BuildAssetKind.Color);
         Add(scene.Landscape?.Heightmap, BuildAssetKind.Heightmap);
+        foreach (var response in scene.SurfaceEffects.Responses) assets.UnionWith(SurfaceEffectAssets(response.Decal, source, response.Sounds));
         foreach (var layer in scene.Landscape?.Layers ?? []) Add(layer.Texture, BuildAssetKind.Pixels);
         if (source is not null)
             foreach (var key in new PrefabAssets(source).Dependencies(prefabs)) Add(key, BuildAssetKind.Raw);
@@ -84,6 +85,21 @@ internal static class BuildDependencies
         if (source?.ReadTileset(key) is not { } tiles) yield break;
         if (tiles.Texture is { Length: > 0 } texture) yield return Reference(texture, BuildAssetKind.Color, source);
         if (tiles.NormalMap is { Length: > 0 } normal) yield return Reference(normal, BuildAssetKind.Normal, source);
+    }
+
+    /// <summary>A surface type, its sounds and its decal. The build finds its prefabs with the ones scripts spawn.</summary>
+    public static IEnumerable<BuildAsset> ForSurfaceType(string key, ProjectAssets source)
+    {
+        yield return Reference(key, BuildAssetKind.Raw, source);
+        var type = source.ReadSurfaceType(key);
+        foreach (var asset in SurfaceEffectAssets(type.ImpactDecal, source, type.Footsteps, type.Impacts, type.Slides)) yield return asset;
+    }
+
+    private static IEnumerable<BuildAsset> SurfaceEffectAssets(SurfaceDecal? decal, ProjectAssets? source, params SurfaceSoundSet?[] sets)
+    {
+        foreach (var clip in sets.SelectMany(set => set?.Clips ?? [])) yield return Reference(clip, BuildAssetKind.Native, source);
+        if (decal?.AlbedoTexture is { Length: > 0 } albedo) yield return Reference(albedo, BuildAssetKind.Color, source);
+        if (decal?.NormalTexture is { Length: > 0 } normal) yield return Reference(normal, BuildAssetKind.Normal, source);
     }
 
     private static IEnumerable<BuildAsset> SurfaceTextures(SurfaceSettings surface, ProjectAssets? source)

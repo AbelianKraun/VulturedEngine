@@ -256,7 +256,9 @@ internal static partial class BuildExport
         var extra = extraAssets.Select(path => path.Replace((char)92, '/')).Concat(ScriptAssetKeys(project, source))
             .Select(key => new BuildAsset(key, ProjectAssets.HasNativeAsset(key) ? BuildAssetKind.Native : BuildAssetKind.Raw));
         var materials = source.ListMaterials().SelectMany(key => BuildDependencies.ForMaterial(key, source));
-        return graph.Concat(extra).Concat(materials).Concat(branding.Select(key => new BuildAsset(key, BuildAssetKind.Pixels)))
+        // A script can put any of them on a collider, as it can any material on a node.
+        var surfaces = source.ListSurfaceTypes().SelectMany(key => BuildDependencies.ForSurfaceType(key, source));
+        return graph.Concat(extra).Concat(materials).Concat(surfaces).Concat(branding.Select(key => new BuildAsset(key, BuildAssetKind.Pixels)))
             .SelectMany(asset => ProjectAssets.IsTileset(asset.Key) ? BuildDependencies.ForTileset(asset.Key, source) : [asset]).Distinct();
     }
 
@@ -276,14 +278,17 @@ internal static partial class BuildExport
 
     /// <summary>
     /// The prefabs a script can spawn: those a string literal names, with or without <c>.prefab.json</c>, those in
-    /// <c>build.extraAssets</c>, and those a script field holds on a node of a scene or of another spawnable prefab. Each
-    /// is resolved and stands in a scene of its own, so the build checks, cooks and reports it like the scenes.
+    /// <c>build.extraAssets</c>, those a script field holds on a node of a scene or of another spawnable prefab, and those
+    /// surface types and the surface responses of a scene play. Each is resolved and stands in a scene of its own, so the build checks, cooks and reports it like the scenes.
     /// </summary>
     internal static SceneFile[] SpawnablePrefabs(Workspace project, ProjectAssets assets, IEnumerable<SceneFile> scenes, IEnumerable<string> extraAssets)
     {
         var found = new Dictionary<string, SceneFile>(StringComparer.Ordinal);
         var pending = new Queue<string>(ScriptLiterals(project).Where(text => !string.IsNullOrWhiteSpace(text)).Select(text => PrefabService.Key(text.Replace(@"\\", "/")))
             .Concat(extraAssets.Where(ProjectAssets.IsPrefab).Select(PrefabService.Key))
+            .Concat(assets.ListSurfaceTypes().Select(assets.ReadSurfaceType).SelectMany(type => new[] { type.ImpactPrefab, type.FootstepPrefab })
+                .Concat(scenes.SelectMany(file => file.Scene.SurfaceEffects.Responses).Select(response => response.Prefab))
+                .Where(key => !string.IsNullOrEmpty(key)).Select(key => PrefabService.Key(key!)))
             .Concat(scenes.SelectMany(file => PrefabFields(file.Scene))));
         while (pending.TryDequeue(out var key))
         {

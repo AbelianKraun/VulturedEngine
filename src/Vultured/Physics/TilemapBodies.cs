@@ -66,7 +66,12 @@ internal sealed class TilemapBodies(Node node)
             var pieces = _shapes.Pieces(chunk);
             if (pieces.Count == 0) return;
             var world = physics();
-            var material = world.CreateMaterial(build.Friction, build.Friction, build.Restitution);
+            var materials = pieces.Select(piece => piece.Surface).Distinct().ToDictionary(surface => surface ?? "", surface =>
+            {
+                var made = world.CreateMaterial(build.Friction, build.Friction, build.Restitution);
+                if (surface is not null) made.Surface = surface;
+                return made;
+            });
             PhysicsBody? body = null;
             var size = build.CellSize * new Vector2(scale.X, scale.Y);
             var depth = build.Depth * MathF.Abs(scale.Z);
@@ -76,11 +81,13 @@ internal sealed class TilemapBodies(Node node)
                 var (min, max) = (Vector2.Min(piece.Min * size, piece.Max * size), Vector2.Max(piece.Min * size, piece.Max * size));
                 ColliderShape shape = piece.Polygon is null ? new ColliderShape.Box(new(max - min, depth)) : new ColliderShape.Convex(Prism(outline, depth));
                 var offset = piece.Polygon is null ? new Vector3((min + max) / 2, 0) : Vector3.Zero;
+                var material = materials[piece.Surface ?? ""];
                 PhysicsCollider collider;
                 if (body is null)
                 {
                     body = world.CreateStatic(shape, position, rotation, material);
                     (body.OwnedMaterial, body.Tag, body.Layer) = (material, node, build.Layer);
+                    body.ExtraMaterials = [.. materials.Values.Where(other => other != material)];
                     collider = body.Colliders[0];
                     collider.Offset = offset;
                 }

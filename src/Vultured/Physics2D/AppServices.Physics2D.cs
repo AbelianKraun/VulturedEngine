@@ -8,7 +8,7 @@ public sealed partial class AppServices
 {
     /// <summary>The project's collision matrix for the 2D world.</summary>
     internal CollisionMatrix? CollisionMatrix2D { get; init; }
-    internal Physics2DScene Scene2D => field ??= new(_scene, CollisionMatrix2D);
+    internal Physics2DScene Scene2D => field ??= new(_scene, CollisionMatrix2D, Surfaces);
 
     /// <summary>
     /// The scene's 2D physics: rays, casts and overlaps, and bodies and joints made without components. It is made on first

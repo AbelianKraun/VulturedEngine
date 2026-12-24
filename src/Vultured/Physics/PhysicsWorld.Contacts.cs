@@ -49,7 +49,7 @@ public sealed unsafe partial class PhysicsWorld
             var bits = a.word1 | b.word1;
             if (TouchesSurface(info)) *info->pairFlags |= PxPairFlags.ModifyContacts;
             if ((bits & SweptBit) != 0) *info->pairFlags |= PxPairFlags.DetectCcdContact;
-            if ((bits & (ContactReportBit | CollisionReportBit)) != 0)
+            if ((bits & (ContactReportBit | CollisionReportBit | SurfaceReportBit)) != 0)
                 *info->pairFlags |= TouchFlags | ((bits & SweptBit) != 0 ? PxPairFlags.NotifyTouchCcd : 0)
                     | ((bits & CollisionReportBit) != 0 ? PxPairFlags.NotifyTouchLost : 0);
         }
@@ -66,7 +66,8 @@ public sealed unsafe partial class PhysicsWorld
             return;
         var touch = a.ReportCollisions || b.ReportCollisions ? world.TouchOf(a, b, isTrigger: false) : null;
         var flipped = touch is not null && touch.A != a;
-        if (touch is null && world.ContactImpulse is null) return;
+        var surfaces = world.HasSurfaces && world.SurfaceContacts is not null;
+        if (touch is null && world.ContactImpulse is null && !surfaces) return;
 
         var points = stackalloc PxContactPairPoint[byte.MaxValue];
         Vector3 impulse = default, weightedPoint = default;
@@ -88,14 +89,18 @@ public sealed unsafe partial class PhysicsWorld
                 }
                 if (removed || (pair->Events & PxPairFlags.NotifyTouchLost) != 0) touch.Shapes.Remove(key);
             }
-            if (removed || (touch is null && (pair->Flags & PxContactPairFlags.InternalHasImpulses) == 0)) continue;
+            if (removed || (touch is null && !surfaces && (pair->Flags & PxContactPairFlags.InternalHasImpulses) == 0)) continue;
             var size = PxContactPair_extractContacts((PxContactPair*)pair, points, byte.MaxValue);
+            if (surfaces && touching && size > 0) world.CollectSurfaces(a, b, pair->Shape0, pair->Shape1, points, size);
             for (var j = 0u; j < size; j++)
             {
                 Vector3 applied = points[j].impulse;
                 if (touch is not null && touching)
                 {
-                    var contact = new ContactPoint(points[j].position, points[j].normal, points[j].separation, applied);
+                    var contact = new ContactPoint(points[j].position, points[j].normal, points[j].separation, applied)
+                    {
+                        OwnSurface = world.SurfaceOf(a, pair->Shape0, points[j].position), Surface = world.SurfaceOf(b, pair->Shape1, points[j].position),
+                    };
                     touch.Contacts.Add(flipped ? contact.Flipped : contact);
                 }
                 var magnitude = applied.Length();

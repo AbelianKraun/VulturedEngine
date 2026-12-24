@@ -23,6 +23,10 @@ internal sealed class SceneAudio(AudioDevice device, Func<string, SoundBuffer> s
     private readonly Dictionary<Node, AudioSourceSettings> _failed = [];
 
     public int Count => _entries.Count;
+    public AudioDevice Device => device;
+
+    /// <summary>A clip in memory, shared with the components that play it.</summary>
+    public SoundBuffer Load(string clip) => sound(clip);
 
     public AudioSource? Find(Node node) => _entries.GetValueOrDefault(node)?.Source;
 

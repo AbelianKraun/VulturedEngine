@@ -56,6 +56,8 @@ public sealed record TileDefinition
     public Vector2[] Polygon { get; init; } = [];
     /// <summary>A platform: a character stands on it, and passes through it from below and from the sides.</summary>
     public bool OneWay { get; init; }
+    /// <summary>What the solid part is made of: the asset key of a <see cref="SurfaceType"/>, or a name a script registered. A friction or bounce of the type takes the place of the map's.</summary>
+    public string? Surface { get; init; }
     /// <summary>Values for scripts, such as <c>damage = 10</c>.</summary>
     public Dictionary<string, string> Properties { get; init; } = [];
 

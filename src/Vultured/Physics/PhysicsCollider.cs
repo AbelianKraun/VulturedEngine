@@ -134,7 +134,35 @@ public sealed unsafe class PhysicsCollider
             _material = value;
             var native = value.Native;
             PxShape_setMaterials_mut(Native, &native, 1);
+            if (SurfaceName is not null) ReportSurface();
         }
+    }
+
+    /// <summary>
+    /// What this collider is made of, in place of what its <see cref="Material"/> says; null leaves it to the material.
+    /// The friction and bounce of the type only come with <see cref="PhysicsMaterial.Surface"/>.
+    /// </summary>
+    public string? Surface
+    {
+        get;
+        set
+        {
+            RequireAlive();
+            field = string.IsNullOrEmpty(value) ? null : value;
+            if (field is not null) ReportSurface();
+        }
+    }
+
+    internal string? SurfaceName => Surface ?? _material.Surface;
+
+    /// <summary>Makes PhysX report the contacts of this shape, for the effects of its surface.</summary>
+    internal void ReportSurface()
+    {
+        _world.HasSurfaces = true;
+        if ((PxShape_getSimulationFilterData(Native).word1 & PhysicsWorld.SurfaceReportBit) != 0) return;
+        WriteFilterBit(Native, PhysicsWorld.SurfaceReportBit, true);
+        // What touches it already was filtered without the bit.
+        _world.ResetFiltering(Body);
     }
 
     /// <summary>
@@ -225,6 +253,11 @@ public sealed unsafe class PhysicsCollider
         WriteFilterBit(native, PhysicsWorld.SweptBit, Body.IsSwept);
         WriteFilterBit(native, PhysicsWorld.CollisionReportBit, Body.ReportCollisions);
         WriteFilterBit(native, PhysicsWorld.BeltBit, _world.HasBelts);
+        if (SurfaceName is not null)
+        {
+            _world.HasSurfaces = true;
+            WriteFilterBit(native, PhysicsWorld.SurfaceReportBit, true);
+        }
         var attached = PxRigidActor_attachShape_mut(Body.Actor, native);
         // The actor keeps its own reference; dropping ours lets the shape die with the actor.
         PxShape_release_mut(native);

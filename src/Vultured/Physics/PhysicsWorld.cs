@@ -171,7 +171,7 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
         var native = PxPhysics_createMaterial_mut(s_physics, staticFriction, dynamicFriction, restitution);
         if (native is null) throw new InvalidOperationException("PhysX could not create the material.");
         Interlocked.Increment(ref LiveNativeObjects);
-        var material = new PhysicsMaterial(native, staticFriction, dynamicFriction, restitution);
+        var material = new PhysicsMaterial(this, native, staticFriction, dynamicFriction, restitution);
         _materials.Add(material);
         return material;
     }
@@ -244,7 +244,7 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
 
         var pose = MakePose(position, null);
         var actor = (PxRigidActor*)PxPhysics_createRigidStatic_mut(s_physics, &pose);
-        return Register(actor, isDynamic: false, _ =>
+        return Register(actor, isDynamic: false, body =>
         {
             PxHeightField* field;
             fixed (HeightSample* data = samples)
@@ -261,7 +261,9 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
             try
             {
                 var geometry = PxHeightFieldGeometry_new(field, default, quantum, spacing, spacing);
-                AttachGeometry(actor, (PxGeometry*)&geometry, material ?? DefaultMaterial, PxTransform_new_2(PxIDENTITY.PxIdentity));
+                var ground = material ?? DefaultMaterial;
+                AttachGeometry(actor, (PxGeometry*)&geometry, ground, PxTransform_new_2(PxIDENTITY.PxIdentity));
+                body.BaseMaterial = ground;
             }
             finally { PxHeightField_release_mut(field); }
         });
@@ -420,6 +422,7 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
         if (body.IsDynamic) _dynamicBodies.Remove(body);
         ReleaseActor(body);
         if (body.OwnedMaterial is { } material) Destroy(material);
+        foreach (var extra in body.ExtraMaterials) Destroy(extra);
     }
 
     internal void Destroy(PhysicsMaterial material)
@@ -539,6 +542,7 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
         Stepping = null;
         Stepped = null;
         ContactImpulse = null;
+        SurfaceContacts = null;
         _listener = null;
         ReleaseAll();
     }
@@ -548,6 +552,7 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
         Stepping?.Invoke(_timestep.StepSeconds);
         var gravity = Gravity;
         foreach (var body in _dynamicBodies) body.ApplyScaledGravity(gravity);
+        PrepareSurfaces();
         PxScene_simulate_mut(_scene, _timestep.StepSeconds, null, null, 0, true);
         uint error = 0;
         PxScene_fetchResults_mut(_scene, true, &error);
@@ -643,6 +648,7 @@ public sealed unsafe partial class PhysicsWorld : IDisposable
         PxShape_setQueryFilterData_mut(native, &queryData);
         WriteSimulationLayer(native, 0);
         PhysicsCollider.WriteFilterBit(native, BeltBit, HasBelts);
+        PhysicsCollider.WriteFilterBit(native, SurfaceReportBit, material.Surface is not null);
         PxShape_setLocalPose_mut(native, &local);
         PxRigidActor_attachShape_mut(actor, native);
         // The actor keeps its own reference; dropping ours lets the shape die with the actor.

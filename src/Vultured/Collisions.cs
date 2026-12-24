@@ -9,7 +9,13 @@ namespace Vultured;
 /// <param name="Impulse">What the solver pushed this node with during the step, in N·s. Zero for characters.</param>
 public readonly record struct ContactPoint(Vector3 Position, Vector3 Normal, float Separation, Vector3 Impulse)
 {
-    internal ContactPoint Flipped => this with { Normal = -Normal, Impulse = -Impulse };
+    /// <summary>What the other node is made of here, or null when it names no surface.</summary>
+    public SurfaceType? Surface { get; init; }
+
+    /// <summary>What this node is made of here.</summary>
+    public SurfaceType? OwnSurface { get; init; }
+
+    internal ContactPoint Flipped => this with { Normal = -Normal, Impulse = -Impulse, Surface = OwnSurface, OwnSurface = Surface };
 }
 
 /// <summary>
@@ -25,8 +31,10 @@ public sealed class Collision
         Contacts = contacts;
         var normal = Vector3.Zero;
         var weight = 0f;
+        var hardest = -1f;
         foreach (var contact in contacts)
         {
+            if (contact.Impulse.LengthSquared() is var push && push > hardest) (hardest, Surface) = (push, contact.Surface);
             normal += contact.Normal;
             Impulse += contact.Impulse;
             weight += contact.Impulse.Length();
@@ -40,6 +48,9 @@ public sealed class Collision
     public Node? Other { get; }
 
     public IReadOnlyList<ContactPoint> Contacts { get; }
+
+    /// <summary>What the other node is made of where it pushes hardest; null when it names no surface, and on exit.</summary>
+    public SurfaceType? Surface { get; }
 
     /// <summary>The middle of the contacts in world space, nearer to those that push hardest.</summary>
     public Vector3 Point { get; }

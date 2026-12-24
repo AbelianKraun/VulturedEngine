@@ -171,7 +171,9 @@ internal sealed partial class EditorApp
                 AssetCombo(LayerNames[index], "Procedural", ref texture, hdr: false);
                 EditorWidgets.DragFloat("Tiling per metre", ref tiling, 0.01f, 0.001f, 100);
                 EditorWidgets.DragFloat("Roughness", ref roughness, 0.01f, 0, 1);
-                var updated = new LandscapeLayer(texture, tiling, roughness);
+                var surface = sourceLayers[index].Surface;
+                PickSurface(ref surface);
+                var updated = new LandscapeLayer(texture, tiling, roughness) { Surface = surface };
                 if (updated != sourceLayers[index])
                 {
                     if (layers == draft.Layers) layers = [.. sourceLayers];

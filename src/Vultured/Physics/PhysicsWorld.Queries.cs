@@ -118,7 +118,7 @@ public sealed unsafe partial class PhysicsWorld
     }
 
     private RaycastHit MakeRayHit(PhysicsBody body, in PxRaycastHit raw) =>
-        new(body, raw.position, raw.normal, raw.distance) { Collider = _colliders.GetValueOrDefault((nint)raw.shape) };
+        new(body, raw.position, raw.normal, raw.distance) { Collider = ColliderOf(raw.shape), Surface = SurfaceOf(body, (nint)raw.shape, raw.position) };
 
     /// <summary>Whether anything passing the filter lies along the ray; cheaper than <see cref="Raycast(Ray, float, out RaycastHit, QueryFilter?)"/> because it stops at the first.</summary>
     public bool RaycastAny(Ray ray, float maxDistance, QueryFilter? filter = null)
@@ -255,9 +255,10 @@ public sealed unsafe partial class PhysicsWorld
     private RaycastHit MakeSweepHit(PhysicsBody body, in PxSweepHit raw, Vector3 start)
     {
         var valid = (raw.flags & PxHitFlags.Position) != 0 && raw.distance > 0;
-        return new RaycastHit(body, valid ? raw.position : start, valid ? raw.normal : Vector3.Zero, raw.distance)
+        Vector3 point = valid ? raw.position : start;
+        return new RaycastHit(body, point, valid ? raw.normal : Vector3.Zero, raw.distance)
         {
-            Collider = _colliders.GetValueOrDefault((nint)raw.shape),
+            Collider = ColliderOf(raw.shape), Surface = SurfaceOf(body, (nint)raw.shape, point),
         };
     }
 

@@ -41,8 +41,10 @@ public sealed partial class PhysicsWorld2D
             ref var manifold = ref contact.Manifold;
             // The normal goes from A to B, and a contact is seen from the touch's first body.
             var normal = contact.BodyA == touch.A ? -manifold.Normal : manifold.Normal;
-            if (manifold.Count > 0) touch.Contacts.Add(Point(manifold.P0, normal));
-            if (manifold.Count > 1) touch.Contacts.Add(Point(manifold.P1, normal));
+            var (own, other) = (contact.A.Collider.Surface, contact.B.Collider.Surface);
+            if (contact.BodyA != touch.A) (own, other) = (other, own);
+            if (manifold.Count > 0) touch.Contacts.Add(Point(manifold.P0, normal) with { OwnSurface = own, Surface = other });
+            if (manifold.Count > 1) touch.Contacts.Add(Point(manifold.P1, normal) with { OwnSurface = own, Surface = other });
         }
 
         _stepTouches.Clear();

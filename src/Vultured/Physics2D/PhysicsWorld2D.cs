@@ -60,6 +60,9 @@ public sealed partial class PhysicsWorld2D
     /// <summary>Acceleration in m/s² on every dynamic body. In a scene it follows <see cref="Scene.Gravity2D"/>.</summary>
     public Vector2 Gravity { get; set; } = new(0, -9.81f);
 
+    /// <summary>The surface types that materials name. In a scene they are those of <c>App.Surfaces</c>.</summary>
+    public SurfaceTypes Surfaces { get; internal init; } = new();
+
     public IReadOnlyList<PhysicsBody2D> Bodies => _bodies;
     public IReadOnlyList<Joint2D> Joints => _joints;
     public IReadOnlyList<CharacterController2D> Characters => _characters;
@@ -442,6 +445,7 @@ public sealed partial class PhysicsWorld2D
             }
             FindPairs();
             UpdateContacts(seconds);
+            if (SurfaceContacts is { } found) CollectSurfaces(found, seconds);
             Solve(seconds);
         }
         finally { _stepping = false; }
