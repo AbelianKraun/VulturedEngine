@@ -315,6 +315,7 @@ public sealed partial class StringTable
     }
 
     // JSON: { "languages": [...], "strings": [{ "key", "comment", "text": { "en": "..." or { "one": ..., "other": ... } } or "asset": { "en": path } }] }
+    // By hand, "strings" can also be an object with the entries by their key, and an entry with only texts is written without "text".
 
     /// <exception cref="InvalidDataException">The text is not a string table; the message says where.</exception>
     public static StringTable ParseJson(string text)
@@ -324,10 +325,29 @@ public sealed partial class StringTable
             var root = JsonNode.Parse(text, documentOptions: new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }) as JsonObject
                 ?? throw new InvalidDataException("A string table is a JSON object with languages and strings.");
             var table = new StringTable((root["languages"] as JsonArray ?? throw new InvalidDataException("The string table has no list of languages.")).Select(language => (string)language!));
-            foreach (var item in root["strings"] as JsonArray ?? [])
+            switch (root["strings"])
             {
-                var entry = item as JsonObject ?? throw new InvalidDataException("A string of the table is not a JSON object.");
-                var key = (string?)entry["key"] ?? throw new InvalidDataException("A string of the table has no key.");
+                case null: break;
+                case JsonArray list:
+                    foreach (var item in list)
+                    {
+                        var entry = item as JsonObject ?? throw new InvalidDataException("A string of the table is not a JSON object.");
+                        Read((string?)entry["key"] ?? throw new InvalidDataException("A string of the table has no key."), entry);
+                    }
+                    break;
+                case JsonObject byKey:
+                    foreach (var (key, item) in byKey)
+                    {
+                        var entry = item as JsonObject ?? throw new InvalidDataException($"'{key}' of the string table needs its texts by language: {{ \"en\": \"...\" }}.");
+                        Read(key, entry.ContainsKey("text") || entry.ContainsKey("asset") || entry.ContainsKey("comment") ? entry : new() { ["text"] = entry.DeepClone() });
+                    }
+                    break;
+                default: throw new InvalidDataException("The strings of a string table are a list, or an object with the texts of each key.");
+            }
+            return table;
+
+            void Read(string key, JsonObject entry)
+            {
                 var asset = entry["asset"] as JsonObject;
                 foreach (var (language, value) in asset ?? entry["text"] as JsonObject ?? [])
                 {
@@ -340,7 +360,6 @@ public sealed partial class StringTable
                 if (table.Find(key).Count == 0) table.AddRow(key, isAsset: asset is not null);
                 if ((string?)entry["comment"] is { Length: > 0 } comment) table.Find(key)[0].Comment = comment;
             }
-            return table;
         }
         catch (Exception error) when (error is JsonException or ArgumentException or InvalidOperationException or FormatException)
         {

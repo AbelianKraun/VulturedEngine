@@ -113,11 +113,18 @@ internal sealed partial class EditorApp
     private Vector2 _dialogueScroll;
     private (int Node, Vector2 Offset)? _dialogueMove;
     private (int Node, int Step)? _dialogueLink;
+    /// <summary>The node of the talk that the graph was last scrolled to.</summary>
+    private string? _dialogueSaid;
 
     /// <summary>Opens the window on a dialogue, at the node with <paramref name="line"/> of the file.</summary>
     private void OpenDialogue(string key, int line = 0)
     {
-        if (_dialogue?.Key != key) _dialogue = new(_assets, key);
+        if (_dialogue?.Key != key)
+        {
+            // What was typed last in the other one is not written yet.
+            if (_dialogue is not null && _assets.Has(_dialogue.Key) && _dialogue.Sync(held: false)) _scanProject = true;
+            _dialogue = new(_assets, key);
+        }
         _dialogueOpen = _focusDialogue = true;
         _dialogueLine = line;
         var nodes = _dialogue.Dialogue.Nodes;
@@ -250,6 +257,12 @@ internal sealed partial class EditorApp
         var index = new Dictionary<string, int>(StringComparer.Ordinal);
         for (var i = 0; i < places.Length; i++) index.TryAdd(dialogue.Nodes[i].Name, i);
         var editable = document.Unread == 0;
+        if (talk?.NodeName != _dialogueSaid)
+        {
+            _dialogueSaid = talk?.NodeName;
+            if (_dialogueSaid is not null && index.TryGetValue(_dialogueSaid, out var said))
+                _dialogueScroll = DialogueEditing.IntoView(_dialogueScroll, size / Scale, places[said], new(DialogueEditing.NodeWidth, DialogueEditing.HeightOf(dialogue.Nodes[said])));
+        }
 
         // The last node drawn is on top, so it gets the pointer first.
         int? over = null;

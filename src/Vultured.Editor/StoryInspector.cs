@@ -123,6 +123,11 @@ internal sealed partial class EditorApp
             var color = step.Color;
             if (EditorWidgets.ColorEdit3("Color", ref color)) step = step with { Color = System.Numerics.Vector3.Clamp(color, default, System.Numerics.Vector3.One) };
         }
+        if (Uses(nameof(step.Parameter)))
+        {
+            step = step with { Parameter = Written("Parameter", step.Parameter), Value = Written("Value", step.Value), State = Written("Wait for state", step.State) };
+            ImGui.SetItemTooltip("Goes on when the controller is in this state. Empty goes on at once.");
+        }
         if (Uses(nameof(step.Event))) step = step with { Event = Written("Event", step.Event), Argument = Written("Argument", step.Argument) };
         if (Uses(nameof(step.Seconds)))
         {
@@ -156,7 +161,7 @@ internal sealed partial class EditorApp
     {
         CutsceneAction.Shot => EditorIcon.Camera,
         CutsceneAction.Move => EditorIcon.Move,
-        CutsceneAction.Animate => EditorIcon.PersonStanding,
+        CutsceneAction.Animate or CutsceneAction.Parameter => EditorIcon.PersonStanding,
         CutsceneAction.Line => EditorIcon.Captions,
         CutsceneAction.Dialogue => EditorIcon.MessageCircle,
         CutsceneAction.Fade => EditorIcon.Square,

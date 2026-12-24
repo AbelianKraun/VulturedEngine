@@ -22,7 +22,9 @@ public sealed class Localization
     private readonly StringTable _script = new();
     private readonly HashSet<string> _reported = new(StringComparer.Ordinal);
     private Func<SaveSection>? _settings;
-    private string? _source;
+    /// <summary>The languages to use when the tables have them, the most wanted first. Tables that come later can bring one.</summary>
+    private readonly List<string> _wanted = [];
+    private string? _source, _wantedSource;
     private string? _language;
     private CultureInfo? _culture;
 
@@ -45,11 +47,12 @@ public sealed class Localization
         {
             ArgumentNullException.ThrowIfNull(value);
             var match = Match(value) ?? throw new ArgumentException($"The game has no language '{value}'. It has {string.Join(", ", Languages)}.");
-            if (match == Language && _language is not null) return;
             var before = Language;
+            _wanted.Remove(value);
+            _wanted.Insert(0, value);
             Use(match);
             _settings?.Invoke().Section(SettingsSection).Set("language", match);
-            if (before != match) _changed.Raise(this);
+            if (before != match) RaiseChanged();
         }
     }
 
@@ -58,6 +61,15 @@ public sealed class Localization
 
     /// <summary>How the language writes numbers and dates. The browser player has no such data and writes them as in English.</summary>
     public CultureInfo Culture => _culture ??= LanguageInfo.Culture(Language == Pseudo ? SourceLanguage : Language);
+
+    /// <summary>Counts the changes, for what looks at the texts in every frame anyway.</summary>
+    internal int Version { get; private set; }
+
+    private void RaiseChanged()
+    {
+        Version++;
+        _changed.Raise(this);
+    }
 
     /// <summary>The language or its texts changed. A handler that a behaviour adds goes away with it.</summary>
     public event Action<Localization> Changed { add => _changed.Add(value); remove => _changed.Remove(value); }
@@ -85,6 +97,9 @@ public sealed class Localization
         }
         return Format(key, Language == Pseudo ? Exaggerate(text) : text, arguments);
     }
+
+    /// <summary>The text of a key as a translator wrote it, for a caller that fills in the braces itself. Null when no table has it.</summary>
+    internal string? Raw(string key) => Find(key, asset: false, null) is { } text ? Language == Pseudo ? Exaggerate(text) : text : null;
 
     /// <summary>As <see cref="Text"/>, with <paramref name="count"/> as the argument <c>count</c>.</summary>
     public string Plural(string key, double count, params (string Name, object? Value)[] arguments) => Text(key, [("count", count), .. arguments]);
@@ -144,7 +159,10 @@ public sealed class Localization
         TextsChanged();
     }
 
-    /// <summary>Removes a table, also one of the project. The language stays when another table has it.</summary>
+    /// <summary>
+    /// Removes a table, also one of the project. The language stays when another table has it, and comes back with a table
+    /// that does.
+    /// </summary>
     public bool Remove(string name)
     {
         if (_tables.RemoveAll(entry => entry.Name == name) == 0) return false;
@@ -168,8 +186,14 @@ public sealed class Localization
     private void TextsChanged()
     {
         _reported.Clear();
-        if (_language is not null && Match(_language) is null) Use(null);
-        _changed.Raise(this);
+        ChooseLanguage();
+        RaiseChanged();
+    }
+
+    private void ChooseLanguage()
+    {
+        _source = _wantedSource is null ? null : Match(_wantedSource);
+        Use(_wanted.Select(Match).FirstOrDefault(language => language is not null));
     }
 
     // Lookup
@@ -300,8 +324,7 @@ public sealed class Localization
         foreach (var key in _script.Keys.ToArray()) _script.Remove(key);
         _reported.Clear();
         _settings = settings;
-        _source = null;
-        Use(null);
+        _wanted.Clear();
         foreach (var name in project?.Tables ?? [])
         {
             try
@@ -311,9 +334,11 @@ public sealed class Localization
             }
             catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { Log.Error($"The string table '{name}' is left out: {error.Message}"); }
         }
-        _source = project?.SourceLanguage is { } source && _tables.Count > 0 ? Match(source) : null;
-        if (_tables.Count > 0) Use(Match(project?.Preview ?? "") ?? Match(Saved() ?? "") ?? Match(project?.StartLanguage ?? "") ?? Match(system ?? "") ?? SourceLanguage);
-        _changed.Raise(this);
+        _wantedSource = project?.SourceLanguage;
+        foreach (var language in new[] { project?.Preview, Saved(), project?.StartLanguage, system })
+            if (!string.IsNullOrEmpty(language)) _wanted.Add(language);
+        ChooseLanguage();
+        RaiseChanged();
 
         string? Saved()
         {

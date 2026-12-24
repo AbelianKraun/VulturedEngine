@@ -37,12 +37,21 @@ public sealed class Dialogues
     public bool ShowBox { get; set; } = true;
 
     /// <summary>
-    /// Looks up the text for a key and gives the one to show, such as a translation; the second argument is the text as
-    /// written in the project. Every text of dialogues, subtitles and cutscenes goes through it. Null shows them as written.
+    /// Every text of dialogues, subtitles and cutscenes has a key, and shows as <see cref="AppServices.Localization"/> has it,
+    /// or as written in the project when no table does. This looks the texts up elsewhere instead: it gets the key and the
+    /// text as written, and gives the one to show.
     /// </summary>
     public Func<string, string, string>? Translate { get; set; }
 
-    internal string Say(string key, string text) => Translate?.Invoke(key, text) ?? text;
+    internal string Say(string key, string text) => Translate is { } own ? own(key, text) : _story.App.Localization.Raw(key) ?? text;
+
+    /// <summary>The language changed.</summary>
+    internal void Refresh()
+    {
+        if (Current is not { } talk) return;
+        talk.Translate();
+        if (_subtitle is not null && talk.Line is { } line) (_subtitle.Text, _subtitle.Speaker) = (line.Text, line.Speaker);
+    }
 
     public event Action<Conversation> Started { add => _started.Add(value); remove => _started.Remove(value); }
     /// <summary>A line began; <see cref="Conversation.Line"/> has it.</summary>
@@ -52,6 +61,7 @@ public sealed class Dialogues
     public event Action<SpokenChoice> Chosen { add => _chosen.Add(value); remove => _chosen.Remove(value); }
     /// <summary>A <c>do</c> step ran. The scripts of the node that talks get the same as <see cref="Behaviour.OnStoryEvent"/>, before.</summary>
     public event Action<StoryEvent> EventRaised { add => _event.Add(value); remove => _event.Remove(value); }
+    /// <summary>The conversation is over. One that a handler starts gives way when this one ended for another.</summary>
     public event Action<Conversation> Ended { add => _ended.Add(value); remove => _ended.Remove(value); }
     /// <summary>The box was made for a conversation: change its widgets, size and skin here.</summary>
     public event Action<DialogueBox> BoxBuilt { add => _built.Add(value); remove => _built.Remove(value); }
@@ -103,7 +113,7 @@ public sealed class Dialogues
         if (string.IsNullOrEmpty(at)) at = null;
         var start = at is null ? asset.Nodes.FirstOrDefault() : asset.Node(at);
         if (start is null) throw new ArgumentException(at is null ? $"Dialogue '{asset.Name}' is empty." : $"Dialogue '{asset.Name}' has no node '{at}'.");
-        Current?.Stop();
+        End();
         Variables.Declare(asset);
         var conversation = Current = new(this, _story.App, _story.Scene, asset, start, owner, settings);
         _started.Raise(conversation);
@@ -143,13 +153,20 @@ public sealed class Dialogues
         _event.Raise(raised);
     }
 
-    internal void RaiseEnded(Conversation conversation)
+    /// <summary>Ends the conversation going on, and any that a handler of <see cref="Ended"/> starts instead.</summary>
+    private void End()
+    {
+        Current?.Stop();
+        while (Current is { } another) another.Stop(quiet: true);
+    }
+
+    internal void End(Conversation conversation, bool quiet)
     {
         if (Current == conversation) Current = null;
         _subtitle?.Hide();
         _subtitle = null;
         SyncBox();
-        _ended.Raise(conversation);
+        if (!quiet) _ended.Raise(conversation);
     }
 
     /// <summary>The box on the screen, or null.</summary>
@@ -190,10 +207,10 @@ public sealed class Dialogues
         if (_box is not null && _story.Gui is { } shown) _box.Refresh(shown);
     }
 
-    /// <summary>The scene ends: nothing is told of it.</summary>
+    /// <summary>The scene ends.</summary>
     internal void Close()
     {
-        Current?.Stop();
+        End();
         if (_box is not null && _story.Gui is { } gui) gui.CloseModal(_box);
         _box = null;
     }

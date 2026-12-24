@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace Vultured;
@@ -40,7 +41,31 @@ internal static class TextShaping
         return true;
     }
 
+    private const int MostLayouts = 256;
+    /// <summary>The last layouts of each font. A GUI lays the same text out several times in every frame.</summary>
+    private static readonly ConditionalWeakTable<IFontMetrics, Dictionary<(string Text, float Size, float MaxWidth, TextAlign Align, int Version), TextBlock>> Layouts = [];
+
     internal static void Layout(TextBlock result, IFontMetrics font, string text, float size, float maxWidth, TextAlign align)
+    {
+        var known = Layouts.GetOrCreateValue(font);
+        var key = (text, size, maxWidth, align, font.Version);
+        TextBlock? block;
+        lock (known) known.TryGetValue(key, out block);
+        if (block is null)
+        {
+            Shape(block = new(), font, text, size, maxWidth, align);
+            lock (known)
+            {
+                if (known.Count >= MostLayouts) known.Clear();
+                known[key] = block;
+            }
+        }
+        result.Glyphs.AddRange(block.Glyphs);
+        result.Lines.AddRange(block.Lines);
+        (result.Width, result.Height) = (block.Width, block.Height);
+    }
+
+    private static void Shape(TextBlock result, IFontMetrics font, string text, float size, float maxWidth, TextAlign align)
     {
         var lines = new List<(List<Unit> Units, int Start, int End, float Width, int Direction)>();
         var start = 0;

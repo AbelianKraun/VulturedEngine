@@ -2,6 +2,13 @@ using System.Text.RegularExpressions;
 
 namespace Vultured.Editor;
 
+/// <summary>A cell of the Strings window while it is typed in, or the comment of the key when <paramref name="Language"/> is empty.</summary>
+/// <param name="Text">On one line, as <see cref="StringTableEditing.ToLine"/> writes it.</param>
+internal sealed record StringCell(string Table, string Key, PluralForm? Plural, string Language, string Text)
+{
+    public bool Is(string table, StringRow row, string language) => Table == table && Key == row.Key && Plural == row.Plural && Language == language;
+}
+
 /// <summary>The changes the Strings panel and the command line make to a string table.</summary>
 internal static partial class StringTableEditing
 {
@@ -60,6 +67,25 @@ internal static partial class StringTableEditing
 
     /// <summary>Whether a language needs the text of this row: a plural form it does not use can stay empty.</summary>
     public static bool Needs(StringRow row, string language) => row.Plural is not { } form || PluralRules.Forms(language).Contains(form);
+
+    /// <summary>Puts a typed text into the table, whatever else changed in it meanwhile. Returns whether it is another text than before.</summary>
+    /// <exception cref="ArgumentException">The table lost the row or the language.</exception>
+    public static bool Apply(StringTable table, StringCell cell)
+    {
+        var row = table.Find(cell.Key).FirstOrDefault(row => row.Plural == cell.Plural) ?? throw new ArgumentException($"The table has no key '{cell.Key}' any more, so its text is lost: {cell.Text}");
+        var text = cell.Text.Length == 0 ? null : cell.Text;
+        if (cell.Language.Length == 0)
+        {
+            if (row.Comment == text) return false;
+            row.Comment = text;
+            return true;
+        }
+        if (!table.HasLanguage(cell.Language)) throw new ArgumentException($"The table has no language '{cell.Language}' any more, so the text of '{cell.Key}' is lost: {cell.Text}");
+        if (text is not null) text = FromLine(text);
+        if (row[cell.Language] == text) return false;
+        row[cell.Language] = text;
+        return true;
+    }
 
     /// <summary>The names in braces, such as <c>count</c> in <c>{count:0} coins</c>.</summary>
     public static IEnumerable<string> Arguments(string text) =>

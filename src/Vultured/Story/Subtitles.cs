@@ -6,7 +6,23 @@ namespace Vultured;
 /// <summary>A subtitle on the screen. It goes by itself after its time, or with <see cref="Hide"/>.</summary>
 public sealed class Subtitle
 {
-    internal Subtitle(string text, string speaker, Vector3 color, double left) => (Text, Speaker, Color, Left) = (text, speaker, color, left);
+    private readonly (string Key, string Text)? _text, _speaker;
+    private string _said = "", _named = "";
+
+    /// <param name="text">The text, or the key it has in the translations and the one written in the project.</param>
+    internal Subtitle((string? Key, string Text) text, (string? Key, string Text) speaker, Vector3 color)
+    {
+        (Text, Speaker, Color) = (text.Text, speaker.Text, color);
+        if (text.Key is { } key) _text = (key, text.Text);
+        if (speaker is { Key: { } name, Text.Length: > 0 }) _speaker = (name, speaker.Text);
+    }
+
+    /// <summary>Takes the texts from the translations, except those that a script changed since.</summary>
+    internal void Translate(Func<string, string, string> say)
+    {
+        if (_text is { } text && (_said.Length == 0 || _said == Text)) Text = _said = say(text.Key, text.Text);
+        if (_speaker is { } speaker && (_named.Length == 0 || _named == Speaker)) Speaker = _named = say(speaker.Key, speaker.Text);
+    }
 
     public string Text { get; set; }
     /// <summary>The name shown before the text, or "".</summary>
@@ -64,7 +80,7 @@ public sealed class SubtitlePlayback
             var due = !Muted && Time >= cue.Start && Time < cue.End;
             if (due == (_shown[index] is { IsOver: false })) continue;
             _shown[index]?.Hide();
-            _shown[index] = due ? _owner.Show(_owner.Say(Track.KeyOf(index), cue.Text), float.PositiveInfinity, cue.Speaker ?? Speaker, Color) : null;
+            _shown[index] = due ? _owner.Show((Track.KeyOf(index), cue.Text), (Track.KeyOfSpeaker(cue.Speaker ?? Speaker), cue.Speaker ?? Speaker), Color, float.PositiveInfinity) : null;
         }
         if (Voice?.IsFinished ?? !Driven && Time >= Track.Duration) Stop();
     }
@@ -100,18 +116,22 @@ public sealed class Subtitles
     /// <summary>Seconds it takes to read a text: 15 characters a second, and never less than a second and a half.</summary>
     public static float ReadingTime(string text) => MathF.Max(1.5f, 0.6f + text.Length / 15f);
 
-    internal string Say(string key, string text) => _story.Dialogue.Say(key, text);
-
     /// <summary>Shows a subtitle.</summary>
     /// <param name="seconds">Zero shows it as long as it takes to read. Infinity shows it until <see cref="Subtitle.Hide"/>.</param>
     /// <param name="color">The speaker's colour, sRGB 0..1; null is white.</param>
-    /// <param name="key">The text's key in the translations; null shows the text as it is.</param>
+    /// <param name="key">The text's key in the translations, and that of the speaker with <c>.speaker</c> after it; null shows both as they are.</param>
     public Subtitle Show(string text, float seconds = 0, string? speaker = null, Vector3? color = null, string? key = null)
     {
         ArgumentNullException.ThrowIfNull(text);
         if (!(seconds >= 0)) throw new ArgumentOutOfRangeException(nameof(seconds), seconds, "The time must be zero or positive.");
-        if (key is not null) text = Say(key, text);
-        var subtitle = new Subtitle(text, speaker ?? "", color ?? Vector3.One, seconds == 0 ? ReadingTime(text) : seconds);
+        return Show((key, text), (key is null ? null : key + ".speaker", speaker ?? ""), color ?? Vector3.One, seconds);
+    }
+
+    internal Subtitle Show((string? Key, string Text) text, (string? Key, string Text) speaker, Vector3 color, float seconds)
+    {
+        var subtitle = new Subtitle(text, speaker, color);
+        subtitle.Translate(_story.Dialogue.Say);
+        subtitle.Left = seconds == 0 ? ReadingTime(subtitle.Text) : seconds;
         _shown.RemoveAll(static old => old.IsOver);
         if (_shown.Count == MostAtOnce) _shown.RemoveAt(0);
         _shown.Add(subtitle);
@@ -179,6 +199,12 @@ public sealed class Subtitles
         Remove();
     }
 
+    /// <summary>The language changed.</summary>
+    internal void Refresh()
+    {
+        foreach (var subtitle in _shown) subtitle.Translate(_story.Dialogue.Say);
+    }
+
     internal void Update(float seconds)
     {
         foreach (var subtitle in _shown) subtitle.Left -= seconds;
@@ -232,8 +258,11 @@ internal sealed class SubtitleView(SceneStory story) : Widget
                 if (name.Length > 0 && start == 0 && text.Length > name.Length)
                 {
                     var said = text[name.Length..];
-                    Print(text[..(name.Length - 1)], x, y, color);
-                    Print(said, x + width - gui.MeasureText(said, size).X, y, Vector4.One);
+                    var after = width - gui.MeasureText(said, size).X;
+                    var named = text[..(name.Length - 1)];
+                    // A line written from right to left begins with the name at the right.
+                    Print(named, lines.RightToLeft ? x + width - gui.MeasureText(named, size).X : x, y, color);
+                    Print(said, lines.RightToLeft ? x : x + after, y, Vector4.One);
                 }
                 // Without a name before it the text itself has the speaker's colour.
                 else Print(text, x, y, name.Length > 0 ? Vector4.One : color);

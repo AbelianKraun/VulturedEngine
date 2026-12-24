@@ -123,7 +123,7 @@ Other sounds take an `.srt` or `.vtt` file. No dialogue is needed:
 
 A WebVTT cue names its speaker with `<v Anna>`. At most three subtitles show at once, and older ones go first.
 
-The player turns subtitles on and off and sets their size, background and speaker names on the **Accessibility** page of the [settings menu](PLAYER_SETTINGS.md). They are on by default. `App.Subtitles.FontSize`, `MaxWidth` and `BottomMargin` set the game's own look.
+The player turns subtitles on and off and sets their size, background and speaker names on the **Language and subtitles** page of the [settings menu](PLAYER_SETTINGS.md). They are on by default. `App.Subtitles.FontSize`, `MaxWidth` and `BottomMargin` set the game's own look.
 
 ## Cutscenes
 
@@ -139,10 +139,11 @@ The **Cutscene** component holds steps that run from top to bottom:
 | **Dialogue** | Holds a conversation |
 | **Fade** | Covers the picture with a colour, or uncovers it |
 | **Call** | Calls `OnStoryEvent` on the scripts of a node |
+| **Parameter** | Sets a parameter of the node's [animator controller](ANIMATOR_CONTROLLER.md), such as a trigger, and waits for the state it leads to, if you name one |
 
 A step without **Wait for its end** runs together with the next. `App.Cutscenes.Play(node)` starts the list, `Play(new CutsceneSettings { Steps = [...] })` one from a script, and **Play with the scene** starts it by itself.
 
-The first press of any key, button or the screen shows a **Skip** button. Then **Enter**, **Space**, **Esc**, **A**, **B** or a press on the button skips. Skipping puts every step in its final state: nodes arrive, `set` and `do` run and calls are made, so the game is the same as after watching. A conversation stops at a choice, which the player still has to make. Clear **Can be skipped** to prevent it.
+The first press of any key, button or the screen shows a **Skip** button. Then **Enter**, **Space**, **Esc**, **A**, **B** or a press on the button skips. Skipping puts every step in its final state: nodes arrive, `set` and `do` run and calls are made, so the game is the same as after watching. A conversation stops at a choice, which the player still has to make. While its box is open, the **Skip** button is in the box. Clear **Can be skipped** to prevent it.
 
 `App.Cutscenes.Fade(1, 0.5f)` covers the picture without a cutscene and `Fade(0)` uncovers it.
 
@@ -158,15 +159,13 @@ The CLI and MCP commands are `dialogue_read`, `dialogue_set`, `dialogue_keys` an
 
 ## Translate the texts
 
-Every text has a key: for `Story/guard.dialogue`, `Story/guard.start.1` is the first line or choice of node `start` and `Story/guard.speaker.you` a name. `Story/halt.2` is the second cue of `Story/halt.srt`. Give the texts of cutscene steps a **Key** yourself. **Write keys** puts them into the file, so that moving a line does not change its key.
+Every text has a key: for `Story/guard.dialogue`, `Story/guard.start.1` is the first line or choice of node `start` and `Story/guard.speaker.you` a name. `Story/halt.2` is the second cue of `Story/halt.srt`. `Story/halt.speaker.Anna` is the name of someone who speaks in it. Give the texts of cutscene steps a **Key** yourself; the speaker's name has `.speaker` after it. **Write keys** puts them into the file, so that moving a line does not change its key.
 
-`App.Dialogue.Translate` gets the key and the text as written, and returns the text to show:
-
-```csharp
-App.Dialogue.Translate = (key, text) => italian.GetValueOrDefault(key, text);
-```
+Put the translations under these keys in the project's [string tables](LOCALIZATION.md). A text whose key is in no table shows as written. When the player changes the language, the line, the choices and the subtitles on the screen change with it.
 
 `{expressions}` are filled in afterwards, so a translation can move them.
+
+Set `App.Dialogue.Translate` to take the texts from somewhere else. It gets the key and the text as written, and returns the text to show.
 
 ## In the browser
 

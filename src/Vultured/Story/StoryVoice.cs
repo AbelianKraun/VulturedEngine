@@ -8,6 +8,7 @@ internal sealed class StoryVoice : IDisposable
     private readonly AudioStream _stream;
     private readonly AudioSource _source;
     private readonly bool _fixedClock;
+    private bool _paused, _resumes;
 
     private StoryVoice(AppServices app, string key, Node? at, string bus)
     {
@@ -16,6 +17,8 @@ internal sealed class StoryVoice : IDisposable
         _fixedClock = app.IsDeterministic;
         _source.Play();
     }
+
+    internal bool IsPlaying => _source.IsPlaying;
 
     /// <summary>Starts a recording, or reports why it cannot be played and returns null.</summary>
     public static StoryVoice? Play(AppServices app, string key, Node? at = null, string bus = AudioMixer.VoiceBus)
@@ -43,9 +46,11 @@ internal sealed class StoryVoice : IDisposable
 
     public void Pause(bool paused)
     {
-        if (paused == _source.IsPlaying)
-            if (paused) _source.Pause();
-            else _source.Play();
+        if (paused == _paused) return;
+        _paused = paused;
+        // One that is over stays so: playing it would begin again.
+        if (paused && (_resumes = _source.IsPlaying)) _source.Pause();
+        else if (!paused && _resumes) _source.Play();
     }
 
     public void Dispose()

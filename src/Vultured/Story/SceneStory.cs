@@ -11,13 +11,16 @@ internal sealed class SceneStory
     private readonly Func<ScriptSession?> _scripts;
     private readonly Panel _layer = new() { Background = false };
     private readonly PromptButton _prompt;
-    private readonly HashSet<Node> _began = [];
+    /// <summary>The nodes whose conversation or cutscene began by itself since they appeared.</summary>
+    private readonly HashSet<Node> _began = [], _played = [];
     private readonly HashSet<Node> _done = [];
     private readonly Dictionary<Node, (SubtitlesSettings Settings, SubtitlePlayback? Playback, double Clock, bool Failed)> _tracks = [];
     private readonly HashSet<object> _cursorUsers = [];
     private CursorMode? _cursor;
     private (Key Key, bool Down) _key;
     private bool _waitsForRelease;
+    private int _texts;
+    private (string? Control, string Say) _offer;
 
     public SceneStory(AppServices app, Scene scene, Func<ScriptSession?> scripts)
     {
@@ -68,6 +71,13 @@ internal sealed class SceneStory
     /// <param name="nodes">The visible nodes with a component of this kit.</param>
     public void Update(Time time, IReadOnlyList<Node> nodes)
     {
+        // Seen here rather than heard, since the script that asked for this first may be gone.
+        if (_texts != App.Localization.Version)
+        {
+            _texts = App.Localization.Version;
+            Dialogue.Refresh();
+            Subtitles.Refresh();
+        }
         Follow(nodes, time.UnscaledDelta);
         Cutscenes.Update(time.Delta, time.UnscaledDelta);
         Dialogue.Update(time.UnscaledDelta);
@@ -87,18 +97,20 @@ internal sealed class SceneStory
 
     private void Follow(IReadOnlyList<Node> nodes, float seconds)
     {
-        _began.RemoveWhere(node => !nodes.Contains(node));
+        // No closures in this method: it runs in every frame.
+        foreach (var node in _began) if (!nodes.Contains(node)) _began.Remove(node);
+        foreach (var node in _played) if (!nodes.Contains(node)) _played.Remove(node);
         foreach (var node in _tracks.Keys)
             if (!nodes.Contains(node)) Forget(node);
 
         Node? near = null;
         var nearest = float.PositiveInfinity;
-        foreach (var node in nodes)
+        for (var index = 0; index < nodes.Count; index++)
         {
+            var node = nodes[index];
             if (node.Components is not { } components) continue;
             if (components.Subtitles is { } subtitles) FollowTrack(node, subtitles, seconds);
-            if (components.Cutscene is { PlayOnStart: true } && Cutscenes.Current is null && _began.Add(node))
-                Try(node, () => Cutscenes.Play(node));
+            if (components.Cutscene is { PlayOnStart: true } && Cutscenes.Current is null && _played.Add(node)) Play(node);
             if (components.Dialogue is not { } dialogue) continue;
             if (dialogue.Trigger == DialogueTrigger.Appear)
             {
@@ -121,6 +133,8 @@ internal sealed class SceneStory
         if (settings.Once) _done.Add(node);
         Try(node, () => Dialogue.Start(node));
     }
+
+    private void Play(Node node) => Try(node, () => Cutscenes.Play(node));
 
     private void Try(Node node, Action start)
     {
@@ -158,7 +172,12 @@ internal sealed class SceneStory
         var say = Dialogue.Say(settings.PromptKey, settings.Prompt);
         var control = App.Input.ActiveDevice == InputDeviceKind.Touch ? null
             : action is null ? key == Key.Unknown ? null : key.ToString() : App.Input.Prompt(action.Name)?.Text;
-        (_prompt.Node, _prompt.Visible, _prompt.Text) = (node, say.Length > 0, control is null ? say : $"[{control}]  {say}");
+        if (_offer != (control, say))
+        {
+            _offer = (control, say);
+            _prompt.Text = control is null ? say : $"[{control}]  {say}";
+        }
+        (_prompt.Node, _prompt.Visible) = (node, say.Length > 0);
         if (_waitsForRelease) _waitsForRelease = down || action?.Held == true || pressed;
         else if (pressed && Gui?.WantsKeyboard != true) Interact(node);
     }

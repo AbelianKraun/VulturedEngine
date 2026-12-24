@@ -516,14 +516,14 @@ public sealed class StoryTests
         Assert.DoesNotContain(canvas.Texts, text => text.Text.Contains("Ann"));
         Assert.Contains(canvas.Texts, text => text is { Text: "Hello there", Size: 40, Color: var color } && color == new Vector4(1, 0, 0, 1));
 
-        stage.Menu.Open(SettingsMenu.Accessibility);
+        stage.Menu.Open(SettingsMenu.Language);
         stage.Step();
-        var row = Rows(stage.Gui.Modals[0]).Single(view => view.Row.Key == "accessibility.subtitles");
+        var row = Rows(stage.Gui.Modals[0]).Single(view => view.Row.Key == "language.subtitles");
         var toggle = Rows<Toggle>(row).First();
         stage.Gui.SetFocus(toggle);
         stage.Press(GuiKey.Accept);
         Assert.False(stage.Options.Subtitles);
-        Assert.Equal("Turn subtitles on first", Rows(stage.Gui.Modals[0]).Single(view => view.Row.Key == "accessibility.subtitleSize").Row.Unavailable!());
+        Assert.Equal("Turn subtitles on first", Rows(stage.Gui.Modals[0]).Single(view => view.Row.Key == "language.subtitleSize").Row.Unavailable!());
         stage.Menu.Close();
         canvas = new();
         stage.Gui.Draw(canvas);
@@ -540,11 +540,16 @@ public sealed class StoryTests
 
     private sealed class Recorder : IGuiCanvas
     {
+        public readonly List<(string Text, float Size, float X)> Places = [];
         public List<(string Text, float Size, Vector4 Color)> Texts { get; } = [];
         public List<(Vector2 Position, Vector2 Size, Vector4 Color)> Boxes { get; } = [];
         public IFontMetrics Font { get; } = new MonospaceMetrics();
         public void DrawRect(Vector2 position, Vector2 size, Vector4 color) => Boxes.Add((position, size, color));
-        public void DrawText(string text, Vector2 position, float size, Vector4 color, TextAlign align = TextAlign.Left, float maxWidth = float.PositiveInfinity) => Texts.Add((text, size, color));
+        public void DrawText(string text, Vector2 position, float size, Vector4 color, TextAlign align = TextAlign.Left, float maxWidth = float.PositiveInfinity)
+        {
+            Texts.Add((text, size, color));
+            Places.Add((text, size, position.X));
+        }
         public void DrawImage(Texture texture, Vector2 position, Vector2 size, Vector4? tint = null, Vector4? uv = null) { }
         public void PushClip(Vector2 position, Vector2 size) { }
         public void PopClip() { }
@@ -686,5 +691,155 @@ public sealed class StoryTests
         var step = copy.Components!.Cutscene!.Steps[0];
         Assert.Equal((copy.Children[0].Id.ToString(), copy.Id.ToString()), (step.TargetNode, step.ToNode));
         Assert.Equal(copy.Children[0].Id.ToString(), copy.Components.Dialogue!.ActorNode);
+    }
+
+    private const string Lines = """
+        key,en,de,ar
+        talk.speaker.guard,,Wache,الحارس
+        talk.start.1,,Halt! Her mit {coins} Münzen.,
+        talk.start.2,,Zahlen.,
+        talk.start.4,,Gehen.,
+        song.1,,La la,
+        song.speaker.Ann,,Anna,
+        cutscene.hello,,Hallo,
+        cutscene.hello.speaker,,Berta,
+        dialogue.prompt,,Reden,
+        """;
+
+    [Fact]
+    public void Texts_come_from_the_string_tables_and_change_with_the_language()
+    {
+        using var stage = new Stage();
+        stage.App.Localization.Add("lines", StringTable.ParseCsv(Lines));
+        var talk = stage.App.Dialogue.Start("talk.dialogue");
+        stage.App.Subtitles.Play(new("song", [new(0, 60, "Do re") { Speaker = "Ann" }]));
+        stage.App.Cutscenes.Play(new CutsceneSettings { BlockInput = false, Steps = [new() { Action = CutsceneAction.Line, Text = "Hello", Speaker = "Bertha", Key = "cutscene.hello", Seconds = 60 }] });
+        stage.Step();
+        // What no table has shows as written.
+        Assert.Equal(("Guard", "Halt! 3 coins."), (talk.Line!.Speaker, talk.Line.Text));
+        Assert.Equal(["Ann: Do re", "Bertha: Hello"], Shown());
+
+        stage.App.Localization.Language = "de";
+        stage.Step();
+        Assert.Equal(("Wache", "Halt! Her mit 3 Münzen."), (talk.Line.Speaker, talk.Line.Text));
+        Assert.Equal((talk.Line.Text, "Wache"), (stage.App.Dialogue.Box!.Text.Text, stage.App.Dialogue.Box.Name.Text));
+        Assert.False(talk.IsRevealed);
+        Assert.Equal(["Anna: La la", "Berta: Hallo"], Shown());
+        talk.Advance();
+        stage.Step();
+        stage.Press(GuiKey.Down);
+        stage.App.Localization.Language = "en";
+        stage.Step();
+        Assert.True(talk.IsRevealed);
+        Assert.Equal(["Pay.", "Leave."], talk.Choices.Select(choice => choice.Text));
+        // The player stays at the second one.
+        Assert.Same(stage.App.Dialogue.Box.Choices.Children[1], stage.Gui.Focused);
+
+        IEnumerable<string> Shown() => stage.App.Subtitles.Shown.Select(subtitle => $"{subtitle.Speaker}: {subtitle.Text}").Order();
+    }
+
+    [Fact]
+    public void A_text_from_right_to_left_begins_at_the_right_of_the_box()
+    {
+        using var stage = new Stage();
+        stage.Files["ar.dialogue"] = "speaker guard \"الحارس\"\n:: start\nguard: من هناك؟\n* أنا -> end";
+        var talk = stage.App.Dialogue.Start("ar.dialogue", settings: new() { CharactersPerSecond = 0 });
+        stage.Step();
+        var canvas = new Recorder();
+        stage.Gui.Draw(canvas);
+        var text = canvas.Places.Single(entry => entry.Text == talk.Line!.Text);
+        Assert.Equal(stage.App.Dialogue.Box!.Text.Bounds.Right, text.X + stage.Gui.MeasureText(text.Text, text.Size).X, 0.01f);
+    }
+
+    [Fact]
+    public void A_voice_that_is_over_does_not_begin_again()
+    {
+        using var stage = new Stage();
+        stage.Sounds["halt.wav"] = 0.05f;
+        var talk = stage.App.Dialogue.Start("talk.dialogue");
+        stage.Step();
+        var voice = talk.Voice!;
+        Assert.True(voice.IsPlaying);
+        talk.Paused = true;
+        stage.Step();
+        Assert.False(voice.IsPlaying);
+        talk.Paused = false;
+        stage.Step();
+        Assert.True(voice.IsPlaying);
+        stage.App.Audio.Render(0.2);
+        Assert.False(voice.IsPlaying);
+        stage.Step();
+        Assert.False(voice.IsPlaying);
+        talk.Paused = true;
+        stage.Step();
+        talk.Paused = false;
+        stage.Step();
+        Assert.False(voice.IsPlaying);
+    }
+
+    [Fact]
+    public void What_an_ended_handler_starts_gives_way_to_what_ended_it()
+    {
+        using var stage = new Stage();
+        var idle = new CutsceneSettings { Steps = [new() { Seconds = 60 }] };
+        stage.App.Cutscenes.Ended += _ => stage.App.Cutscenes.Play(idle);
+        stage.App.Dialogue.Ended += _ => stage.App.Dialogue.Start("talk.dialogue");
+        var first = stage.App.Cutscenes.Play(idle);
+        stage.App.Cutscenes.Play(idle);
+        Assert.True(first.IsOver);
+        Assert.Single(stage.Gui.Modals);
+        stage.App.Dialogue.Start("talk.dialogue");
+        var talk = stage.App.Dialogue.Start("talk.dialogue");
+        Assert.Same(talk, stage.App.Dialogue.Current);
+        Assert.Equal(2, stage.Gui.Modals.Count);
+        // By itself, the end of one can lead to the next.
+        talk.Stop();
+        Assert.NotNull(stage.App.Dialogue.Current);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_player_skips_a_cutscene_from_the_box_of_its_conversation(bool pointer)
+    {
+        using var stage = new Stage();
+        stage.Files["hi.dialogue"] = ":: start\n: One.\n: Two.";
+        var cutscene = stage.App.Cutscenes.Play(new CutsceneSettings { Steps = [new() { Action = CutsceneAction.Dialogue, Dialogue = "hi.dialogue" }, new() { Seconds = 60 }] });
+        stage.Step();
+        stage.Step();
+        var skip = Rows<Vultured.Ui.Button>(stage.App.Dialogue.Box!).Single(button => button.Text == "Skip");
+        Assert.True(skip.Visible);
+        if (pointer) stage.Click(skip);
+        else
+        {
+            stage.Press(GuiKey.Cancel);
+            Assert.False(cutscene.IsOver);
+            stage.Press(GuiKey.Cancel);
+        }
+        Assert.True(cutscene.IsOver);
+        Assert.Empty(stage.Gui.Modals);
+        // A talk of its own cannot be skipped.
+        stage.App.Dialogue.Start("hi.dialogue");
+        stage.Step();
+        Assert.DoesNotContain(Rows<Vultured.Ui.Button>(stage.App.Dialogue.Box!), button => button.Visible);
+    }
+
+    [Fact]
+    public void A_node_begins_its_cutscene_and_its_talk_and_a_shot_can_be_an_id()
+    {
+        using var stage = new Stage();
+        var shot = stage.Shot("Close", new(0, 5, 0));
+        stage.Files["id.dialogue"] = $":: start\n: Look. [shot: {shot.Id}]";
+        stage.Add("Both", new()
+        {
+            Cutscene = new() { PlayOnStart = true, BlockInput = false, Steps = [new() { Seconds = 60 }] },
+            Dialogue = new() { Asset = "id.dialogue", Trigger = DialogueTrigger.Appear },
+        });
+        stage.Step();
+        stage.Step();
+        Assert.NotNull(stage.App.Cutscenes.Current);
+        Assert.NotNull(stage.App.Dialogue.Current);
+        Assert.Equal(new(0, 5, 0), stage.Scene.MainCamera.Position);
+        Assert.Equal("", stage.Problems);
     }
 }

@@ -74,7 +74,21 @@ public sealed class Conversation
     /// <summary>Waits until the conversation is over: <c>await App.Dialogue.Start("Talk/guard.dialogue").Finished()</c>.</summary>
     public Task Finished() => _app.Until(() => IsOver);
 
+    /// <summary>The cutscene this is a step of, whose player may skip it.</summary>
+    internal Cutscene? Cutscene { get; set; }
+    internal StoryVoice? Voice => _voice;
+
     internal void Begin() => Run(_node, 0);
+
+    /// <summary>Says the line and the choices on the screen in another language, as far as the player had read.</summary>
+    internal void Translate()
+    {
+        if (IsOver || Line is not { } line) return;
+        var share = _shown / Math.Max(1, line.Text.Length);
+        Line = Compose(line.Source);
+        _shown = share * Line.Text.Length;
+        if (Choices.Count > 0) Choices = [.. Choices.Select(choice => Compose(choice.Source))];
+    }
 
     /// <summary>Shows the rest of the line, or goes on when all of it is there. It does nothing while a choice is on offer.</summary>
     public void Advance()
@@ -128,7 +142,10 @@ public sealed class Conversation
     }
 
     /// <summary>Ends the conversation where it is.</summary>
-    public void Stop()
+    public void Stop() => Stop(quiet: false);
+
+    /// <param name="quiet">Tells nobody.</param>
+    internal void Stop(bool quiet)
     {
         if (IsOver) return;
         State = ConversationState.Over;
@@ -136,7 +153,7 @@ public sealed class Conversation
         Choices = [];
         Hush();
         _shots.End();
-        _dialogues.RaiseEnded(this);
+        _dialogues.End(this, quiet);
     }
 
     private void Hush()
@@ -224,17 +241,19 @@ public sealed class Conversation
         var after = AfterChoices(_node, _next);
         var choices = new List<SpokenChoice>();
         for (var index = _next; index < after; index++)
-            if (_node.Steps[index] is DialogueChoice choice && Asset.Holds(choice, _read))
-            {
-                var key = Asset.KeyOf(choice);
-                choices.Add(new(Asset.Fill(_dialogues.Say(key, choice.Text), _read), key, choice));
-            }
+            if (_node.Steps[index] is DialogueChoice choice && Asset.Holds(choice, _read)) choices.Add(Compose(choice));
         if (choices.Count == 0) return false;
         _next = after;
         Choices = choices;
         State = ConversationState.Choosing;
         _dialogues.RaiseChoices(this);
         return true;
+    }
+
+    private SpokenChoice Compose(DialogueChoice choice)
+    {
+        var key = Asset.KeyOf(choice);
+        return new(Asset.Fill(_dialogues.Say(key, choice.Text), _read), key, choice);
     }
 
     private SpokenLine Compose(DialogueLine line)
@@ -260,10 +279,10 @@ public sealed class Conversation
         if (shot.Equals("none", StringComparison.OrdinalIgnoreCase)) _shots.End(line.Blend);
         else if (FindShot(_app.LoadedScene.Root, shot) is { } camera)
             _shots.Show(camera, line.Blend);
-        else Report(line, $"The scene has no Virtual camera on a node called '{shot}'.");
+        else Report(line, $"The scene has no Virtual camera on a node called '{shot}', or with that ID.");
     }
 
-    private static Node? FindShot(Node node, string name) => node.Name == name && node.Components?.VirtualCamera is not null ? node
+    private static Node? FindShot(Node node, string name) => node.Components?.VirtualCamera is not null && (node.Name == name || node.Id.ToString() == name) ? node
         : node.Children.Select(child => FindShot(child, name)).FirstOrDefault(found => found is not null);
 
     internal void Update(float seconds)

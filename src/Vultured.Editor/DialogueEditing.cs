@@ -24,6 +24,13 @@ internal static class DialogueEditing
 
     public static float HeightOf(DialogueNode node) => HeaderHeight + NodePadding * 2 + Math.Max(1, node.Steps.Count) * RowHeight;
 
+    /// <summary>The scroll that shows a node: the one there is while the node is in view, or the node in the middle.</summary>
+    public static Vector2 IntoView(Vector2 scroll, Vector2 view, Vector2 place, Vector2 size)
+    {
+        var (from, to) = (place + scroll, place + scroll + size);
+        return from.X >= 0 && from.Y >= 0 && to.X <= view.X && to.Y <= view.Y ? scroll : (view - size) / 2 - place;
+    }
+
     /// <summary>
     /// Where each node stands. Nodes without a place of their own go in columns by the number of links from the first one,
     /// below those that have one.

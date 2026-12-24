@@ -12,6 +12,7 @@ namespace Vultured;
 public sealed class DialogueBox : Dialog
 {
     private readonly ContinueArea _continue;
+    private readonly SkipButton _skip;
     private SpokenLine? _line;
     private IReadOnlyList<SpokenChoice> _offered = [];
 
@@ -29,6 +30,8 @@ public sealed class DialogueBox : Dialog
         Name = Column.Add(new Label { Style = LabelStyle.Title });
         Text = Column.Add(new TypewriterText());
         Choices = Column.Add(new Stack { Visible = false });
+        _skip = _continue.Add(new SkipButton(this) { HorizontalAlign = Align.End, VerticalAlign = Align.Start, Visible = false });
+        _skip.Clicked += () => Conversation.Cutscene?.Skip();
         MaxWidth = conversation.Settings.BoxWidth;
     }
 
@@ -69,13 +72,18 @@ public sealed class DialogueBox : Dialog
         }
         Text.Visible = Conversation.Line is not null && Conversation.Settings.Presentation == DialoguePresentation.Box;
         Name.Visible = Text.Visible && Name.Text.Length > 0;
+        _skip.Visible = Conversation.Cutscene is { CanSkip: true, IsSkipping: false };
+        if (_skip.Visible) _skip.Text = Conversation.Cutscene!.SkipLabel;
         if (Conversation.Choices != _offered)
         {
+            // The same choices in another language keep the one the player was at.
+            var at = Conversation.Choices.Select(choice => choice.Source).SequenceEqual(_offered.Select(choice => choice.Source))
+                ? Math.Max(0, Choices.Children.ToList().IndexOf(gui.Focused!)) : 0;
             _offered = Conversation.Choices;
             Choices.Clear();
             for (var index = 0; index < _offered.Count; index++) Choices.Add(new ChoiceButton(this, index, _offered[index].Text));
             Choices.Visible = _offered.Count > 0;
-            gui.SetFocus(_offered.Count > 0 ? Choices.Children[0] : _continue, _offered.Count > 0 && gui.FocusVisible);
+            gui.SetFocus(_offered.Count > 0 ? Choices.Children[at] : _continue, _offered.Count > 0 && gui.FocusVisible);
         }
         if (gui.Modals.Count == 0 || gui.Modals[^1] != this) return;
         // The pointer and the keys share one highlight, and a click beside the box does not lose it.
@@ -91,6 +99,24 @@ public sealed class DialogueBox : Dialog
         if (Conversation.State != ConversationState.Choosing || index >= Conversation.Choices.Count) return false;
         Conversation.Choose(index);
         return true;
+    }
+
+    /// <summary>The first press goes to the button, so that one press by mistake loses nothing.</summary>
+    private void OfferSkip(Gui gui)
+    {
+        if (_skip.Visible) gui.SetFocus(_skip, visible: true);
+    }
+
+    /// <summary>Skips the cutscene that the conversation belongs to.</summary>
+    private sealed class SkipButton(DialogueBox box) : Button
+    {
+        protected internal override bool OnKey(Gui gui, GuiKey key, bool shift)
+        {
+            if (key == GuiKey.Cancel) Click();
+            else if (key is GuiKey.Accept or GuiKey.Space) return base.OnKey(gui, key, shift);
+            else if (key is not (GuiKey.Next or GuiKey.Prev)) gui.SetFocus(box._offered.Count > 0 ? box.Choices.Children[0] : box._continue, visible: false);
+            return key is not (GuiKey.Next or GuiKey.Prev);
+        }
     }
 
     /// <summary>The box's whole surface: a press anywhere on it goes on.</summary>
@@ -116,6 +142,7 @@ public sealed class DialogueBox : Dialog
         protected internal override bool OnKey(Gui gui, GuiKey key, bool shift)
         {
             if (key is GuiKey.Accept or GuiKey.Space) box.Conversation.Advance();
+            else if (key == GuiKey.Cancel) box.OfferSkip(gui);
             // Nothing else takes the focus while a line is read.
             return key is not (GuiKey.Next or GuiKey.Prev);
         }
@@ -146,7 +173,7 @@ public sealed class DialogueBox : Dialog
             var at = new Vector2(Bounds.X + theme.ControlPadding.Left, Bounds.Y + (Bounds.Height - height * _lines.Lines.Count) / 2);
             foreach (var line in _lines.Lines)
             {
-                canvas.DrawText(line.Text, at, theme.FontSize, focused ? theme.TextOnAccent : theme.Text);
+                canvas.DrawText(line.Text, at with { X = _lines.Start(gui, line.Text, theme.FontSize, Bounds.X + theme.ControlPadding.Left, Bounds.Right - theme.ControlPadding.Right) }, theme.FontSize, focused ? theme.TextOnAccent : theme.Text);
                 at.Y += height;
             }
         }
@@ -159,6 +186,7 @@ public sealed class DialogueBox : Dialog
         protected internal override bool OnKey(Gui gui, GuiKey key, bool shift)
         {
             if (key is GuiKey.Accept or GuiKey.Space) return box.TryChoose(index);
+            if (key == GuiKey.Cancel) box.OfferSkip(gui);
             // Cancel would clear the focus, and there is nothing to go back to.
             return key is GuiKey.Cancel or GuiKey.Left or GuiKey.Right;
         }
@@ -204,7 +232,8 @@ public sealed class TypewriterText : Widget
             if (count <= 0) break;
             // Half of a pair of surrogates is no character.
             if (count < text.Length && char.IsHighSurrogate(text[count - 1])) count--;
-            canvas.DrawText(text[..count], at, size, gui.Fade(Color ?? gui.ActiveTheme.Text, this));
+            var part = text[..count];
+            canvas.DrawText(part, at with { X = _lines.Start(gui, part, size, Bounds.X, Bounds.Right) }, size, gui.Fade(Color ?? gui.ActiveTheme.Text, this));
             at.Y += gui.LineHeight(size);
         }
         if (!ShowsMore) return;
@@ -218,15 +247,23 @@ public sealed class TypewriterText : Widget
 internal sealed class WrappedText
 {
     private readonly TextBlock _block = new();
-    private (string Text, float Size, float Width, IFontMetrics Font)? _of;
+    private (string Text, float Size, float Width, IFontMetrics Font, int Version)? _of;
 
     /// <summary>Each line with the place of its first character in the text, and its width.</summary>
     public List<(string Text, int Start, float Width)> Lines { get; } = [];
 
+    /// <summary>Whether the text begins at the right.</summary>
+    public bool RightToLeft { get; private set; }
+
+    /// <summary>Where a line, or its first characters, is drawn between two edges.</summary>
+    public float Start(Gui gui, string line, float size, float left, float right) => RightToLeft ? right - gui.MeasureText(line, size).X : left;
+
     public void Wrap(Gui gui, string text, float size, float width)
     {
-        if (_of == (text, size, width, gui.Font)) return;
-        _of = (text, size, width, gui.Font);
+        var of = (text, size, width, gui.Font, gui.Font.Version);
+        if (_of == of) return;
+        _of = of;
+        RightToLeft = TextDirection.IsRightToLeft(text);
         Lines.Clear();
         var paragraph = 0;
         foreach (var part in text.Split('\n'))

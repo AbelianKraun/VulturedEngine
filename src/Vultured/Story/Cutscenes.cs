@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using Vultured.Animation;
 using Vultured.Ui;
@@ -55,15 +56,21 @@ public sealed class Cutscene
         Hurry();
     }
 
+    internal bool IsSkipping => _skipping;
+    internal string SkipLabel => _owner.SkipLabel;
+
     /// <summary>Ends it where it is.</summary>
-    public void Stop()
+    public void Stop() => Stop(quiet: false);
+
+    /// <param name="quiet">Tells nobody.</param>
+    internal void Stop(bool quiet)
     {
         if (IsOver) return;
         IsOver = true;
         foreach (var running in _running.ToArray()) running.Cancel();
         _running.Clear();
         _shots.End();
-        _owner.RaiseEnded(this);
+        _owner.End(this, quiet);
     }
 
     internal void Update(float seconds)
@@ -134,7 +141,7 @@ public sealed class Cutscene
                     var talk = step.Dialogue is { Length: > 0 } asset
                         ? dialogue.Start(asset, step.StartAt, node, (node?.Components?.Dialogue ?? new()) with { StartAt = null })
                         : dialogue.Start(node ?? throw new ArgumentException("choose a dialogue file."));
-                    return new Talking(talk);
+                    return new Talking(this, talk);
                 }
                 catch (Exception error) when (error is ArgumentException or IOException or InvalidDataException or KeyNotFoundException or UnauthorizedAccessException)
                 {
@@ -143,10 +150,38 @@ public sealed class Cutscene
             case CutsceneAction.Fade:
                 _owner.Fade(step.Cover, _skipping ? 0 : step.Seconds, step.Color);
                 return new Pause(step.Seconds, () => _owner.Fade(step.Cover, 0, step.Color));
+            case CutsceneAction.Parameter:
+                if (node is null || _story.AnimatorOf(node) is not { } driven) return Fail(step, "the node has no running Animator.");
+                try { Set(driven, step); }
+                catch (ArgumentException error) { return Fail(step, error.Message); }
+                if (step.State is not { Length: > 0 } state) return null;
+                if (driven.StateMachine is not { } machine || !machine.Has(state)) return Fail(step, $"the animator has no state '{state}' to wait for.");
+                return new Entering(machine, state, () => Fail(step, $"the animator has not come to the state '{state}' yet."));
             default:
                 if (step.Event is not { Length: > 0 } name) return Fail(step, "give the event a name.");
                 _owner.RaiseEvent(new(name, step.Argument ?? "", node));
                 return null;
+        }
+    }
+
+    /// <summary>Gives a parameter of the controller its value: a trigger needs none.</summary>
+    private static void Set(Animator animator, CutsceneStep step)
+    {
+        if (step.Parameter is not { Length: > 0 } name)
+        {
+            if (step.State is { Length: > 0 }) return;
+            throw new ArgumentException("name a parameter or a state.");
+        }
+        var value = step.Value?.Trim() ?? "";
+        switch (animator.ParameterKind(name))
+        {
+            case null: throw new ArgumentException($"the controller has no parameter '{name}'.");
+            case AnimatorParameterKind.Trigger: animator.SetTrigger(name); break;
+            case AnimatorParameterKind.Bool when value.Length == 0: animator.SetBool(name, true); break;
+            case AnimatorParameterKind.Bool when bool.TryParse(value, out var on): animator.SetBool(name, on); break;
+            case AnimatorParameterKind.Int when int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var whole): animator.SetInt(name, whole); break;
+            case AnimatorParameterKind.Float when float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && float.IsFinite(number): animator.SetFloat(name, number); break;
+            case var kind: throw new ArgumentException($"'{value}' is no value for the {kind.ToString()!.ToLowerInvariant()} '{name}'.");
         }
     }
 
@@ -238,6 +273,26 @@ public sealed class Cutscene
         }
     }
 
+    /// <summary>Waits until a controller is in a state.</summary>
+    private sealed class Entering(AnimatorStateMachine machine, string state, Action late) : Running
+    {
+        private const float Patience = 10;
+        private float _age;
+
+        public override bool Update(float seconds)
+        {
+            if (machine.IsIn(state)) return true;
+            if (_age <= Patience && (_age += seconds) > Patience) late();
+            return false;
+        }
+
+        public override bool Finish()
+        {
+            if (!machine.IsIn(state)) machine.Play(state);
+            return true;
+        }
+    }
+
     private sealed class Saying : Running
     {
         private readonly Subtitle _subtitle;
@@ -246,11 +301,11 @@ public sealed class Cutscene
 
         public Saying(SceneStory story, CutsceneStep step)
         {
-            var text = step.Key is { Length: > 0 } key ? story.Dialogue.Say(key, step.Text ?? "") : step.Text ?? "";
-            _subtitle = story.Subtitles.Show(text, float.PositiveInfinity, step.Speaker, step.Color == Vector3.Zero ? Vector3.One : step.Color);
+            _subtitle = story.Subtitles.Show(step.Text ?? "", float.PositiveInfinity, step.Speaker, step.Color == Vector3.Zero ? Vector3.One : step.Color,
+                step.Key is { Length: > 0 } key ? key : null);
             _subtitle.Always = step.Voice is not { Length: > 0 };
             _voice = step.Voice is { Length: > 0 } voice ? StoryVoice.Play(story.App, voice) : null;
-            _left = step.Seconds > 0 ? step.Seconds : _voice is null ? Subtitles.ReadingTime(text) : 0;
+            _left = step.Seconds > 0 ? step.Seconds : _voice is null ? Subtitles.ReadingTime(_subtitle.Text) : 0;
         }
 
         public override bool Update(float seconds)
@@ -274,11 +329,15 @@ public sealed class Cutscene
         }
     }
 
-    private sealed class Talking(Conversation talk) : Running
+    private sealed class Talking : Running
     {
-        public override bool Update(float seconds) => talk.IsOver;
-        public override bool Finish() => talk.Skip();
-        public override void Cancel() => talk.Stop();
+        private readonly Conversation _talk;
+
+        public Talking(Cutscene cutscene, Conversation conversation) => (_talk = conversation).Cutscene = cutscene;
+
+        public override bool Update(float seconds) => _talk.IsOver;
+        public override bool Finish() => _talk.Skip();
+        public override void Cancel() => _talk.Stop();
     }
 }
 
@@ -308,7 +367,7 @@ public sealed class Cutscenes
     internal string SkipLabel => _story.Dialogue.Say(SkipKey, SkipText);
 
     public event Action<Cutscene> Started { add => _started.Add(value); remove => _started.Remove(value); }
-    /// <summary>It is over: played to the end, skipped or stopped.</summary>
+    /// <summary>It is over: played to the end, skipped or stopped. One that a handler plays gives way when this one ended for another.</summary>
     public event Action<Cutscene> Ended { add => _ended.Add(value); remove => _ended.Remove(value); }
     /// <summary>A Call step ran. The scripts of the step's node get the same as <see cref="Behaviour.OnStoryEvent"/>, before.</summary>
     public event Action<StoryEvent> EventRaised { add => _event.Add(value); remove => _event.Remove(value); }
@@ -329,7 +388,7 @@ public sealed class Cutscenes
     {
         ArgumentNullException.ThrowIfNull(settings);
         settings.Validate();
-        Current?.Stop();
+        End();
         var cutscene = Current = new(this, _story, settings.Steps, node, settings);
         if (settings.BlockInput && _story.Gui is { } gui)
         {
@@ -374,7 +433,14 @@ public sealed class Cutscenes
         _event.Raise(raised);
     }
 
-    internal void RaiseEnded(Cutscene cutscene)
+    /// <summary>Ends the cutscene that plays, and any that a handler of <see cref="Ended"/> plays instead.</summary>
+    private void End()
+    {
+        Current?.Stop();
+        while (Current is { } another) another.Stop(quiet: true);
+    }
+
+    internal void End(Cutscene cutscene, bool quiet)
     {
         if (_screen is { } screen && screen.Cutscene == cutscene)
         {
@@ -383,7 +449,7 @@ public sealed class Cutscenes
             _story.ReleaseCursor(screen);
         }
         if (Current == cutscene) Current = null;
-        _ended.Raise(cutscene);
+        if (!quiet) _ended.Raise(cutscene);
     }
 
     internal void Update(float seconds, float real)
@@ -401,7 +467,7 @@ public sealed class Cutscenes
 
     internal void Close()
     {
-        Current?.Stop();
+        End();
         Cover = 0;
     }
 
@@ -449,6 +515,7 @@ internal sealed class CutsceneScreen : Dialog
     public void Update(Gui gui, float seconds)
     {
         if (gui.Modals.Count == 0 || gui.Modals[^1] != this) return;
+        if (_skip.Visible) _skip.Text = _owner.SkipLabel;
         if (_skip.Visible && (_left -= seconds) <= 0) _skip.Visible = false;
         if (gui.Focused is null) gui.SetFocus(Children[0], visible: false);
     }

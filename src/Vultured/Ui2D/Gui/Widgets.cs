@@ -30,15 +30,16 @@ public class Label : Widget
     protected internal override void Draw(Gui gui, IGuiCanvas canvas)
     {
         var color = Color ?? (Style == LabelStyle.Muted ? gui.ActiveTheme.TextMuted : gui.ActiveTheme.Text);
+        // Alignment inside the bounds needs a box as wide as them; wrapping needs it too.
+        var box = Wrap || TextAlign != TextAlign.Left ? Bounds.Width : float.PositiveInfinity;
         var x = TextAlign switch
         {
             TextAlign.Center => Bounds.Center.X,
             TextAlign.Right => Bounds.Right,
+            // A text written from right to left starts at the right.
+            _ when !Wrap && TextDirection.IsRightToLeft(Text) => Bounds.Right - gui.MeasureText(Text, Size(gui)).X,
             _ => Bounds.X,
         };
-        // Alignment inside the bounds needs a box as wide as them; wrapping needs it too.
-        // A line written from right to left starts at the right of them; the half pixel keeps a tight box from wrapping it.
-        var box = Wrap || TextAlign != TextAlign.Left ? Bounds.Width : TextShaping.IsSimple(Text) ? float.PositiveInfinity : Bounds.Width + 0.5f;
         canvas.DrawText(Text, new Vector2(x, Bounds.Y), Size(gui), gui.Fade(color, this), TextAlign, box);
     }
 }

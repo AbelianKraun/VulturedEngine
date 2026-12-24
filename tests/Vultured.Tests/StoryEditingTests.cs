@@ -225,4 +225,12 @@ public sealed class StoryEditingTests : IDisposable
         document.Sync(held: false);
         Assert.Equal(2, document.Unread);
     }
+
+    [Fact]
+    public void The_graph_scrolls_only_to_a_node_that_is_out_of_view()
+    {
+        Vector2 view = new(400, 300), size = new(200, 100);
+        Assert.Equal(new(10, 10), DialogueEditing.IntoView(new(10, 10), view, new(50, 50), size));
+        Assert.Equal(new(-900, 100), DialogueEditing.IntoView(new(10, 10), view, new(1000, 0), size));
+    }
 }

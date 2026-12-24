@@ -13,7 +13,7 @@ public sealed partial class SettingsMenu
     private void AddOwnSections()
     {
         var display = new SettingsSection(this, Display) { Resetting = _window.Reset };
-        _sections.AddRange([display, new(this, Audio), new(this, Controls), new(this, Accessibility)]);
+        _sections.AddRange([display, new(this, Audio), new(this, Controls), new(this, Accessibility), new(this, Language) { Label = "Language and subtitles" }]);
         AddDisplay(display);
 
         var controls = Section(Controls);
@@ -27,7 +27,7 @@ public sealed partial class SettingsMenu
             () => _options.ToggleHolds, on => _options.ToggleHolds = on, () => _options.ToggleHolds = _options.Defaults.ToggleHolds), "One press holds, the next one lets go"));
 
         AddAccessibility(Section(Accessibility));
-        AddSubtitles(Section(Accessibility));
+        AddLanguage(Section(Language));
     }
 
     private void AddDisplay(SettingsSection display)
@@ -78,9 +78,6 @@ public sealed partial class SettingsMenu
             row.Unavailable = () => _options.AutoQuality ? null : "Turn automatic quality on first";
             return row;
         });
-
-        display.Offer("display.language", () => this.ChoiceRow("display.language", "Language", () => [.. _localization.Languages.Select(_localization.NameOf)],
-            () => _localization.Languages.ToList().IndexOf(_localization.Language), index => _localization.Language = _localization.Languages[index]));
 
         List<int> Targets() => TargetRates.Contains(_options.TargetFrameRate) ? [.. TargetRates] : [.. TargetRates.Append(_options.TargetFrameRate).Order()];
 
@@ -168,7 +165,7 @@ public sealed partial class SettingsMenu
             audio.Keep(BusPrefix, keys);
         }
         if (_sections.Find(section => section.Name == Controls) is { } controls) FollowActions(controls);
-        if (_sections.Find(section => section.Name == Display) is { } display) Show(display, "display.language", _localization.Languages.Count > 1);
+        if (_sections.Find(section => section.Name == Language) is { } language) Show(language, "language.language", _localization.Languages.Count > 1);
     }
 
     /// <summary>Shows a row while it applies to something. One the game hid stays hidden.</summary>

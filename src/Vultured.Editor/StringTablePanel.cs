@@ -17,8 +17,9 @@ internal sealed partial class EditorApp
     private string? _stringKey;
     private string _newString = "", _stringName = "", _newLanguage = "", _tableFile = "";
     private bool _overwriteTableFile;
-    /// <summary>The cell that is being typed in. Its text goes to the file when it is left.</summary>
-    private (StringRow Row, string Column, string Text)? _cell;
+    /// <summary>The cell that is being typed in. Its text goes to the file when it is left or no longer drawn.</summary>
+    private StringCell? _cell;
+    private bool _cellHeld;
 
     /// <summary>The language the scene view, the GUI layout and Play show, or null for the one the game starts in.</summary>
     private string? _previewLanguage;
@@ -53,6 +54,31 @@ internal sealed partial class EditorApp
 
     private void DrawStrings()
     {
+        _cellHeld = false;
+        DrawStringsWindow();
+        if (!_cellHeld) Try(CommitStringCell);
+    }
+
+    /// <summary>Writes the text of the cell that was typed in.</summary>
+    private void CommitStringCell()
+    {
+        if (_cell is not { } cell) return;
+        _cell = null;
+        try
+        {
+            using var locked = _project.Lock();
+            // Something else may have written the file since the window read it.
+            var table = _assets.ReadStringTable(cell.Table);
+            if (!StringTableEditing.Apply(table, cell)) return;
+            _assets.WriteStringTable(cell.Table, table, overwrite: true);
+            _table = null;
+            _scanProject = true;
+        }
+        catch (Exception error) when (error is ArgumentException or IOException or InvalidDataException or KeyNotFoundException or UnauthorizedAccessException) { Report(error.Message, error: true); }
+    }
+
+    private void DrawStringsWindow()
+    {
         if (!_stringsOpen) return;
         if (_assetsDockId != 0) ImGui.SetNextWindowDockID(_assetsDockId, ImGuiCond.FirstUseEver);
         else ImGui.SetNextWindowSize(new Vector2(900, 360) * Scale, ImGuiCond.FirstUseEver);
@@ -78,7 +104,7 @@ internal sealed partial class EditorApp
         }
         if (_tableKey is null || !tables.Contains(_tableKey)) (_tableKey, _table) = (tables[0], null);
         var stamp = File.GetLastWriteTimeUtc(_assets.TextureFile(_tableKey));
-        if (_table is null || stamp != _tableStamp && _cell is null)
+        if (_table is null || stamp != _tableStamp)
         {
             _tableStamp = stamp;
             try { _table = _assets.ReadStringTable(_tableKey); }
@@ -119,7 +145,7 @@ internal sealed partial class EditorApp
         ImGui.SetNextItemWidth(170 * Scale);
         if (!EditorWidgets.BeginCombo("##table", Path.GetFileName(_tableKey!))) return;
         foreach (var key in tables)
-            if (EditorWidgets.SelectionRow(key, key == _tableKey)) (_tableKey, _table, _stringKey, _cell) = (key, null, null, null);
+            if (EditorWidgets.SelectionRow(key, key == _tableKey)) (_tableKey, _table, _stringKey) = (key, null, null);
         ImGui.EndCombo();
     }
 
@@ -199,19 +225,25 @@ internal sealed partial class EditorApp
 
     private void DrawStringCell(StringRow row, string language)
     {
-        var editing = _cell is { } cell && cell.Row == row && cell.Column == language;
-        var text = editing ? _cell!.Value.Text : StringTableEditing.ToLine(row[language] ?? "");
+        var editing = _cell?.Is(_tableKey!, row, language) == true;
+        var text = editing ? _cell!.Text : StringTableEditing.ToLine(row[language] ?? "");
         ImGui.SetNextItemWidth(-1);
         if (EditorWidgets.InputTextWithHint($"##{language}", row.IsAsset ? "Asset path" : "Missing", ref text, TextCapacity))
         {
-            _cell = (row, language, text);
+            _cell = new(_tableKey!, row.Key, row.Plural, language, text);
+            editing = true;
             if (EditorFonts.Include(text)) Ui.ReloadFonts();
         }
         if (ImGui.IsItemActivated()) SelectString(row.Key);
         if (row.IsAsset && DropAsset() is { } dropped) EditStrings(() => row[language] = dropped);
-        if (!ImGui.IsItemDeactivated() || !editing) return;
-        _cell = null;
-        if (!ImGui.IsKeyPressed(ImGuiKey.Escape)) EditStrings(() => row[language] = StringTableEditing.FromLine(text));
+        if (editing) HoldStringCell();
+    }
+
+    /// <summary>Keeps the text of the cell just drawn until the cell is left. Escape gives it up.</summary>
+    private void HoldStringCell()
+    {
+        _cellHeld = !ImGui.IsItemDeactivated();
+        if (!_cellHeld && ImGui.IsKeyPressed(ImGuiKey.Escape)) _cell = null;
     }
 
     private unsafe string? DropAsset()
@@ -272,14 +304,15 @@ internal sealed partial class EditorApp
         ImGui.SameLine();
         if (EditorWidgets.Toolbar(EditorIcon.X, "Close")) _stringKey = null;
         ImGui.SameLine();
-        var comment = _cell is { Column: "" } typed ? typed.Text : rows[0].Comment ?? "";
+        var typed = _cell?.Is(_tableKey!, rows[0], "") == true;
+        var comment = typed ? _cell!.Text : rows[0].Comment ?? "";
         ImGui.SetNextItemWidth(-1);
-        if (EditorWidgets.InputTextWithHint("##comment", "Note for translators", ref comment, 1024)) _cell = (rows[0], "", comment);
-        if (ImGui.IsItemDeactivated() && _cell is { Column: "" })
+        if (EditorWidgets.InputTextWithHint("##comment", "Note for translators", ref comment, 1024))
         {
-            _cell = null;
-            EditStrings(() => rows[0].Comment = comment.Length == 0 ? null : comment);
+            _cell = new(_tableKey!, key, rows[0].Plural, "", comment);
+            typed = true;
         }
+        if (typed) HoldStringCell();
         // The grid shows a text on one line and as it is stored; this is how the game shows it.
         var language = _previewLanguage is { } wanted && table.HasLanguage(wanted) ? wanted : table.Languages.FirstOrDefault();
         if (language is not null && rows[^1][language] is { } shown && !rows[0].IsAsset) ImGui.TextWrapped($"{language}: {shown}");

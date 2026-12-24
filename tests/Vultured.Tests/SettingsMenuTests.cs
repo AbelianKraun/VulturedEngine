@@ -268,7 +268,7 @@ public sealed class SettingsMenuTests
         next.Menu.Open();
         next.Step();
         Assert.Null(next.Menu.Find("display.quality"));
-        Assert.Equal([SettingsMenu.Display, SettingsMenu.Controls, SettingsMenu.Accessibility, "Gameplay"], next.Menu.Sections.Select(section => section.Name));
+        Assert.Equal([SettingsMenu.Display, SettingsMenu.Controls, SettingsMenu.Accessibility, SettingsMenu.Language, "Gameplay"], next.Menu.Sections.Select(section => section.Name));
     }
 
     [Fact]

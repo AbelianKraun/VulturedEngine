@@ -54,7 +54,7 @@ internal static class StoryEditing
     /// <summary>What a step of each kind uses, besides the action itself.</summary>
     public static bool Uses(CutsceneAction action, string field) => field switch
     {
-        nameof(CutsceneStep.Seconds) => action is not (CutsceneAction.Dialogue or CutsceneAction.Call),
+        nameof(CutsceneStep.Seconds) => action is not (CutsceneAction.Dialogue or CutsceneAction.Call or CutsceneAction.Parameter),
         nameof(CutsceneStep.WaitForEnd) => action is not (CutsceneAction.Wait or CutsceneAction.Call),
         nameof(CutsceneStep.TargetNode) => action is not (CutsceneAction.Wait or CutsceneAction.Fade),
         nameof(CutsceneStep.ToNode) => action == CutsceneAction.Move,
@@ -64,6 +64,7 @@ internal static class StoryEditing
         nameof(CutsceneStep.Speaker) or nameof(CutsceneStep.Text) or nameof(CutsceneStep.Key) or nameof(CutsceneStep.Voice) => action == CutsceneAction.Line,
         nameof(CutsceneStep.Cover) => action == CutsceneAction.Fade,
         nameof(CutsceneStep.Color) => action is CutsceneAction.Fade or CutsceneAction.Line,
+        nameof(CutsceneStep.Parameter) or nameof(CutsceneStep.Value) or nameof(CutsceneStep.State) => action == CutsceneAction.Parameter,
         nameof(CutsceneStep.Event) or nameof(CutsceneStep.Argument) => action == CutsceneAction.Call,
         _ => true,
     };
@@ -77,6 +78,7 @@ internal static class StoryEditing
         CutsceneAction.Line => $"Line: {step.Text ?? "…"}",
         CutsceneAction.Dialogue => $"Dialogue: {(step.Dialogue is { } key ? Path.GetFileNameWithoutExtension(key) : nameOf(step.TargetNode) ?? "this node's")}",
         CutsceneAction.Fade => step.Cover > 0 ? "Fade out" : "Fade in",
+        CutsceneAction.Parameter => $"Animator: {string.Join(", then ", new[] { step.Parameter is { Length: > 0 } name ? step.Value is { Length: > 0 } value ? $"{name} = {value}" : name : null, step.State is { Length: > 0 } state ? $"wait for {state}" : null }.OfType<string>().DefaultIfEmpty("…"))}",
         CutsceneAction.Call => $"Call: {step.Event ?? "…"}",
         _ => FormattableString.Invariant($"Wait {step.Seconds:0.##} s"),
     };
@@ -107,7 +109,7 @@ internal static class StoryScan
     public static IEnumerable<Problem> Links(Scene scene, Dictionary<string, DialogueAsset> dialogues)
     {
         var nodes = SceneEditing.Traverse(scene.Root).ToArray();
-        var shots = nodes.Where(node => node.Components?.VirtualCamera is not null).Select(node => node.Name).ToHashSet(StringComparer.Ordinal);
+        var shots = nodes.Where(node => node.Components?.VirtualCamera is not null).SelectMany(node => new[] { node.Name, node.Id.ToString() }).ToHashSet(StringComparer.Ordinal);
         var ids = nodes.ToDictionary(node => node.Id.ToString());
         foreach (var node in nodes)
         {
@@ -138,7 +140,8 @@ internal static class StoryScan
             {
                 case CutsceneAction.Shot when step.TargetNode is not null && target.Components?.VirtualCamera is null: yield return $"'{target.Name}' has no Virtual camera."; break;
                 case CutsceneAction.Move when step.ToNode is null || !ids.ContainsKey(step.ToNode): yield return "choose the node to move to."; break;
-                case CutsceneAction.Animate when target.Components?.Animator is null: yield return $"'{target.Name}' has no Animator."; break;
+                case CutsceneAction.Parameter when string.IsNullOrEmpty(step.Parameter) && string.IsNullOrEmpty(step.State): yield return "name a parameter of the controller, or a state to wait for."; break;
+                case CutsceneAction.Animate or CutsceneAction.Parameter when target.Components?.Animator is null: yield return $"'{target.Name}' has no Animator."; break;
                 case CutsceneAction.Line when string.IsNullOrEmpty(step.Text): yield return "the line has no text."; break;
                 case CutsceneAction.Call when string.IsNullOrEmpty(step.Event): yield return "name the event to call."; break;
                 case CutsceneAction.Dialogue when step.Dialogue is { Length: > 0 } asset:
@@ -154,7 +157,7 @@ internal static class StoryScan
             if (string.IsNullOrEmpty(asset) || !dialogues.TryGetValue(asset, out var dialogue)) yield break;
             if (!string.IsNullOrEmpty(start) && dialogue.Node(start) is null) yield return $"{asset} has no node '{start}' to start at.";
             foreach (var shot in dialogue.Nodes.SelectMany(each => each.Steps).OfType<DialogueLine>().Select(line => line.Shot).OfType<string>().Distinct())
-                if (shot != "none" && !shots.Contains(shot)) yield return $"{asset} shows the camera '{shot}', and the scene has no Virtual camera on a node of that name.";
+                if (shot != "none" && !shots.Contains(shot)) yield return $"{asset} shows the camera '{shot}', and the scene has no Virtual camera on a node of that name or ID.";
         }
 
         static Problem At(Node node, string message, LogLevel level = LogLevel.Error) =>

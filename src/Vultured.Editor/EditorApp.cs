@@ -143,6 +143,8 @@ internal sealed partial class EditorApp : Application
         }
         Window.Closing += () =>
         {
+            Try(CommitStringCell);
+            Try(() => _dialogue?.Sync(held: false));
             if (!_automated && !_allowClose)
             {
                 CommitTransformDrag();
@@ -625,6 +627,8 @@ internal sealed partial class EditorApp : Application
         _play?.Dispose();
         _play = null;
         _playProblems.Player = null;
+        // The game took the fonts of its session with it.
+        _previewTextsSource = null;
         // Behaviours may have captured the cursor; the editor takes it back whatever they did.
         _playInput?.Dispose();
         _playInput = null;

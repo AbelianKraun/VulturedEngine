@@ -28,7 +28,7 @@ Only `key` and one language are required. Separate the cells with commas, semico
 }
 ```
 
-Export a table to see how JSON writes plural forms, assets and comments.
+A key with a comment or assets has them in an object of its own: `"menu.logo": { "asset": { "en": "logo.png" }, "comment": "Title screen" }`. The editor writes the strings as a list of such objects, each with its `key`.
 
 A language is a code such as `en`, `pt-BR` or `zh-Hans`. A missing text comes from the language without its region, then from the language the game is written in, which is the first column unless the project says otherwise. A key that is nowhere shows as itself and is logged once.
 
@@ -73,7 +73,7 @@ A new player starts in the language of the computer when the game has it. A save
 
 ### The settings menu
 
-The [settings menu](PLAYER_SETTINGS.md) has a **Language** row under **Display** when the tables have more than one language. To translate the menu itself, add keys to a table: `settings.title`, `settings.reset` and `settings.close`, `settings.section.Display` for a page, and for a row its key, such as `settings.display.language`, with `.hint`, `.button`, or `.0`, `.1` and so on for its choices. What has no key stays in English.
+The [settings menu](PLAYER_SETTINGS.md) has a **Language and subtitles** page, with a **Language** row when the tables have more than one language. To translate the menu itself, add keys to a table: `settings.title`, `settings.reset` and `settings.close`, `settings.section.Display` for a page, and for a row its key, such as `settings.language.language`, with `.hint`, `.button`, or `.0`, `.1` and so on for its choices. What has no key stays in English.
 
 ## Work in the editor
 

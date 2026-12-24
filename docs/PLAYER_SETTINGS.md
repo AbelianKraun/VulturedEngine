@@ -30,6 +30,7 @@ Without a script, add a **UI widget** component and choose the kind **SettingsBu
 | **Audio** | The player's volume of every bus of the [mixer](AUDIO.md), also the ones you added |
 | **Controls** | Sensitivity, inverted look, toggled holds, and the bindings of every [input action](INPUT.md) |
 | **Accessibility** | Text size, high contrast, colour filter and its strength, camera shake and motion blur |
+| **Language and subtitles** | The [language](LOCALIZATION.md), when there is more than one, and [subtitles](DIALOGUE.md#subtitles) with their size, background and speaker names |
 
 A change takes effect at once and stays with the [player's settings](SAVES.md#keep-the-players-settings), which the next start applies before the first script runs. **Reset page** puts back the defaults of the page. A row that cannot do anything now is faded and says why, such as the resolution in borderless fullscreen.
 

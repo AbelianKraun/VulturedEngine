@@ -209,8 +209,6 @@ internal sealed partial class BrowserSession : IDisposable
     private readonly PlayerOptions _options = new();
     private readonly SettingsMenu _menu;
     private readonly Localization _localization = new();
-    /// <summary>The World Text components that show a key of the string tables.</summary>
-    private readonly List<(Scene Scene, WorldText Text, string Key)> _keyedTexts = [];
     private readonly Captures _captures;
     private readonly PhotoMode _photo;
     internal WebCaptures CaptureHost { get; }
@@ -502,7 +500,7 @@ internal sealed partial class BrowserSession : IDisposable
             scene.WorldTexts.Add(text);
             if (settings.TextKey is not { } key) continue;
             text.Text = _localization.Text(key);
-            _keyedTexts.Add((scene, text, key));
+            text.Key = key;
         }
     }
 
@@ -511,10 +509,12 @@ internal sealed partial class BrowserSession : IDisposable
     {
         // A script can choose the language while its scene is still starting.
         foreach (var item in _activating is { App: not null } starting ? _running.Values.Append(starting) : _running.Values)
+        {
             foreach (var (node, widget) in item.App.ComponentWidgets)
                 if (node.Components?.Widget is { HasKeys: true } settings) SceneWidgets.Localize(widget, settings, key => PackageImage(key), texts);
-        _keyedTexts.RemoveAll(static entry => !entry.Scene.WorldTexts.Contains(entry.Text));
-        foreach (var (_, text, key) in _keyedTexts) text.Text = texts.Text(key);
+            foreach (var text in item.Scene.WorldTexts)
+                if (text.Key is { } key) text.Text = texts.Text(key);
+        }
     }
 
     /// <summary>The language the browser is set to.</summary>

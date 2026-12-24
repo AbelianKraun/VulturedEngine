@@ -175,9 +175,10 @@ public sealed class LocalizationTests
         using var input = new InputActions(new ScriptedInput(""));
         var options = new PlayerOptions();
         var menu = new SettingsMenu(gui, options, new GameWindow(new DetachedWindow(), null, null), null, input, localization: texts);
-        menu.Open();
+        menu.Open(SettingsMenu.Language);
         gui.Update(new(), new Vector2(1280, 720), 0);
-        var choice = Widgets(gui.Modals[0]).OfType<SettingsRowView>().Single(view => view.Row.Key == "display.language");
+        Assert.Contains(Widgets(gui.Modals[0]).OfType<SettingsRowView>(), view => view.Row.Key == "language.subtitles");
+        var choice = Widgets(gui.Modals[0]).OfType<SettingsRowView>().Single(view => view.Row.Key == "language.language");
         Assert.Contains("Deutsch", Widgets(choice).OfType<Select>().Single().Options);
 
         texts.Language = "de";
@@ -252,4 +253,94 @@ public sealed class LocalizationTests
     [InlineData("pt-BR", 0, PluralForm.One)]
     [InlineData("pt-PT", 0, PluralForm.Other)]
     public void Numbers_take_the_plural_form_of_Unicode_CLDR(string language, double count, PluralForm form) => Assert.Equal(form, PluralRules.Of(language, count));
+
+    [Fact]
+    public void The_json_of_the_guide_is_a_table_and_other_shapes_are_mistakes()
+    {
+        var guide = File.ReadAllText(Path.Combine(WebPlayerApiTests.RepositoryRoot(), "docs", "LOCALIZATION.md"));
+        var start = guide.IndexOf("```json", StringComparison.Ordinal) + 7;
+        var table = StringTable.ParseJson(guide[start..guide.IndexOf("```", start, StringComparison.Ordinal)]);
+        Assert.Equal("Spielen", table.Find("menu.play")[0]["de"]);
+
+        table = StringTable.ParseJson("""
+            { "languages": ["en"], "strings": {
+                "coins": { "en": { "one": "{count} coin", "other": "{count} coins" } },
+                "logo": { "asset": { "en": "logo.png" }, "comment": "Title screen" } } }
+            """);
+        Assert.Equal(("{count} coin", true, "Title screen"), (table.Find("coins")[0]["en"], table.Find("logo")[0].IsAsset, table.Find("logo")[0].Comment));
+        Assert.Throws<InvalidDataException>(() => StringTable.ParseJson("""{ "languages": ["en"], "strings": "menu.play" }"""));
+        Assert.Throws<InvalidDataException>(() => StringTable.ParseJson("""{ "languages": ["en"], "strings": { "menu.play": "Play" } }"""));
+    }
+
+    [Fact]
+    public void Tables_that_come_later_bring_the_language_that_was_wanted()
+    {
+        var saved = new SaveSection([]);
+        var texts = Started("de");
+        Assert.Equal("en", texts.Language);
+        texts.Add("shop", StringTable.ParseCsv(Shop));
+        Assert.Equal("de", texts.Language);
+        texts.Language = "pl";
+        // A level takes its texts with it, and the next one brings others.
+        texts.Remove("shop");
+        texts.Add("cave", StringTable.ParseCsv("key,en,ar\ncave,Cave,كهف"));
+        Assert.Equal("en", texts.Language);
+        texts.Add("shop", StringTable.ParseCsv(Shop));
+        Assert.Equal("pl", texts.Language);
+
+        var next = Started("de");
+        next.Add("shop", StringTable.ParseCsv(Shop));
+        Assert.Equal("pl", next.Language);
+
+        Localization Started(string system)
+        {
+            var started = new Localization();
+            started.Start(null, null, () => saved, system);
+            return started;
+        }
+    }
+
+    [Fact]
+    public void A_language_changes_in_a_settings_menu_that_a_game_restyled()
+    {
+        var texts = Game();
+        var gui = new Gui(new MonospaceMetrics());
+        using var input = new InputActions(new ScriptedInput(""));
+        var menu = new SettingsMenu(gui, new PlayerOptions(), new GameWindow(new DetachedWindow(), null, null), null, input, localization: texts);
+        menu.Built += dialog =>
+        {
+            dialog.Buttons.Clear();
+            dialog.Buttons.Add(new Label("Own"));
+        };
+        menu.Open();
+        texts.Language = "de";
+        Assert.True(menu.IsOpen);
+    }
+
+    [Fact]
+    public void A_label_keeps_a_text_of_another_writing_on_one_line()
+    {
+        var canvas = new Drawn();
+        var gui = new Gui(new MonospaceMetrics());
+        var latin = gui.Root.Add(new Label("Hello 世界 and all") { Width = 40 });
+        var arabic = gui.Root.Add(new Label("متجر الأسلحة") { Width = 400 });
+        gui.Update(new(), new Vector2(1280, 720), 0);
+        gui.Draw(canvas);
+        var (text, x, width) = canvas.Texts.Single(entry => entry.Text == latin.Text);
+        Assert.Equal((latin.Bounds.X, float.PositiveInfinity), (x, width));
+        (text, x, width) = canvas.Texts.Single(entry => entry.Text == arabic.Text);
+        Assert.Equal(arabic.Bounds.Right, x + gui.MeasureText(text, gui.ActiveTheme.FontSize).X, 0.01f);
+        Assert.Equal(float.PositiveInfinity, width);
+    }
+
+    private sealed class Drawn : IGuiCanvas
+    {
+        public IFontMetrics Font { get; } = new MonospaceMetrics();
+        public List<(string Text, float X, float MaxWidth)> Texts { get; } = [];
+        public void DrawRect(Vector2 position, Vector2 size, Vector4 color) { }
+        public void DrawText(string text, Vector2 position, float size, Vector4 color, TextAlign align = TextAlign.Left, float maxWidth = float.PositiveInfinity) => Texts.Add((text, position.X, maxWidth));
+        public void DrawImage(Texture texture, Vector2 position, Vector2 size, Vector4? tint = null, Vector4? uv = null) { }
+        public void PushClip(Vector2 position, Vector2 size) { }
+        public void PopClip() { }
+    }
 }

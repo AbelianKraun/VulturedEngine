@@ -13,6 +13,8 @@ public sealed class WorldText(Node node, WorldTextFont font, string text)
     public Node Node { get; } = node;
     public WorldTextFont Font { get; } = font;
     public string Text { get; set; } = text;
+    /// <summary>The key of <see cref="Text"/> in the string tables, for a host that has no other list of them.</summary>
+    internal string? Key { get; set; }
     public TextAlign Alignment { get; set; }
     public WorldTextOrientation Orientation { get; set; }
     public bool Visible { get; set; } = true;

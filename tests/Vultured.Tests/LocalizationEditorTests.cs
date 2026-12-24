@@ -135,4 +135,19 @@ public sealed class LocalizationEditorTests : IDisposable
         Assert.Equal("Texts/voice.wav", Read().Find("menu.voice")[0]["de"]);
         Assert.Contains("Assets/" + Table, _assets.ReferencesTo("Texts/voice.wav"));
     }
+
+    [Fact]
+    public void A_typed_cell_goes_into_the_table_as_it_is_now()
+    {
+        var typed = new StringCell(Table, "menu.play", null, "de", @"Los\ngeht's");
+        // Another program added a row before it while it was typed.
+        var table = StringTable.ParseCsv("key,comment,en,de\nmenu.new,,New,\nmenu.play,,Play,Spielen\n");
+        Assert.True(StringTableEditing.Apply(table, typed));
+        Assert.Equal(("Los\ngeht's", "New"), (table.Find("menu.play")[0]["de"], table.Find("menu.new")[0]["en"]));
+        Assert.False(StringTableEditing.Apply(table, typed));
+        Assert.True(StringTableEditing.Apply(table, typed with { Language = "", Text = "Main menu" }));
+        Assert.Equal("Main menu", table.Find("menu.play")[0].Comment);
+        table.Remove("menu.play");
+        Assert.Contains("Los", Assert.Throws<ArgumentException>(() => StringTableEditing.Apply(table, typed)).Message);
+    }
 }

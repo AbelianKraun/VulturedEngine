@@ -121,6 +121,8 @@ public enum CutsceneAction
     Fade,
     /// <summary>Calls <see cref="Behaviour.OnStoryEvent"/> on the node's scripts.</summary>
     Call,
+    /// <summary>Sets a parameter of the node's animator controller, such as a trigger, and waits until it is in <see cref="CutsceneStep.State"/>.</summary>
+    Parameter,
 }
 
 /// <summary>One step of a cutscene. Each action uses some of the fields.</summary>
@@ -144,7 +146,7 @@ public sealed record CutsceneStep
     public string? StartAt { get; init; }
     public string? Speaker { get; init; }
     public string? Text { get; init; }
-    /// <summary>The key of <see cref="Text"/> in the translations; null shows the text as it is.</summary>
+    /// <summary>The key of <see cref="Text"/> in the translations, and with <c>.speaker</c> after it that of <see cref="Speaker"/>; null shows both as they are.</summary>
     public string? Key { get; init; }
     /// <summary>The recording of a line under Assets.</summary>
     public string? Voice { get; init; }
@@ -155,6 +157,12 @@ public sealed record CutsceneStep
     /// <summary>The name of the event for Call.</summary>
     public string? Event { get; init; }
     public string? Argument { get; init; }
+    /// <summary>The name of the controller's parameter for Parameter. Null only waits for the state.</summary>
+    public string? Parameter { get; init; }
+    /// <summary>What <see cref="Parameter"/> becomes, such as <c>1.5</c> or <c>false</c>. A trigger needs none, and a bool becomes true without one.</summary>
+    public string? Value { get; init; }
+    /// <summary>The state Parameter waits for; null goes on at once.</summary>
+    public string? State { get; init; }
 }
 
 /// <summary>The Cutscene component: a list of steps. <c>App.Cutscenes.Play(node)</c> plays it from a script.</summary>

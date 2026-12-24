@@ -39,7 +39,7 @@ public sealed partial class SettingsMenu
 {
     /// <summary>The section of the player's settings with the values of the rows a game adds.</summary>
     internal const string SettingsKey = "vultured.menu";
-    public const string Display = "Display", Audio = "Audio", Controls = "Controls", Accessibility = "Accessibility";
+    public const string Display = "Display", Audio = "Audio", Controls = "Controls", Accessibility = "Accessibility", Language = "Language";
     private const float RebindSeconds = 10;
 
     private readonly Gui? _gui;
@@ -55,6 +55,8 @@ public sealed partial class SettingsMenu
     private readonly ScriptEvent<Dialog> _built = new();
     private readonly ScriptEvent<bool> _openChanged = new();
     private Dialog? _dialog;
+    /// <summary>The menu's own buttons. A handler of <see cref="Built"/> may have taken them out.</summary>
+    private Button? _reset, _close;
     private SettingsSection? _shown;
     private Stack? _tabs;
     private Stack? _page;
@@ -93,9 +95,8 @@ public sealed partial class SettingsMenu
     private void LanguageChanged(Localization texts)
     {
         if (_dialog is null) return;
-        _dialog.Title.Text = Words.Title;
-        ((Button)_dialog.Buttons.Children[0]).Text = Words.Reset;
-        ((Button)_dialog.Buttons.Children[1]).Text = Words.Close;
+        var words = Words;
+        (_dialog.Title.Text, _reset!.Text, _close!.Text) = (words.Title, words.Reset, words.Close);
         Rebuild();
     }
 
@@ -205,8 +206,8 @@ public sealed partial class SettingsMenu
         _tabs = _dialog.Body.Add(new Stack(Orientation.Horizontal));
         _scroll = _dialog.Body.Add(new SettingsPage(() => PageSize));
         _page = _scroll.Add(new Stack { Padding = new(6, 4, 14, 4) });
-        _dialog.Buttons.Add(new Button(Words.Reset, () => _shown?.Reset()));
-        _dialog.Buttons.Add(new Button(Words.Close, Close) { Primary = true });
+        _reset = _dialog.Buttons.Add(new Button(Words.Reset, () => _shown?.Reset()));
+        _close = _dialog.Buttons.Add(new Button(Words.Close, Close) { Primary = true });
         Build();
         _built.Raise(_dialog);
         _gui.ShowModal(_dialog);
@@ -228,7 +229,7 @@ public sealed partial class SettingsMenu
     private void Closed()
     {
         _dialog = null;
-        (_tabs, _page, _scroll) = (null, null, null);
+        (_tabs, _page, _scroll, _reset, _close) = (null, null, null, null, null);
         if (_cursor is { } mode && _input.Devices.Mouse is { } mouse) mouse.Cursor.CursorMode = mode;
         _cursor = null;
         _openChanged.Raise(false);

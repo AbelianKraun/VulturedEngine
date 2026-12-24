@@ -36,6 +36,14 @@ internal static class TextDirection
             or UnicodeCategory.PrivateUse ? Kind.Left : Kind.Neutral;
     }
 
+    /// <summary>Whether the first letter of the text belongs to a writing that runs from right to left.</summary>
+    internal static bool IsRightToLeft(string text)
+    {
+        foreach (var rune in text.EnumerateRunes())
+            if (KindOf(rune) is var kind && kind is Kind.Left or Kind.Right or Kind.Arabic) return kind != Kind.Left;
+        return false;
+    }
+
     /// <summary>The level of each character: even runs from left to right and odd from right to left. Returns that of the paragraph.</summary>
     internal static int Resolve(ReadOnlySpan<Kind> source, Span<byte> levels)
     {

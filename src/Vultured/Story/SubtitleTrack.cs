@@ -31,6 +31,9 @@ public sealed partial class SubtitleTrack
     /// <summary>The key of a cue's text in the translations: the track's name and the cue's number, from 1.</summary>
     public string KeyOf(int cue) => $"{Name}.{cue + 1}";
 
+    /// <summary>The key of a speaker's name, such as <c>Audio/halt.speaker.Anna</c>.</summary>
+    public string KeyOfSpeaker(string speaker) => $"{Name}.speaker.{speaker}";
+
     public static bool Is(string path) => Extensions.Any(extension => path.EndsWith(extension, StringComparison.OrdinalIgnoreCase));
 
     /// <exception cref="InvalidDataException">A time cannot be read, or the file has no cues; the message has the line.</exception>
