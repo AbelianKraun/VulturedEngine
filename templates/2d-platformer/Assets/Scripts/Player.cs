@@ -45,7 +45,8 @@ public sealed class Player : Behaviour
         if (HasControl && jump.Pressed) _character.Jump();
 
         var velocity = _character.Velocity;
-        if (jump.Released && velocity.Y > 0) _character.Velocity = velocity with { Y = velocity.Y * ShortJump };
+        // A buffered jump may start after its key came up, and is a low one too.
+        if (velocity.Y > 0 && (jump.Released || !_rising && !jump.Held)) _character.Velocity = velocity with { Y = velocity.Y * ShortJump };
         if (velocity.Y > 0 && !_rising) App.PlaySound(_jumpSound);
         _rising = velocity.Y > 0;
 

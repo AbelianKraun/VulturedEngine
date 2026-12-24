@@ -11,7 +11,7 @@ public sealed class Level : Behaviour
     public Node? Counter;
     [Tooltip("The Label for the controls and the end of the level.")]
     public Node? Message;
-    public string Help = "Move: A D or left stick     Jump: Space or A     Drop: S";
+    public string Help = "Move: A D or left stick     Jump: Space or gamepad A     Drop: S or stick down";
     [Range(0, 30), Tooltip("Seconds the help stays on the screen.")]
     public float HelpSeconds = 7;
 

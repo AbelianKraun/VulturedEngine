@@ -122,6 +122,24 @@ public sealed class Platformer2DTemplateTests : IClassFixture<Platformer2DTempla
     }
 
     [Fact]
+    public void A_short_press_just_before_landing_is_a_low_jump()
+    {
+        float Highest(string script)
+        {
+            _runtime?.Dispose();
+            Player.Transform.Position = new(6, 4.2f, 0);
+            var heights = new List<float>();
+            Play(script, 2, () => heights.Add(Player.Transform.Position.Y));
+            // From the first contact on, which is where the buffered jump begins.
+            return heights.Skip(heights.FindIndex(height => height < 3.6f)).Max();
+        }
+        // It lands after about 0.27 s.
+        var held = Highest("wait 0.2; key Space down; wait 1; key Space up");
+        var tapped = Highest("wait 0.2; key Space down; wait 0.034; key Space up");
+        Assert.True(tapped < held - 0.5f, $"{tapped} and {held}");
+    }
+
+    [Fact]
     public void The_player_pushes_a_crate_and_drops_through_a_plank()
     {
         var crate = Nodes("Crate")[0];
