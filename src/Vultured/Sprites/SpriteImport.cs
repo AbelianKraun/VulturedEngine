@@ -168,6 +168,9 @@ public sealed record SpriteAtlas
 
     /// <summary>Folder of the images, relative to the folder of the atlas file. Its subfolders are included.</summary>
     public string Folder { get; init; } = "";
+    /// <summary>Packs only these images, by region name. Null packs every image of the folder.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? Images { get; init; }
     /// <summary>Copies of each image's edge pixels around it.</summary>
     public int Extrude { get; init; } = 1;
     /// <summary>Transparent pixels between images.</summary>
@@ -197,6 +200,13 @@ public sealed record SpriteAtlas
         if (MaxSize is < 16 or > SpritePacker.MaxSize) throw new ArgumentException($"The atlas size goes from 16 to {SpritePacker.MaxSize} pixels.");
     }
 
+    /// <summary>The region name of an image file in <paramref name="folder"/>.</summary>
+    internal static string NameOf(string folder, string file) => Path.ChangeExtension(Path.GetRelativePath(folder, file), null).Replace('\\', '/');
+
+    /// <summary>Whether the atlas in the file <paramref name="path"/> packs the image file <paramref name="image"/>.</summary>
+    internal bool Packs(string path, string image) => FolderOf(path) is var folder
+        && image.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) && Images?.Contains(NameOf(folder, image), StringComparer.Ordinal) != false;
+
     internal string FolderOf(string path) => Folder.Trim('/', '\\') is { Length: > 0 } folder
         ? SourceFile.Relative(path, folder) : Path.GetDirectoryName(Path.GetFullPath(path))!;
 }
@@ -210,10 +220,12 @@ internal sealed class AtlasImporter : IAssetImporter
 
     public IEnumerable<string> Dependencies(string path)
     {
-        var folder = SpriteAtlas.Read(path).FolderOf(path);
+        var atlas = SpriteAtlas.Read(path);
+        var folder = atlas.FolderOf(path);
         if (!Directory.Exists(folder)) throw new DirectoryNotFoundException($"The sprite atlas '{Path.GetFileName(path)}' has no folder '{folder}'.");
         return Directory.EnumerateFiles(folder, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint })
-            .Where(file => ImageExtensions.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase)).Order(StringComparer.Ordinal);
+            .Where(file => ImageExtensions.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase)
+                && atlas.Images?.Contains(SpriteAtlas.NameOf(folder, file), StringComparer.Ordinal) != false).Order(StringComparer.Ordinal);
     }
 
     public NativeAsset Import(string path, ImportRecipe settings)
@@ -224,7 +236,7 @@ internal sealed class AtlasImporter : IAssetImporter
         {
             using var input = File.OpenRead(file);
             var image = ImageResult.FromStream(input, ColorComponents.RedGreenBlueAlpha);
-            var name = Path.ChangeExtension(Path.GetRelativePath(folder, file), null).Replace('\\', '/');
+            var name = SpriteAtlas.NameOf(folder, file);
             var sprite = atlas.Sprites?.GetValueOrDefault(name) ?? new() { Pivot = atlas.Pivot };
             return (new SpriteRegion(name, 0, 0, image.Width, image.Height) { Pivot = sprite.Pivot, Borders = sprite.Borders }, image);
         }).ToArray();

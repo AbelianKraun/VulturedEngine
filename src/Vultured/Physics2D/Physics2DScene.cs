@@ -107,6 +107,9 @@ internal sealed class Physics2DScene(Scene scene, CollisionMatrix? matrix, Surfa
         }
     }
 
+    /// <summary>The world if something used it already, for tools that only look.</summary>
+    internal PhysicsWorld2D? Started => _world;
+
     /// <summary>What it holds per node, for tests of leaks.</summary>
     internal int Tracked => _bodies.Count + _characters.Count + _joints.Count + _tilemaps.Count;
 

@@ -65,6 +65,8 @@ public sealed partial class PhysicsWorld2D
 
     public IReadOnlyList<PhysicsBody2D> Bodies => _bodies;
     public IReadOnlyList<Joint2D> Joints => _joints;
+    /// <summary>The pairs near enough to touch, for tools that draw them.</summary>
+    internal IReadOnlyList<Contact2D> ActiveContacts => _active;
     public IReadOnlyList<CharacterController2D> Characters => _characters;
     /// <summary>How many bodies move or have not come to rest yet.</summary>
     public int AwakeBodies => _awake.Count;

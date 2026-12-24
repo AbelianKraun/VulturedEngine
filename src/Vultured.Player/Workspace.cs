@@ -29,6 +29,9 @@ internal sealed record ProjectSettings(string Name, string StartupScene, int Ver
     /// <summary>The quality tiers and each platform's own. Null has the standard ones.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ProjectQuality? Quality { get; init; }
+    /// <summary>Whether the editor's scene view starts in its 2D mode. Null is no, as in projects from before.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? SceneView2D { get; init; }
     [JsonIgnore]
     public string ReleaseVersion => ProjectVersion ?? Build?.Version ?? "1.0.0";
 }
@@ -214,6 +217,15 @@ internal sealed partial class Workspace(string path)
         var window = change(current.Window ?? new());
         CheckWindow(window);
         var settings = current with { Window = window };
+        SaveSettings(settings);
+        return settings;
+    }
+
+    /// <summary>Saves whether the editor's scene view starts in its 2D mode.</summary>
+    public ProjectSettings UpdateSceneView2D(bool on)
+    {
+        using var locked = Lock();
+        var settings = Settings with { SceneView2D = on ? true : null };
         SaveSettings(settings);
         return settings;
     }

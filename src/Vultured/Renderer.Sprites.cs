@@ -27,14 +27,29 @@ public sealed unsafe partial class Renderer
     }
 
     /// <summary>Packs the view's sprites and adds them to <see cref="Stats"/>. Call it after the view's meshes are classified.</summary>
-    private void PrepareSprites(int slot, Camera camera, in Matrix4x4 viewProjection, uint layerMask, DebugView debugView = DebugView.Lit)
+    private readonly List<SpriteItem> _shownSprites = [];
+    private readonly List<TilemapItem> _shownTilemaps = [];
+
+    private void PrepareSprites(int slot, Camera camera, in Matrix4x4 viewProjection, uint layerMask, DebugView debugView = DebugView.Lit,
+        IReadOnlySet<int>? hidden = null)
     {
+        var (sprites, maps) = (Sprites, Tilemaps);
+        if (hidden is { Count: > 0 })
+        {
+            (sprites, maps) = (_shownSprites, _shownTilemaps);
+            sprites.Clear();
+            maps.Clear();
+            foreach (ref readonly var item in CollectionsMarshal.AsSpan(Sprites))
+                if (!hidden.Contains(item.Layer)) sprites.Add(item);
+            foreach (ref readonly var map in CollectionsMarshal.AsSpan(Tilemaps))
+                if (!hidden.Contains(map.Layer)) maps.Add(map);
+        }
         // The debug views draw unlit sprites with the lit shader too, which reads the lights.
         if (HasLitSprites() || debugView != DebugView.Lit && Sprites.Count + Tilemaps.Count > 0) _lights2D.Prepare(slot, camera, in viewProjection, Lights2D, layerMask, _settings.SpriteLighting, _imageLayer2D, Tier.Light2DSamples);
         else _lights2D.Clear();
-        var (sprites, chunks, draws) = _sprites.Prepare(slot, camera, in viewProjection, CollectionsMarshal.AsSpan(Sprites),
-            CollectionsMarshal.AsSpan(Tilemaps), layerMask, _settings.SpriteSort, _lights2D.LayerCodes);
-        Stats = Stats with { Sprites = sprites, TileChunks = chunks, SpriteDraws = draws, DrawCalls = Stats.DrawCalls + draws,
+        var (drawn, chunks, draws) = _sprites.Prepare(slot, camera, in viewProjection, CollectionsMarshal.AsSpan(sprites),
+            CollectionsMarshal.AsSpan(maps), layerMask, _settings.SpriteSort, _lights2D.LayerCodes);
+        Stats = Stats with { Sprites = drawn, TileChunks = chunks, SpriteDraws = draws, DrawCalls = Stats.DrawCalls + draws,
             Lights2D = _lights2D.LightCount, ShadowEdges2D = _lights2D.EdgeCount };
     }
 

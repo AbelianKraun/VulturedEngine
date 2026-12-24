@@ -93,6 +93,22 @@ public sealed class Sprite
         return _quadCount > 0;
     }
 
+    private static float PixelsPerUnit(SpriteSettings settings, bool hasTexture) =>
+        !hasTexture ? 1 : settings.PixelsPerUnit > 0 ? settings.PixelsPerUnit : SpriteSettings.DefaultPixelsPerUnit;
+
+    /// <summary>
+    /// The rectangle of a sprite in its node's plane, flips included: its lower left corner and its size. <paramref name="pixels"/>
+    /// is the size of the region, or of the whole image without one.
+    /// </summary>
+    internal static (Vector2 Min, Vector2 Size) Bounds(SpriteSettings settings, SpriteRegion? region, Vector2 pixels, bool hasTexture)
+    {
+        var natural = pixels / PixelsPerUnit(settings, hasTexture);
+        var size = settings.Mode == SpriteDrawMode.Simple ? natural
+            : new(settings.Size.X > 0 ? settings.Size.X : natural.X, settings.Size.Y > 0 ? settings.Size.Y : natural.Y);
+        var min = -(settings.Pivot ?? region?.Pivot ?? new(0.5f)) * size;
+        return (new(settings.FlipX ? -min.X - size.X : min.X, settings.FlipY ? -min.Y - size.Y : min.Y), size);
+    }
+
     /// <summary>Loads an image once. One that does not import leaves the sprite without it instead of stopping the game.</summary>
     private (Texture? Texture, bool Failed) Resolve(Func<string, bool, Texture?>? resolve, string? key, bool normal)
     {
@@ -122,13 +138,10 @@ public sealed class Sprite
         if (region is null && settings.Region is { Length: > 0 } unknown)
             Warn($"The sprite '{_node.Name}' shows its whole texture: there is no region '{unknown}' in it.");
         var rect = region is null ? new Vector4(0, 0, width, height) : new(region.X, region.Y, region.Width, region.Height);
-        var unit = 1 / (texture is null ? 1 : settings.PixelsPerUnit > 0 ? settings.PixelsPerUnit : SpriteSettings.DefaultPixelsPerUnit);
-        var natural = new Vector2(rect.Z, rect.W) * unit;
-        var size = settings.Mode == SpriteDrawMode.Simple ? natural
-            : new(settings.Size.X > 0 ? settings.Size.X : natural.X, settings.Size.Y > 0 ? settings.Size.Y : natural.Y);
+        var unit = 1 / PixelsPerUnit(settings, texture is not null);
+        (Min, Size) = Bounds(settings, region, new(rect.Z, rect.W), texture is not null);
+        var size = Size;
         var min = -(settings.Pivot ?? region?.Pivot ?? new(0.5f)) * size;
-        Size = size;
-        Min = new(settings.FlipX ? -min.X - size.X : min.X, settings.FlipY ? -min.Y - size.Y : min.Y);
 
         var texel = new Vector2(1f / width, 1f / height);
         // Half a stored texel: the image may be smaller than the units of its regions.

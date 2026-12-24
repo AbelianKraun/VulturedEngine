@@ -92,6 +92,8 @@ public sealed class View(Camera camera)
     /// <summary>What automatic exposure measured for this view. A view of the main camera uses <see cref="Scene.ExposureMeter"/>.</summary>
     public ExposureMeter ExposureMeter { get; private set; } = new();
     public uint LayerMask { get; set; } = uint.MaxValue;
+    /// <summary>Positions in <see cref="Scene.SortingLayers"/> of the sprites and tiles this view leaves out: the editor's hidden layers. Null draws all of them.</summary>
+    internal IReadOnlySet<int>? HiddenSortingLayers { get; set; }
     /// <summary>Lower values draw first. Ties follow registration order.</summary>
     public int Order { get; set; }
 }

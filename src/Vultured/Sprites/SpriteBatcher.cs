@@ -120,14 +120,16 @@ internal sealed class SpriteBatcher
         (layer < _layerCodeCount ? _layerCodes[layer] : 0) + (blend == SpriteBlend.Additive ? Additive : 0);
 
     /// <summary>Smaller keys draw first: 8 bits of sorting layer, 16 of order in layer and 32 of distance or height.</summary>
-    internal static ulong SortKey(in SpriteItem item, Vector3 eye, Vector3 forward, SpriteSortMode sort)
+    internal static ulong SortKey(in SpriteItem item, Vector3 eye, Vector3 forward, SpriteSortMode sort) =>
+        SortKey(item.Layer, item.Settings.OrderInLayer, item.World.Translation, eye, forward, sort);
+
+    internal static ulong SortKey(int layer, short order, Vector3 position, Vector3 eye, Vector3 forward, SpriteSortMode sort)
     {
-        var position = item.World.Translation;
         var distance = sort == SpriteSortMode.Y ? position.Y : Vector3.Dot(position - eye, forward);
         // Flips the float's bits so that unsigned order is numeric order, then reverses it: farthest or highest first.
         var bits = BitConverter.SingleToUInt32Bits(distance + 0f);
         bits = ~((bits & 0x80000000) != 0 ? ~bits : bits | 0x80000000);
-        return SortKey(item.Layer, item.Settings.OrderInLayer) | bits;
+        return SortKey(layer, order) | bits;
     }
 
     /// <summary>The key of a tilemap layer, before every sprite with the same layer and order.</summary>
