@@ -151,7 +151,7 @@ Attach `JumpIndicator` to a node to make it visible while you hold the key down.
 - Press **Ctrl+D** to duplicate the selected objects with all their children. The copy appears right after the original with the name `Name (1)`, new IDs and the same components, behaviours, meshes and materials. References between nodes of the copy, such as the bodies of a joint or the spline a follower follows, point to the copied nodes. References to outside nodes stay unchanged.
 - **Ctrl+C** copies the selection and its children to the system clipboard as scene JSON. **Ctrl+V** pastes them as children of the active object, or of the root if nothing is selected, with new IDs on every paste. You can also paste into another scene or another editor instance.
 - Selecting a node reveals it in the hierarchy and selects **Object** in the Inspector. Press **Ctrl+I** to bring the Inspector to the front, even when it shares a dock with the hierarchy. Rename it in the name field or press **F2** to rename it in the tree. **Enter** or clicking away confirms the edit, **Esc** cancels it and **Ctrl+Z** undoes it. The eye on each row toggles visibility. Double-click a node to frame it.
-- Right-clicking a node opens the menu with **Rename**, **Duplicate**, **Copy**, **Paste as child** and **Delete**. The same commands, with **Undo**, **Redo**, **Select all** (Ctrl+A), **Parent to active** (Ctrl+G), **Frame selection**, **Follow selection**, **New empty node**, **Toggle active**, **Align with view**, **Move to view** and **Snap selection to grid**, are in the **Edit** menu. **Parent to active** moves the selected nodes under the last one selected, like dragging them onto it in the hierarchy. The menus show the shortcuts set in **Preferences**. **Delete** deletes the selection after confirmation.
+- Right-clicking a node opens the menu with **Rename**, **Duplicate**, **Copy**, **Paste as child** and **Delete**. The same commands, with **Undo**, **Redo**, **Select all** (Ctrl+A), **Parent to active** (Ctrl+G), **Frame selection**, **Follow selection**, **New empty node**, **Toggle active**, **Align with view**, **Move to view**, **Snap selection to grid**, **Snap to surface** and **Drop with physics**, are in the **Edit** menu. **Parent to active** moves the selected nodes under the last one selected, like dragging them onto it in the hierarchy. The menus show the shortcuts set in **Preferences**. **Delete** deletes the selection after confirmation.
 - Press **Ctrl+F** to filter the hierarchy by name, component or script (`t:mesh`, `t:Rotate`), or tag (`tag:enemy`). Matches ignore case. Press **Enter** to select a single result. The tree expands the paths to results and dims ancestors that do not match. With the filtered tree focused, **Ctrl+A** selects the matching objects. Clear the query to restore the previous expansion state.
 - Edit position, rotation, scale and visibility in the inspector. You enter rotation in degrees (X pitch, Y yaw, Z roll) and the scene saves it as a quaternion. **Render layers** lists the project layers by name.
 - Select the **Main Camera** node and open **Inspector → Object → Camera** to change the projection and clipping planes. Use the node transform for framing.
@@ -282,6 +282,22 @@ These choices are saved in `Library/SceneView.json`, for each checkout. `scene_v
 - Hold **Ctrl+Shift** while you drag an arrow or a plane of the move gizmo: the selection's pivot slides on the surface under the cursor. With **Align to surface normal** in the snap step menu it also rotates, aligning its Y axis to the normal.
 - **Edit → Snap selection to grid** (**Ctrl+\\**) rounds the world position of every selected object to the move step.
 - The grid on the y = 0 plane changes step with the camera height, emphasizes one line in ten, and fades in the distance.
+
+### Drop, scatter and snap objects onto surfaces
+
+- **Drop with physics** (**Shift+End**) lets the selected objects fall and settle, in edit mode. They fall together and collide with each other, while the rest of the scene stands still, moving bodies included. The scene view shows the fall and its time. **Enter** keeps the objects where they are, **Esc** puts them back, and once everything rests the poses are kept on their own. **Undo** takes the whole drop back in one step.
+- An object falls with its real colliders: **Body** and **Colliders**, compound shapes and convex pieces, its own and those of the nodes below it. Triggers do not count, and a mesh collider falls as convex pieces. An object without colliders falls as the convex pieces of its meshes and gets no component. An object with nothing below it goes back to where it was.
+- **Edit → Physics placement…** sets the longest time, a random spin at the start, the seed that picks another result, and **Land on any mesh** to land on meshes without a collider too.
+- **Scatter** in the same window drops copies of a prefab or model. Choose the asset, the radius and the number of copies, turn on **Click to scatter** and click a surface. Copies that would overlap start above each other. A copy with nothing below it is removed.
+- **Snap to surface** (**End**) puts the selected object on the surface under the pointer, resting on its lowest point with its up axis along the normal. With the pointer outside the scene view it goes straight down.
+
+```powershell
+& $editor call $project nodes_settle '{"scene":"Main","nodeIds":["<id>","<id>"],"spin":60}'
+& $editor call $project nodes_scatter '{"scene":"Main","asset":"Props/Rock.prefab.json","center":[2,0,3],"radius":2,"count":20,"spin":120,"seed":4}'
+& $editor call $project node_snap_surface '{"scene":"Main","nodeId":"<id>","origin":[1,10,0],"direction":[0,-1,0]}'
+```
+
+`nodes_settle` and `nodes_scatter` report for each object whether it `Settled`, was still `Moving` when the time ran out, or `Fell`.
 
 ## Import and reuse assets
 
@@ -619,6 +635,8 @@ The console keeps the last 1000 messages.
 | Mixer buses, effects, ducking and snapshots | **View → Mixer** | `project_audio`, `project_audio_set` |
 | Reverb and treble inside a volume | **Acoustic zone** | `component_set` with `acousticZone` |
 | Model import settings, report, vertex colors and material variants, see [Models](MODELS.md) | **Assets → Asset**, **Material variant** on the object, **Vertex colors** on a material | `asset_model_report`, `asset_model_configure`, `asset_import_file`, `model_variant` |
+| [glTF export](MODELS.md#export) of a selection, a prefab or a scene | **File → Export as glTF…**, node and prefab menus | `model_export` |
+| Drop, scatter and snap objects onto surfaces | **Edit → Physics placement…**, **Shift+End**, **End** | `nodes_settle`, `nodes_scatter`, `node_snap_surface` |
 | glTF skinning and animations | **Mesh Renderer**, **Animator** | `asset_model_inspect`, `asset_instantiate`, `asset_animation_events`, `component_set` with `meshRenderer` or `animator` |
 | Hair, tails, straps and capes that swing, see [Animation](ANIMATION.md#spring-bones) | **Object → Add component → Spring bones** | `component_set` with `springBones` |
 | Cameras, viewports, monitors | **Camera** | `component_set` with `camera` |

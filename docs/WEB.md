@@ -36,6 +36,7 @@ Open `http://localhost:8080/` in a browser with WebGPU. You should see the check
 | **9** | Hangs a static wire and a simulated rope that falls over a beam. The next press cuts the rope in two; the third removes them |
 | **0** | Swings a tail of discs on [spring bones](ANIMATION.md#spring-bones) from a peg, off the ball beside it. The next press blows a wind at it; the third removes it |
 | **,** | Steps through the [quality tiers](QUALITY.md): Ultra, Low, Medium and back to High |
+| **S** | Exports the robot with its skeleton and clip through `App.ExportGltf`, and the browser downloads `robot.glb` |
 | **M** | Dresses the sphere in a material the script builds with `App.CreateMaterial` from two loaded images, a colour map and a normal map, and gives back its own surface on the next press |
 | **Q** | Steps the sphere through the shading models a script sets on a `Material`: toon bands with an inverted hull outline, a clear coat over a pink sheen, then parallax relief from `checker.png` as a height map, tiled twice each way with `Material.Uv`. The fourth press gives the sphere its own surface back |
 | **B** | Reads the maps of the `Checker.material.json` asset as textures (`Material.Albedo`, `NormalMap`, `HeightMap`), dresses the sphere in a green copy built from them, and gives back its own surface on the next press |
