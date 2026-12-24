@@ -1440,10 +1440,10 @@ assert.equal(trails.batches.length, 1, "Removing the trail from Scene.Trails sto
     assert.equal(spriteDraws, undefined, "Removing the node removes its springs.");
 }
 
-// S fits hitboxes to the Robot, shoots at its arm and holds each pose for a quarter of a second; the next press undoes it.
+// D fits hitboxes to the Robot, shoots at its arm and holds each pose for a quarter of a second; the next press undoes it.
 {
     said.length = 0;
-    key("S");
+    key("D");
     assert.ok(said.some(line => line.includes("The shot hit the Robot's Arm")), `The ray finds the bone: ${said.join("; ")}`);
     const poses = () => {
         const seen = new Set();
@@ -1455,7 +1455,7 @@ assert.equal(trails.batches.length, 1, "Removing the trail from Scene.Trails sto
     };
     const held = poses();
     assert.ok(held >= 4 && held <= 6, `Four poses a second, not ${held}.`);
-    key("S");
+    key("D");
     const free = poses();
     assert.ok(free > 50, `A pose every frame again, not ${free}.`);
 }

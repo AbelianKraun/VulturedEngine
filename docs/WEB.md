@@ -35,7 +35,7 @@ Open `http://localhost:8080/` in a browser with WebGPU. You should see the check
 | **8** | Hangs a wall lit by [2D lights](LIGHTS2D.md) alone: a swaying torch behind two discs that cast soft shadows, a spot light, a window from an image a script painted, a freeform puddle and an additive ember. The next press sharpens the shadows and lets the scene's lights in; the third removes the wall |
 | **9** | Hangs a static wire and a simulated rope that falls over a beam. The next press cuts the rope in two; the third removes them |
 | **0** | Swings a tail of discs on [spring bones](ANIMATION.md#spring-bones) from a peg, off the ball beside it. The next press blows a wind at it; the third removes it |
-| **S** | Gives the Robot [hitboxes](HITBOXES.md) from its skeleton and four poses a second, and shoots at its arm; the console names the bone. The next press takes both away |
+| **D** | Gives the Robot [hitboxes](HITBOXES.md) from its skeleton and four poses a second, and shoots at its arm; the console names the bone. The next press takes both away |
 | **,** | Steps through the [quality tiers](QUALITY.md): Ultra, Low, Medium and back to High |
 | **S** | Exports the robot with its skeleton and clip through `App.ExportGltf`, and the browser downloads `robot.glb` |
 | **M** | Dresses the sphere in a material the script builds with `App.CreateMaterial` from two loaded images, a colour map and a normal map, and gives back its own surface on the next press |

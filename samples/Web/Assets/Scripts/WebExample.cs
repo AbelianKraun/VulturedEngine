@@ -479,7 +479,7 @@ public sealed class WebExample : Behaviour
         UpdateCables(keyboard.IsKeyPressed(Key.Number9));
         UpdateLights2D(keyboard.IsKeyPressed(Key.Number8), (float)time.Total);
         UpdateTail(keyboard.IsKeyPressed(Key.Number0), time.Delta);
-        UpdateShot(keyboard.IsKeyPressed(Key.S));
+        UpdateShot(keyboard.IsKeyPressed(Key.D));
         UpdateQuality(keyboard.IsKeyPressed(Key.Comma));
 
         var additiveDown = keyboard.IsKeyPressed(Key.A);
@@ -499,7 +499,7 @@ public sealed class WebExample : Behaviour
         _replaceWasDown = replaceDown;
 
         // Canvas2D draws over the scene on desktop and in the browser alike, text and images.
-        const string help = "Click  pick     L  light     K  cookie     U  frost     2  gui     H  crouch     J  wave     V  video     X  mesh     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     I  trail     Y  decals     Z  camera     M  material     B  borrow     1  graph     3  2D view     4  sprites     5  2D level     6  tiles     7  2D physics     8  2D lights     9  cables     0  springs     S  shoot     ,  quality     A  accent     R  reload     Space  beep";
+        const string help = "Click  pick     L  light     K  cookie     U  frost     2  gui     H  crouch     J  wave     V  video     X  mesh     F  fog     G  grade     T  rain     P  puddle     O  occlusion     N  sign     C  clouds     E  emitter     I  trail     Y  decals     Z  camera     M  material     B  borrow     1  graph     3  2D view     4  sprites     5  2D level     6  tiles     7  2D physics     8  2D lights     9  cables     0  springs     D  shoot     ,  quality     A  accent     R  reload     Space  beep";
         var canvas = App.Canvas;
         if (_frostStep > 0)
         {
@@ -1256,7 +1256,7 @@ public sealed class WebExample : Behaviour
     }
 
     /// <summary>
-    /// S gives the Robot hitboxes made from its skeleton and four poses a second, held, and shoots from the camera at the bone
+    /// D gives the Robot hitboxes made from its skeleton and four poses a second, held, and shoots from the camera at the bone
     /// of its arm. The next press takes both away.
     /// </summary>
     private void UpdateShot(bool down)
