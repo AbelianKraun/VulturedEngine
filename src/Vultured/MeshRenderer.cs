@@ -121,7 +121,44 @@ public sealed class MeshRenderer
     /// </summary>
     public MaterialValues? Values => DrawnMaterial is { } material ? MaterialValues.Of(material, Overrides) : null;
 
+    private ShaderParameters? _parameters;
+    private ShaderValues? _parametersFrom;
+    private Func<string, Texture?>? _parametersResolver;
+
+    /// <summary>The values this node's custom shader draws with: its overrides over the material's. Null for the engine's own shading.</summary>
+    internal ShaderParameters? ParametersFor(Scene scene)
+    {
+        if (SharedParameters is not { } shared) return null;
+        if (Overrides?.ShaderParameters is not { } values)
+        {
+            _parameters = null;
+            return shared.Drawn;
+        }
+        if (_parameters?.Parent != shared) (_parameters, _parametersFrom) = (new(shared), null);
+        if (!ReferenceEquals(values, _parametersFrom) || scene.ResolveShaderTexture != _parametersResolver)
+        {
+            (_parametersFrom, _parametersResolver) = (values, scene.ResolveShaderTexture);
+            _parameters!.Apply(values, scene.ResolveShaderTexture);
+        }
+        return _parameters;
+    }
+
 #if VULTURED_BROWSER
+    private SurfaceSettings? _surfaceFrom;
+    private Material? _surface;
+
+    /// <summary>The values of the custom shader of what the node draws, before its overrides.</summary>
+    internal ShaderParameters? SharedParameters
+    {
+        get
+        {
+            if (_node.Components?.Surface is not { } own) return Material?.Parameters;
+            if (own.Shader is null) return null;
+            if (!ReferenceEquals(_surfaceFrom, own)) (_surfaceFrom, _surface) = (own, new Material(own));
+            return _surface!.Parameters;
+        }
+    }
+
     // The browser draws a Surface component from its settings; the desktop assigns the material made from them.
     private Material? DrawnMaterial => _node.Components?.Surface is { } own ? new Material(own) : Material;
 
@@ -137,6 +174,8 @@ public sealed class MeshRenderer
         return _overridden;
     }
 #else
+    internal ShaderParameters? SharedParameters => Material?.Parameters;
+
     private Material? DrawnMaterial => Material;
 
     private MaterialOverrides? _mapsFrom;

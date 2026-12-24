@@ -151,6 +151,12 @@ public class Material : IDisposable
         set { field = value; Own(MaterialProperties.OutlineWidth); }
     }
 
+    /// <summary>
+    /// The values of the material's custom shader, by the names it declares; null for a material without one. Setting one on
+    /// an instance overrides its parent's until <see cref="ShaderParameters.Reset"/>.
+    /// </summary>
+    public virtual ShaderParameters? Parameters => Parent?.Parameters is { } parent ? field ??= new(parent) : null;
+
     /// <summary>0 for dielectrics such as plastic or stone, 1 for metals.</summary>
     public float Metallic
     {
@@ -388,6 +394,8 @@ public readonly record struct RenderItem(Mesh Mesh, Material Material, Matrix4x4
     /// <summary>The textures drawn in place of the material's, which the renderer turns into <see cref="Textures"/>.</summary>
     internal SwappedMaps? Swapped { get; init; }
     internal SwappedTextures? Textures { get; init; }
+    /// <summary>The values of a custom shader that this item draws with; null for the engine's own shading.</summary>
+    internal ShaderParameters? Parameters { get => field ?? Look.Parameters?.Drawn; init; }
 
     /// <summary>Where the values come from.</summary>
     private Material Look => Source ?? Material;

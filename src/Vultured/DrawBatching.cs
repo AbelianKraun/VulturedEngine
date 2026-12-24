@@ -84,7 +84,7 @@ internal static class DrawBatching
         ReferenceEquals(a.Mesh, b.Mesh) && ReferenceEquals(a.Material, b.Material) && ReferenceEquals(a.Skin, b.Skin)
         && a.LayerMask == b.LayerMask && ReferenceEquals(a.MirrorNode, b.MirrorNode) && ReferenceEquals(a.Lightmap, b.Lightmap)
         && ReferenceEquals(a.Layers, b.Layers) && ReferenceEquals(a.Textures, b.Textures)
-        && (a.Material is not CustomMaterial || SameValues(a, b));
+        && (a.Material is not CustomMaterial || SameValues(a, b) && ReferenceEquals(a.Parameters, b.Parameters));
 
     /// <summary>A custom shader's own code reads the values as push constants, one set per draw.</summary>
     private static bool SameValues(in RenderItem a, in RenderItem b) =>

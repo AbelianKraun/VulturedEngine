@@ -61,7 +61,11 @@ public enum MaterialProperties : long
     NormalUv = SeparateNormalUv | NormalUvTiling | NormalUvOffset | NormalUvRotation | NormalUvScroll,
     /// <summary>Every part of <c>Material.Displacement</c>.</summary>
     Displacement = DisplacementMode | HeightScale | HeightMidLevel | ParallaxDepthWrite | MaxTessellationFactor,
-    All = (1L << 43) - 1,
+    /// <summary>The custom shader of <c>SurfaceSettings.Shader</c>.</summary>
+    Shader = 1L << 43,
+    /// <summary>Values of the custom shader's parameters. Each parameter follows the parent on its own.</summary>
+    ShaderParameters = 1L << 44,
+    All = (1L << 45) - 1,
 }
 
 /// <summary>The texture slots of a material that a node or a script can swap.</summary>
@@ -116,6 +120,9 @@ public sealed record MaterialOverrides
     [JsonIgnore] public Texture? OcclusionTexture { get; init; }
     [JsonIgnore] public Texture? EmissiveTexture { get; init; }
 
+    /// <summary>Values of the parameters of the material's custom shader, by name. See <c>App.SetShaderParameter</c>.</summary>
+    public ShaderValues? ShaderParameters { get; init => field = value is { Count: > 0 } ? value : null; }
+
     [JsonIgnore] public bool IsEmpty => this == Empty;
 
     internal bool HasMaps => (Albedo ?? NormalMap ?? MetallicRoughnessMap ?? OcclusionMap ?? EmissiveMap) is not null
@@ -155,6 +162,7 @@ public sealed record MaterialOverrides
         Albedo = Albedo ?? surface.Albedo, NormalMap = NormalMap ?? surface.NormalMap,
         MetallicRoughnessMap = MetallicRoughnessMap ?? surface.MetallicRoughnessMap,
         OcclusionMap = OcclusionMap ?? surface.OcclusionMap, EmissiveMap = EmissiveMap ?? surface.EmissiveMap,
+        ShaderParameters = ShaderValues.Merge(ShaderParameters, surface.ShaderParameters),
     };
 
     internal static float? Unit(float? value) => value is { } set ? Math.Clamp(set, 0, 1) : null;

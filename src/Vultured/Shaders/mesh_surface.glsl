@@ -68,7 +68,13 @@ void main() {
     }
 #endif
 
-    vec3 color = lightSurface(worldPosition, N, geometric, result.albedo, metallic, roughness,
+#ifdef CUSTOM_UNLIT
+    vec3 color = result.albedo;
+    if (debugView != 0)
+#else
+    vec3 color;
+#endif
+    color = lightSurface(worldPosition, N, geometric, result.albedo, metallic, roughness,
         clamp(result.occlusion, 0.0, 1.0), object.toon);
     outColor = vec4(applySurfaceAtmosphere(color + result.emissive, worldPosition), result.alpha);
 #endif

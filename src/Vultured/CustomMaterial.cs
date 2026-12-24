@@ -11,41 +11,55 @@ internal sealed class CustomMeshPipelines
     internal readonly Pipeline[] Passes = new Pipeline[(int)MeshPass.SkinnedPrepass + 1];
     internal readonly Dictionary<PipelineOptions, Pipeline> Debug = [];
     internal ShaderModule Vertex, Fragment;
+    /// <summary>What a shader asset declares; null for a shader whose creator declares the parameters.</summary>
+    internal ShaderAsset? Asset;
 }
 
 /// <summary>A PBR material whose surface and optional vertex displacement are evaluated by a GLSL file.</summary>
 public sealed class CustomMaterial : Material
 {
     private readonly WatchedShader<CustomMeshPipelines> _shader;
-    private readonly ShaderParameterBindings _bindings;
     private readonly Action<CustomMaterial> _remove;
+    private int _declared;
     private bool _disposed;
 
-    public ShaderParameters Parameters => _bindings.Parameters;
+    public override ShaderParameters Parameters { get; }
     public string ShaderPath => _shader.Path;
     public int ShaderVersion => _shader.Version;
+    /// <summary>What is wrong with the shader's file, with its line; null when it draws as written.</summary>
     public string? ShaderError => _shader.Error;
 
-    /// <summary>Maximum extra radius in world metres for culling displaced geometry.</summary>
+    /// <summary>
+    /// Maximum extra radius in world metres for culling displaced geometry. A shader asset sets it with <c>#pragma bounds</c>.
+    /// </summary>
     public float VertexBoundsPadding { get; set; }
 
     internal CustomMaterial(Texture albedo, Texture? normalMap, Vector4 color, DescriptorSet set,
-        Action<DescriptorSet> release, WatchedShader<CustomMeshPipelines> shader, ShaderParameterBindings bindings,
+        Action<DescriptorSet> release, WatchedShader<CustomMeshPipelines> shader, ShaderParameters parameters,
         Action<CustomMaterial> remove) : base(albedo, normalMap, color, set, release)
     {
         _shader = shader;
-        _bindings = bindings;
+        Parameters = parameters;
         _remove = remove;
+        TakeDeclarations();
     }
 
     internal Pipeline Pipeline(MeshPass pass) => _shader.Current.Passes[(int)pass];
     internal CustomMeshPipelines Pipelines => _shader.Current;
-    internal DescriptorSet ParameterSet(int frame) => _bindings.Set(frame);
 
-    internal void Prepare(int frame)
+    /// <summary>Takes a new version of the file.</summary>
+    internal void Prepare()
     {
         _shader.Poll();
-        _bindings.Prepare(frame);
+        if (_declared != _shader.Version) TakeDeclarations();
+    }
+
+    private void TakeDeclarations()
+    {
+        _declared = _shader.Version;
+        if (_shader.Current.Asset is not { } asset) return;
+        Parameters.Relayout(asset.Layout);
+        VertexBoundsPadding = asset.BoundsPadding;
     }
 
     public override void Dispose()
@@ -54,7 +68,6 @@ public sealed class CustomMaterial : Material
         _disposed = true;
         _remove(this);
         _shader.Dispose();
-        _bindings.Dispose();
         base.Dispose();
     }
 }

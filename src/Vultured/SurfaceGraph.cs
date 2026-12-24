@@ -11,26 +11,6 @@ public sealed record SurfaceGraphNode(SurfaceOperator Operation, Vector3 Value, 
 /// <summary>Nodes read earlier outputs. The selected outputs multiply the base material color or replace its roughness.</summary>
 public sealed record SurfaceGraph(SurfaceGraphNode[] Nodes, int Color = -1, int Roughness = -1)
 {
-#if !VULTURED_BROWSER
-    internal string SourcePath()
-    {
-        var source = Compile();
-        var key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(source)));
-        var directory = Path.Combine(Path.GetTempPath(), "Vultured", "SurfaceGraphs");
-        Directory.CreateDirectory(directory);
-        var path = Path.Combine(directory, key + ".glsl");
-        if (File.Exists(path) && File.ReadAllText(path) == source) return path;
-        var pending = path + "." + Guid.NewGuid().ToString("N");
-        try
-        {
-            File.WriteAllText(pending, source);
-            File.Move(pending, path, overwrite: true);
-        }
-        finally { File.Delete(pending); }
-        return path;
-    }
-#endif
-
     /// <summary>The most nodes a graph may have; the web mesh shader holds as many node outputs.</summary>
     internal const int MaxNodes = 64;
 

@@ -45,6 +45,38 @@ public sealed partial class AppServices
         renderer.Overrides = overrides;
     }
 
+    /// <summary>
+    /// Sets a parameter of the custom shader <paramref name="node"/> draws with, for this node only: it goes into the
+    /// node's overrides, and the other nodes with the material keep its value. Cheap enough for every frame. Change
+    /// <see cref="Material.Parameters"/> to change it for all of them.
+    /// </summary>
+    /// <exception cref="ArgumentException">The node has no Mesh Renderer component, or <paramref name="name"/> is empty.</exception>
+    public void SetShaderParameter(Node node, string name, ShaderValue value)
+    {
+        node.MeshRenderer?.SharedParameters?.Check(name, value);
+        var overrides = GetMaterialOverrides(node) ?? new();
+        if (overrides.ShaderParameters is { } set && set.TryGetValue(name, out var current) && current == value) return;
+        SetMaterialOverrides(node, overrides with { ShaderParameters = (overrides.ShaderParameters ?? new()).With(name, value) });
+    }
+
+    /// <summary>Makes <paramref name="node"/> draw its material's value of a shader parameter again.</summary>
+    public void ResetShaderParameter(Node node, string name)
+    {
+        if (GetMaterialOverrides(node) is { ShaderParameters: { } values } overrides && values.ContainsKey(name))
+            SetMaterialOverrides(node, overrides with { ShaderParameters = values.Without(name) });
+    }
+
+    /// <summary>
+    /// The value of a shader parameter <paramref name="node"/> draws: its own, its material's or the shader's default.
+    /// Null when its material has no custom shader or the shader does not declare <paramref name="name"/>.
+    /// </summary>
+    public ShaderValue? GetShaderParameter(Node node, string name)
+    {
+        if (node.MeshRenderer?.SharedParameters is not { } parameters || parameters.Layout.Find(name) is not { Parameter: var parameter }) return null;
+        return node.MeshRenderer.Overrides?.ShaderParameters is { } own && own.TryGetValue(name, out var value) && value.Fits(parameter.Type)
+            ? value : parameters.Get(name);
+    }
+
     /// <summary>Makes <paramref name="node"/> draw its material's own values again.</summary>
     public void ClearMaterialOverrides(Node node)
     {

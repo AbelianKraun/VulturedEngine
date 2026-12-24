@@ -311,6 +311,7 @@ public sealed class Node
                     : skin is not null ? renderer.SkinSpace?.WorldMatrix ?? WorldMatrix : WorldMatrix)
                 {
                     Source = material, Overrides = renderer.Overrides, Swapped = renderer.SwappedFor(material, scene),
+                    Parameters = renderer.ParametersFor(scene),
                     Skin = skin, LayerMask = LayerMask, LightChannels = LightChannels.Of(this), MotionKey = this,
                     RayMask = renderer.Settings.RayMask, BakeScene = scene,
                     LayerSurface = simulation is null && Components?.DynamicLayers is not null ? Runtime.DynamicLayers : null,
@@ -608,6 +609,8 @@ public sealed partial class Scene
 
     /// <summary>Loads a texture by key for a light's cookie or image; the second argument asks for a normal map.</summary>
     internal Func<string, bool, Texture?>? ResolveSceneTexture { get; set; }
+    /// <summary>Loads a texture parameter of a custom shader, as colour or data by its import settings.</summary>
+    internal Func<string, Texture?>? ResolveShaderTexture { get; set; }
     /// <summary>Loads the tileset of a tilemap by its asset key.</summary>
     internal Func<string, Tileset?>? ResolveTileset { get; set; }
     /// <summary>Loads a surface type by its asset key.</summary>

@@ -45,6 +45,15 @@ try
         Log.Info($"Native check passed for {settings.Scenes.Length} scenes, one PhysX step and a {frame.Width}x{frame.Height} video frame.");
         return 0;
     }
+    ShaderCache.Packed = key =>
+    {
+        var shader = PackageEntries.ShaderEntry(key);
+        if (!pack.Contains(shader)) return null;
+        using var entry = pack.Open(shader);
+        using var spirv = new MemoryStream();
+        entry.CopyTo(spirv);
+        return spirv.ToArray();
+    };
     byte[]? assembly = null;
     if (pack.Contains(PlayerPackage.Scripts))
     {

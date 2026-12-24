@@ -8,6 +8,11 @@ namespace Vultured;
 public sealed unsafe partial class Renderer
 {
     private readonly HashSet<CustomMaterial> _customMaterials = [];
+    /// <summary>Shader assets and surface graphs in use, each compiled once for all its materials.</summary>
+    private readonly Dictionary<string, WatchedShader<CustomMeshPipelines>> _surfaceShaders = new(StringComparer.Ordinal);
+    private readonly Dictionary<ShaderParameters, ShaderParameterBindings> _parameterBindings = [];
+    private readonly List<ShaderParameters> _unusedParameters = [];
+    private long _parameterFrame;
     private readonly HashSet<CustomPostPass> _customPostPasses = [];
     private readonly List<CustomPostPass> _beforeToneMapping = [];
     private readonly List<CustomPostPass> _afterToneMapping = [];
@@ -17,6 +22,9 @@ public sealed unsafe partial class Renderer
 
     private List<CustomPostPass> CustomPostProcessing => _settings.CustomPostProcessing;
     public int CustomMaterialCount => _customMaterials.Count;
+    /// <summary>Compiled shader assets and surface graphs, whatever number of materials uses each.</summary>
+    internal int SurfaceShaderCount => _surfaceShaders.Count;
+    internal int ShaderParameterSets => _parameterBindings.Count;
     public int CustomPostPassCount => _beforeToneMapping.Count + _afterToneMapping.Count;
 
     private DescriptorSetLayout CreateCustomParametersLayout()
@@ -51,16 +59,49 @@ public sealed unsafe partial class Renderer
     {
         var layout = new ShaderParameters(parameters);
         var path = Path.GetFullPath(shaderPath);
-        var shader = new WatchedShader<CustomMeshPipelines>(path, source => BuildCustomMeshPipelines(path, source, layout),
-            pipelines => _gd.DeferDestroy(() => DestroyCustomPipelines(pipelines)));
-        ShaderParameterBindings? bindings = null;
+        var shader = new WatchedShader<CustomMeshPipelines>(path, source => BuildCustomMeshPipelines(path, CustomShaderTemplate.Stages(source, layout.Layout, unlit: false)), RetireCustomPipelines);
+        return CreateCustomMaterial(shader, layout, albedo, baseColor, normalMap, metallicRoughness, occlusion, emissive);
+    }
+
+    /// <summary>
+    /// A material that draws with a shader asset, whose file declares the parameters. One that does not compile draws an
+    /// error pattern and reports the line; it is compiled again when the file is saved.
+    /// </summary>
+    /// <param name="read">Reads the text of a packed asset; null when <paramref name="path"/> is a file.</param>
+    internal CustomMaterial CreateShaderMaterial(string path, Func<string>? read = null, Texture? albedo = null, Vector4? baseColor = null,
+        Texture? normalMap = null, Texture? metallicRoughness = null, Texture? occlusion = null, Texture? emissive = null)
+    {
+        var name = Path.GetFileName(path);
+        var shader = ShareSurfaceShader(path, () => new(path, source => BuildAssetPipelines(path, ShaderAsset.Parse(path, source)), RetireCustomPipelines,
+            source => BuildErrorPipelines(name, ShaderAsset.Parse(path, source)), read) { Released = () => _surfaceShaders.Remove(path) });
+        return CreateCustomMaterial(shader, new ShaderParameters(new ShaderLayout([]), editable: true), albedo, baseColor, normalMap, metallicRoughness, occlusion, emissive);
+    }
+
+    internal CustomMaterial CreateGraphMaterial(SurfaceGraph graph, Texture? albedo = null, Vector4? baseColor = null,
+        Texture? normalMap = null, Texture? metallicRoughness = null, Texture? occlusion = null, Texture? emissive = null)
+    {
+        var source = graph.Compile();
+        var key = "surface graph " + ShaderCache.Key(source, ShaderKind.FragmentShader)[..12];
+        var layout = new ShaderLayout([]);
+        var shader = ShareSurfaceShader(key, () => new(key, text => BuildCustomMeshPipelines(key, CustomShaderTemplate.Stages(text, layout, unlit: false)), RetireCustomPipelines, read: () => source)
+        {
+            Released = () => _surfaceShaders.Remove(key),
+        });
+        return CreateCustomMaterial(shader, new ShaderParameters(layout), albedo, baseColor, normalMap, metallicRoughness, occlusion, emissive);
+    }
+
+    private WatchedShader<CustomMeshPipelines> ShareSurfaceShader(string key, Func<WatchedShader<CustomMeshPipelines>> create) =>
+        _surfaceShaders.TryGetValue(key, out var shared) ? shared.Share() : _surfaceShaders[key] = create();
+
+    private CustomMaterial CreateCustomMaterial(WatchedShader<CustomMeshPipelines> shader, ShaderParameters parameters, Texture? albedo, Vector4? baseColor,
+        Texture? normalMap, Texture? metallicRoughness, Texture? occlusion, Texture? emissive)
+    {
         try
         {
-            bindings = new ShaderParameterBindings(_gd, _customParametersLayout, layout, _whiteTexture);
             albedo ??= _whiteTexture;
             var set = AllocateMaterialSet(albedo, normalMap, metallicRoughness, occlusion, emissive);
             var material = new CustomMaterial(albedo, normalMap, baseColor ?? Vector4.One, set, ReleaseSet,
-                shader, bindings, material => _customMaterials.Remove(material))
+                shader, parameters, material => _customMaterials.Remove(material))
             {
                 ReplaceAlbedo = ReplaceMaterialAlbedo,
             };
@@ -69,17 +110,47 @@ public sealed unsafe partial class Renderer
         }
         catch
         {
-            bindings?.Dispose();
             shader.Dispose();
             throw;
         }
+    }
+
+    private CustomMeshPipelines BuildAssetPipelines(string path, ShaderAsset asset)
+    {
+        var pipelines = BuildCustomMeshPipelines(path, CustomShaderTemplate.Stages(path, asset));
+        pipelines.Asset = asset;
+        return pipelines;
+    }
+
+    private CustomMeshPipelines BuildErrorPipelines(string name, ShaderAsset asset)
+    {
+        var pipelines = BuildCustomMeshPipelines(name + " error", CustomShaderTemplate.ErrorStages);
+        pipelines.Asset = asset;
+        return pipelines;
+    }
+
+    /// <summary>The descriptor set with the values of <paramref name="parameters"/>, written once a frame before it is first bound.</summary>
+    private DescriptorSet ParameterSet(ShaderParameters parameters)
+    {
+        if (_parameterBindings.TryGetValue(parameters, out var bindings) && !bindings.Fits)
+        {
+            bindings.Dispose();
+            bindings = null;
+        }
+        if (bindings is null) _parameterBindings[parameters] = bindings = new(_gd, _customParametersLayout, parameters, _whiteTexture);
+        if (bindings.LastUsed != _parameterFrame)
+        {
+            bindings.LastUsed = _parameterFrame;
+            bindings.Prepare(_frameIndex);
+        }
+        return bindings.Set(_frameIndex);
     }
 
     public CustomPostPass CreateCustomPostPass(string shaderPath, ReadOnlySpan<ShaderParameter> parameters = default)
     {
         var layout = new ShaderParameters(parameters);
         var path = Path.GetFullPath(shaderPath);
-        var shader = new WatchedShader<Pipeline[]>(path, source => BuildCustomPostPipelines(path, source, layout), RetireCustomPipelines);
+        var shader = new WatchedShader<Pipeline[]>(path, source => BuildCustomPostPipelines(path, source, layout.Layout), RetireCustomPipelines);
         try
         {
             var bindings = new ShaderParameterBindings(_gd, _customParametersLayout, layout, _whiteTexture);
@@ -106,7 +177,17 @@ public sealed unsafe partial class Renderer
 
     private void PrepareCustomShaders()
     {
-        foreach (var material in _customMaterials) material.Prepare(_frameIndex);
+        const int Keep = 300; // An object that leaves the view for a while keeps its values.
+        _parameterFrame++;
+        foreach (var (parameters, bindings) in _parameterBindings)
+            if (_parameterFrame - bindings.LastUsed > Keep) _unusedParameters.Add(parameters);
+        foreach (var parameters in _unusedParameters)
+        {
+            _parameterBindings[parameters].Dispose();
+            _parameterBindings.Remove(parameters);
+        }
+        _unusedParameters.Clear();
+        foreach (var material in _customMaterials) material.Prepare();
         foreach (var pass in _customPostPasses) pass.Prepare(_frameIndex);
         _beforeToneMapping.Clear();
         _afterToneMapping.Clear();
@@ -121,11 +202,14 @@ public sealed unsafe partial class Renderer
     {
         foreach (var material in _customMaterials.ToArray()) material.Dispose();
         foreach (var pass in _customPostPasses.ToArray()) pass.Dispose();
+        foreach (var bindings in _parameterBindings.Values) bindings.Dispose();
+        _parameterBindings.Clear();
         _vk.DestroyPipelineLayout(_gd.Device, _customPostLayout, null);
         _vk.DestroyDescriptorSetLayout(_gd.Device, _customPostInputsLayout, null);
         _vk.DestroyDescriptorSetLayout(_gd.Device, _customParametersLayout, null);
     }
 
+    private void RetireCustomPipelines(CustomMeshPipelines pipelines) => _gd.DeferDestroy(() => DestroyCustomPipelines(pipelines));
     private void RetireCustomPipelines(Pipeline[] pipelines) => _gd.DeferDestroy(() => DestroyCustomPipelines(pipelines));
 
     private void DestroyCustomPipelines(Pipeline[] pipelines)
@@ -148,28 +232,27 @@ public sealed unsafe partial class Renderer
         return ShaderCompiler.CreateModule(_gd, ShaderCompiler.CompileSource(source, kind, name, path), name);
     }
 
-    private CustomMeshPipelines BuildCustomMeshPipelines(string path, string source, ShaderParameters parameters)
+    private CustomMeshPipelines BuildCustomMeshPipelines(string path, (string Name, ShaderKind Kind, string Glsl)[] stages)
     {
         var pipelines = new CustomMeshPipelines();
         var modules = new List<ShaderModule>(5);
-        ShaderModule Compile(string glsl, ShaderKind kind, string stage)
+        ShaderModule Compile(CustomStage stage, bool keep = false)
         {
-            var module = CompileCustom(glsl, kind, path, stage);
-            modules.Add(module);
+            var (name, kind, glsl) = stages[(int)stage];
+            var module = CompileCustom(glsl, kind, path, name);
+            if (!keep) modules.Add(module);
             return module;
         }
 
         try
         {
-            var vertex = pipelines.Vertex = CompileCustom(CustomShaderTemplate.MeshVertex(source, parameters), ShaderKind.VertexShader, path, "mesh vertex");
-            var fragment = pipelines.Fragment = CompileCustom(CustomShaderTemplate.MeshFragment(source, parameters), ShaderKind.FragmentShader, path, "surface");
-            var prepassFragment = Compile(CustomShaderTemplate.MeshFragment(source, parameters, prepass: true),
-                ShaderKind.FragmentShader, "prepass surface");
-            var shadowVertex = Compile(CustomShaderTemplate.MeshVertex(source, parameters, shadow: true, opaque: true),
-                ShaderKind.VertexShader, "shadow vertex");
-            var maskVertex = Compile(CustomShaderTemplate.MeshVertex(source, parameters, shadow: true), ShaderKind.VertexShader, "mask vertex");
-            var mask = Compile(CustomShaderTemplate.MeshFragment(source, parameters, shadow: true), ShaderKind.FragmentShader, "shadow surface");
-            var skinVertex = Compile(CustomShaderTemplate.MeshVertex(source, parameters, skinned: true), ShaderKind.VertexShader, "skinned vertex");
+            var vertex = pipelines.Vertex = Compile(CustomStage.Vertex, keep: true);
+            var fragment = pipelines.Fragment = Compile(CustomStage.Surface, keep: true);
+            var prepassFragment = Compile(CustomStage.PrepassSurface);
+            var shadowVertex = Compile(CustomStage.ShadowVertex);
+            var maskVertex = Compile(CustomStage.MaskVertex);
+            var mask = Compile(CustomStage.ShadowSurface);
+            var skinVertex = Compile(CustomStage.SkinnedVertex);
             var mesh = _meshPipelineOptions;
             var shadow = new PipelineOptions("mesh.vert", null, VertexInput.Full, null, DepthCompare: CompareOp.Less,
                 DepthWrite: true, CullMode: CullModeFlags.BackBit, DepthBias: true);
@@ -198,7 +281,7 @@ public sealed unsafe partial class Renderer
         }
     }
 
-    private Pipeline[] BuildCustomPostPipelines(string path, string source, ShaderParameters parameters)
+    private Pipeline[] BuildCustomPostPipelines(string path, string source, ShaderLayout parameters)
     {
         var pipelines = new Pipeline[2];
         var vertex = ShaderCompiler.CompileEmbedded(_gd, "fullscreen.vert", ShaderKind.VertexShader);

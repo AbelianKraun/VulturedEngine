@@ -35,9 +35,22 @@ internal static unsafe class ShaderCompiler
 
     internal static byte[] CompileSource(string glsl, ShaderKind kind, string resourceName, string? userPath = null)
     {
-        var source = Encoding.UTF8.GetBytes(glsl);
+        var key = ShaderCache.Key(glsl, kind);
+        if (ShaderCache.Find(key) is { } cached) return cached;
+        var spirv = Compile(glsl, kind, resourceName, userPath);
+        ShaderCache.Store(key, spirv);
+        return spirv;
+    }
 
-        var shaderc = s_shaderc.Value;
+    private static byte[] Compile(string glsl, ShaderKind kind, string resourceName, string? userPath)
+    {
+        var source = Encoding.UTF8.GetBytes(glsl);
+        Shaderc shaderc;
+        try { shaderc = s_shaderc.Value; }
+        catch (Exception error) when (error is FileNotFoundException or DllNotFoundException)
+        {
+            throw new VulkanException($"Shader '{resourceName}' was not compiled when the game was exported, and the export left the shader compiler out. Export the game again.");
+        }
         var compiler = shaderc.CompilerInitialize();
         CompilationResult* result;
         fixed (byte* pSource = source)

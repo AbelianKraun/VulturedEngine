@@ -26,6 +26,9 @@
     <ItemGroup>
       <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
           Condition="$([System.String]::Copy('%(ResolvedFileToPublish.Filename)').StartsWith('ShaderBake'))" />
+      <!-- An export whose shaders are all cooked needs no GLSL compiler. The managed bindings stay: the engine's code names their types. -->
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'$(VulturedShaderCompiler)' == 'false'
+          and ('%(ResolvedFileToPublish.Filename)' == 'shaderc_shared' or '%(ResolvedFileToPublish.Filename)' == 'libshaderc_shared')" />
     </ItemGroup>
   </Target>
 </Project>

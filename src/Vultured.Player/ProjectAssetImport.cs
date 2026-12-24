@@ -14,6 +14,8 @@ internal sealed partial class ProjectAssets
 
     internal static bool HasNativeAsset(string path) => Importers.Find(path) is not null || IsMaterial(path);
     internal static string CacheDirectory(string root) => Path.Combine(root, "Library", "Assets");
+    /// <summary>Where the editor and Play keep the custom shaders of a project compiled.</summary>
+    internal static string ShaderDirectory(string root) => Path.Combine(root, "Library", "Shaders");
     internal static string NativeEntry(string key, BuildAssetKind kind = BuildAssetKind.Native) => PackageEntries.NativeEntry(key, kind);
 
     internal sealed record AssetMeta(Guid Guid, AssetImportSettings Settings);
@@ -183,7 +185,7 @@ internal sealed partial class ProjectAssets
         if (!Path.GetExtension(key).Equals(Path.GetExtension(destination), StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Keep the asset extension when moving it.");
         if (!IsProjectAsset(key) || IsMaterial(key) != IsMaterial(destination) || IsPrefab(key) != IsPrefab(destination)
-            || IsPreset(key) != IsPreset(destination))
+            || IsPreset(key) != IsPreset(destination) || IsShaderAsset(key) != IsShaderAsset(destination))
             throw new ArgumentException("Keep the complete asset extension when moving it.");
         if (File.Exists(target)) throw new IOException("An asset already exists at the destination.");
         if (ModelUsers(key).FirstOrDefault() is { } model)
@@ -220,6 +222,9 @@ internal sealed partial class ProjectAssets
             foreach (var file in added) File.Delete(file);
             throw;
         }
+        // The browser finds the twin by the shader's name.
+        if (IsShaderAsset(key) && ContainsRaw(ShaderAsset.WebTwin(key)) && !ContainsRaw(ShaderAsset.WebTwin(destination)))
+            MoveAsset(ShaderAsset.WebTwin(key), ShaderAsset.WebTwin(destination));
         foreach (var atlas in AtlasUsers(key).Union(AtlasUsers(destination)))
             Log.Warning($"'{atlas}' names its regions by file, so '{key}' moving to '{destination}' changes them. Update the sprites that show the old region.");
     }

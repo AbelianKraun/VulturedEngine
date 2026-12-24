@@ -12,6 +12,8 @@ internal sealed partial class ProjectAssets
     private static readonly string ParentField = JsonNamingPolicy.CamelCase.ConvertName(nameof(SurfaceSettings.Parent));
     private static readonly string OverriddenField = JsonNamingPolicy.CamelCase.ConvertName(nameof(SurfaceSettings.Overridden));
 
+    private static readonly string InheritedParametersField = JsonNamingPolicy.CamelCase.ConvertName(nameof(SurfaceSettings.InheritedShaderParameters));
+
     /// <summary>Each property of a material by the name of its JSON field.</summary>
     internal static readonly IReadOnlyDictionary<string, MaterialProperties> MaterialFields = Enum.GetValues<MaterialProperties>()
         .Where(property => System.Numerics.BitOperations.IsPow2((long)property))
@@ -24,21 +26,26 @@ internal sealed partial class ProjectAssets
     internal static SurfaceSettings ParseMaterial(JsonObject document)
     {
         var settings = document.Deserialize<SurfaceSettings>(Workspace.Json) ?? throw new InvalidDataException("Expected material settings.");
-        if (string.IsNullOrWhiteSpace(settings.Parent)) return settings with { Parent = null, Overridden = MaterialProperties.None };
+        if (string.IsNullOrWhiteSpace(settings.Parent)) return settings with { Parent = null, Overridden = MaterialProperties.None, InheritedShaderParameters = null };
         var overridden = document.Any(entry => entry.Key.Equals(OverriddenField, StringComparison.OrdinalIgnoreCase))
             ? settings.Overridden & MaterialProperties.All
             : document.Aggregate(MaterialProperties.None, (all, entry) => all | MaterialFields.GetValueOrDefault(entry.Key));
-        return settings with { Parent = settings.Parent.Replace('\\', '/'), Overridden = overridden };
+        return settings with { Parent = settings.Parent.Replace('\\', '/'), Overridden = OwnParameters(overridden, settings) };
     }
+
+    /// <summary>The bit of the shader's parameters follows whether the instance sets any: each inherits on its own.</summary>
+    private static MaterialProperties OwnParameters(MaterialProperties overridden, SurfaceSettings settings) => settings.ShaderParameters is null
+        ? overridden & ~MaterialProperties.ShaderParameters : overridden | MaterialProperties.ShaderParameters;
 
     /// <summary>The document of a material file: every property, or for an instance its parent and what it overrides.</summary>
     private static JsonObject MaterialDocument(SurfaceSettings settings)
     {
         var document = JsonSerializer.SerializeToNode(settings, Workspace.Json)!.AsObject();
         document.Remove(OverriddenField);
+        document.Remove(InheritedParametersField);
         if (settings.Parent is null) return document;
         foreach (var (field, property) in MaterialFields)
-            if ((settings.Overridden & property) == 0) document.Remove(field);
+            if ((OwnParameters(settings.Overridden, settings) & property) == 0) document.Remove(field);
         return document;
     }
 
@@ -101,7 +108,7 @@ internal sealed partial class ProjectAssets
     internal static JsonObject DescribeMaterial(SurfaceSettings settings)
     {
         var document = JsonSerializer.SerializeToNode(settings, Workspace.Json)!.AsObject();
-        if (settings.Parent is not null) document[OverriddenField] = settings.Overridden.ToString();
+        if (settings.Parent is not null) document[OverriddenField] = OwnParameters(settings.Overridden, settings).ToString();
         return document;
     }
 
@@ -111,7 +118,8 @@ internal sealed partial class ProjectAssets
     /// </summary>
     internal SurfaceSettings ChangeMaterialParent(string key, SurfaceSettings settings, string? parent)
     {
-        if (parent is null) return settings with { Parent = null, Overridden = MaterialProperties.None };
+        if (parent is null)
+            return settings with { Parent = null, Overridden = MaterialProperties.None, ShaderParameters = settings.AllShaderParameters, InheritedShaderParameters = null };
         if (settings.Parent is not null) return InheritMaterial(key, settings with { Parent = parent });
         var own = DescribeMaterial(settings);
         var inherited = DescribeMaterial(InheritMaterial(key, new SurfaceSettings { Parent = parent }));
@@ -138,7 +146,11 @@ internal sealed partial class ProjectAssets
     {
         var settings = ReadMaterial(key);
         if (settings.Parent is null) throw new ArgumentException($"'{key}' has no parent to follow.");
-        WriteMaterial(key, settings with { Overridden = settings.Overridden & ~properties }, overwrite: true);
+        WriteMaterial(key, settings with
+        {
+            Overridden = settings.Overridden & ~properties,
+            ShaderParameters = (properties & MaterialProperties.ShaderParameters) != 0 ? null : settings.ShaderParameters,
+        }, overwrite: true);
         return ReadMaterial(key);
     }
 

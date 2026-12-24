@@ -9,9 +9,13 @@ internal sealed unsafe class ShaderParameterBindings : IDisposable
     private readonly DescriptorPool _pool;
     private readonly GpuBuffer?[] _buffers = new GpuBuffer?[Renderer.FramesInFlight];
     private readonly DescriptorSet[] _sets = new DescriptorSet[Renderer.FramesInFlight];
-    private readonly int?[] _uniformVersions = new int?[Renderer.FramesInFlight];
-    private readonly int?[] _textureVersions = new int?[Renderer.FramesInFlight];
+    private readonly long?[] _versions = new long?[Renderer.FramesInFlight];
+    private readonly Texture?[,] _written = new Texture?[Renderer.FramesInFlight, ShaderParameters.MaxTextures];
     public ShaderParameters Parameters { get; }
+    /// <summary>The last frame the renderer drew with these values, by its own count.</summary>
+    public long LastUsed { get; set; }
+    /// <summary>False once a reloaded shader declares a block of another size.</summary>
+    public bool Fits => (ulong)Parameters.Data.Length == _buffers[0]!.Size;
 
     public ShaderParameterBindings(GraphicsDevice gd, DescriptorSetLayout layout, ShaderParameters parameters, Texture fallback)
     {
@@ -67,18 +71,18 @@ internal sealed unsafe class ShaderParameterBindings : IDisposable
 
     public void Prepare(int frame)
     {
-        if (_uniformVersions[frame] != Parameters.UniformRevision)
+        if (_versions[frame] != Parameters.Version)
         {
             _buffers[frame]!.Write<byte>(Parameters.Data);
-            _uniformVersions[frame] = Parameters.UniformRevision;
+            _versions[frame] = Parameters.Version;
         }
-        if (_textureVersions[frame] == Parameters.TextureRevision) return;
         for (var i = 0; i < ShaderParameters.MaxTextures; i++)
         {
-            var texture = Parameters.Textures[i] ?? _fallback;
+            var texture = Parameters.Textures[i] is { } set && set.CanBind(_gd) ? set : _fallback;
+            if (ReferenceEquals(_written[frame, i], texture)) continue;
             WriteImage(_gd, _sets[frame], (uint)i + 1, texture.Sampler, texture.View);
+            _written[frame, i] = texture;
         }
-        _textureVersions[frame] = Parameters.TextureRevision;
     }
 
     public DescriptorSet Set(int frame) => _sets[frame];

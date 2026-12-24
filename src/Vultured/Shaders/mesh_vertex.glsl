@@ -62,6 +62,9 @@ void main() {
     worldTangent = vec4(mat3(instance.model) * inTangent.xyz, inTangent.w);
     texCoord = materialUv(instance, inTexCoord);
     vertexColor = meshColor(instance, inDarkening);
+#ifdef CUSTOM_VERTEX_UV
+    texCoord = vertexUv(VertexInput(inPosition, inNormal, inTexCoord, inTangent), texCoord);
+#endif
 #endif
 #ifdef CUSTOM_SHADOW
     gl_Position = depthPassProjection() * world;
