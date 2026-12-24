@@ -140,11 +140,11 @@ internal sealed class GltfScene
         foreach (var (part, name) in new (object?, string)[]
         {
             (components.AreaLight, "area light"), (components.Sprite, "sprite"), (components.Tilemap, "tilemap"), (components.Particles, "particles"),
-            (components.Trail, "trail"), (components.Decal, "decal"), (components.Flame, "flame"), (components.WorldText, "text"), (components.Water, "water"),
+            (components.Trail, "trail"), (components.Decal, "decal"), (components.Flame, "flame"), (components.WorldText, "text"), (components.WorldCanvas, "canvas"), (components.Water, "water"),
             (components.Fluid, "fluid"), (components.Light2D, "2D light"), (components.ElectricArc, "electric arc"),
             (components.DynamicLayers, "surface layers"),
         })
-            if (part is not null) Info($"The {name} of '{node.Name}' is not exported: glTF has nothing like it.");
+            if (part is not null) Info($"'{node.Name}' is exported without its {name}, which glTF has no form for.");
         if (components.Cloth is not null || components.SoftBody is not null) Info($"'{node.Name}' is exported in its rest shape, not as the simulation bends it.");
     }
 

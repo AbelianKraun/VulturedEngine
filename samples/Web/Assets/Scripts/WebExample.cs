@@ -54,6 +54,7 @@ public sealed class WebExample : Behaviour
     private int _crouchStep;
     private string _crouchNote = "";
     private bool _waveWasDown;
+    private bool _exportWasDown;
     private int _waveStep;
     private string _waveNote = "";
     private bool _videoWasDown;
@@ -464,6 +465,7 @@ public sealed class WebExample : Behaviour
 
         UpdateWalker(keyboard.IsKeyPressed(Key.H), time.Delta);
         UpdateRobot(keyboard.IsKeyPressed(Key.J));
+        ExportRobot(keyboard.IsKeyPressed(Key.S));
         var video = UpdateVideo(keyboard.IsKeyPressed(Key.V));
         UpdateMeshes(keyboard.IsKeyPressed(Key.X), (float)time.Total);
         UpdateDecals(keyboard.IsKeyPressed(Key.Y));
@@ -537,6 +539,17 @@ public sealed class WebExample : Behaviour
     /// then one that plays the wave once at triple speed and stops on its last key, then none, which leaves the arm in its
     /// bind pose, and last a new one from the Animator component's own settings. Same code on desktop and web.
     /// </summary>
+    /// <summary>Gives the player the robot as a .glb file, which the browser downloads.</summary>
+    private void ExportRobot(bool down)
+    {
+        var pressed = down && !_exportWasDown;
+        _exportWasDown = down;
+        if (!pressed || Scene.Root.Find("Robot") is not { } robot) return;
+        var export = App.ExportGltf(robot);
+        export.Save("robot.glb");
+        Log.Info($"Exported robot.glb: {export.Report.Triangles} triangles, {export.Report.Skins} skeleton, {export.Report.Animations} clip");
+    }
+
     private void UpdateRobot(bool down)
     {
         var pressed = down && !_waveWasDown;

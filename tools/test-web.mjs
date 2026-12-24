@@ -95,6 +95,8 @@ const checkRects = (rects, rgba) => {
 const videos = new Map();
 // The VideoTextures the player created, by texture.
 const videoTextures = new Set();
+// The files the game gave the player to keep, by name.
+const downloads = new Map();
 const clipSeconds = 3;
 const sounds = new Map();
 const voices = new Map();
@@ -332,6 +334,7 @@ const player = await startPlayer(await createRuntime(), {
         decalImageLayers.push(layer);
     },
     loadingStatus(name) { statuses.push(name); },
+    downloadFile(name, bytes) { downloads.set(name, Buffer.from(bytes)); },
     windowApply(fullscreen, width, height, frameRateCap, title, maxPixelRatio, orientation) { windowRequests.push({ fullscreen, width, height, frameRateCap, title, maxPixelRatio, orientation }); },
     windowMeasure: () => [960, 540, 1920, 1080, 0, 0, 0, 0],
     addSound(id, channels, rate, pcm) {
@@ -1029,6 +1032,14 @@ key("J");
 const restored = palette();
 frame();
 assert.ok(restored && palette() && JSON.stringify(palette()) !== JSON.stringify(restored), "An animator from the component loops the wave again.");
+
+// S exports the robot from script, and the page downloads it: a binary glTF with the skin and the clip.
+key("S");
+const exported = downloads.get("robot.glb");
+assert.equal(exported?.toString("latin1", 0, 4), "glTF");
+assert.equal(exported.readUInt32LE(8), exported.length);
+const exportedJson = JSON.parse(exported.toString("utf8", 20, 20 + exported.readUInt32LE(12)));
+assert.deepEqual([exportedJson.skins.length, exportedJson.animations.length], [1, 1]);
 
 // V drives the Video panel's player from script: pause and seek, double speed with its texture on the HUD, a second
 // player opened from script on the sphere, then that player removed.

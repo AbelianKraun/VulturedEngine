@@ -52,12 +52,12 @@ public static class GltfWriter
                 ["scenes"] = new JsonArray(Scene()),
             };
             WriteImages(name);
-            Put(root, "nodes", [.. model.Nodes.Select(Node)]);
-            Put(root, "materials", [.. model.Materials.Select(Material)]);
-            Put(root, "meshes", [.. model.Meshes.Select(Mesh)]);
-            Put(root, "skins", [.. model.Skins.Select(Skin)]);
-            Put(root, "animations", [.. model.Animations.Select(Animation)]);
-            Put(root, "cameras", [.. model.Cameras.Select(Camera)]);
+            Put(root, "nodes", new JsonArray([.. model.Nodes.Select(Node)]));
+            Put(root, "materials", new JsonArray([.. model.Materials.Select(Material)]));
+            Put(root, "meshes", new JsonArray([.. model.Meshes.Select(Mesh)]));
+            Put(root, "skins", new JsonArray([.. model.Skins.Select(Skin)]));
+            Put(root, "animations", new JsonArray([.. model.Animations.Select(Animation)]));
+            Put(root, "cameras", new JsonArray([.. model.Cameras.Select(Camera)]));
             Put(root, "textures", _textures);
             Put(root, "samplers", _samplers);
             Put(root, "images", _images);

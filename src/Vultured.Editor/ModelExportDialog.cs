@@ -49,41 +49,35 @@ internal sealed partial class EditorApp
         if (EnumCombo("Format", ref container)) _exportPath = Path.ChangeExtension(_exportPath.Trim().Trim('"'), container == GltfContainer.Glb ? ".glb" : ".gltf");
         // Another format goes back to what that format usually does with its images.
         settings = settings with { Container = container, EmbedTextures = container == settings.Container ? settings.EmbedTextures : null };
-        if (ImGui.CollapsingHeader("Textures", ImGuiTreeNodeFlags.DefaultOpen))
+        EditorWidgets.Section(EditorIcon.Image, "Textures");
+        var (embed, format, quality, largest) = (settings.Embeds, settings.TextureFormat, settings.JpegQuality, settings.MaxTextureSize);
+        if (EditorWidgets.Toggle("Inside the file", ref embed)) settings = settings with { EmbedTextures = embed };
+        EnumCombo("Image format", ref format);
+        if (format == GltfTextureFormat.Jpeg) EditorWidgets.SliderInt("JPEG quality", ref quality, 1, 100);
+        EditorWidgets.DragInt("Largest side (0 = any)", ref largest, 8, 0, 16384);
+        settings = settings with { TextureFormat = format, JpegQuality = Math.Clamp(quality, 1, 100), MaxTextureSize = Math.Clamp(largest, 0, 16384) };
+        EditorWidgets.Section(EditorIcon.Box, "Placement");
+        var (scale, axes, origin) = (settings.Scale, settings.Axes, settings.AtOrigin);
+        EditorWidgets.DragFloat("Units per metre", ref scale, 0.1f, 1e-4f, 1e4f, "%.4g");
+        EnumCombo("Axes", ref axes);
+        EditorWidgets.Toggle("Move the first object to the origin", ref origin);
+        settings = settings with { Scale = Math.Clamp(scale, 1e-4f, 1e4f), Axes = axes, AtOrigin = origin };
+        EditorWidgets.Section(EditorIcon.Layers, "Contents");
+        var (hidden, skins, animations, cameras, lights, modifiers) =
+            (settings.IncludeHidden, settings.Skins, settings.Animations, settings.Cameras, settings.Lights, settings.ApplyModifiers);
+        EditorWidgets.Toggle("Skeletons", ref skins);
+        EditorWidgets.Toggle("Animation clips", ref animations);
+        EditorWidgets.Toggle("Cameras", ref cameras);
+        EditorWidgets.Toggle("Lights", ref lights);
+        EditorWidgets.Toggle("Hidden objects", ref hidden);
+        EditorWidgets.Toggle("Splines, cables and terrain as meshes", ref modifiers);
+        settings = settings with { IncludeHidden = hidden, Skins = skins, Animations = animations, Cameras = cameras, Lights = lights, ApplyModifiers = modifiers };
+        if (modifiers && _exportPrefab is null && !_exportSelection && _editScene.Landscape is not null)
         {
-            var (embed, format, quality, largest) = (settings.Embeds, settings.TextureFormat, settings.JpegQuality, settings.MaxTextureSize);
-            if (EditorWidgets.Toggle("Inside the file", ref embed)) settings = settings with { EmbedTextures = embed };
-            EnumCombo("Image format", ref format);
-            if (format == GltfTextureFormat.Jpeg) EditorWidgets.SliderInt("JPEG quality", ref quality, 1, 100);
-            EditorWidgets.DragInt("Largest side (0 = any)", ref largest, 8, 0, 16384);
-            settings = settings with { TextureFormat = format, JpegQuality = Math.Clamp(quality, 1, 100), MaxTextureSize = Math.Clamp(largest, 0, 16384) };
-        }
-        if (ImGui.CollapsingHeader("Placement", ImGuiTreeNodeFlags.DefaultOpen))
-        {
-            var (scale, axes, origin) = (settings.Scale, settings.Axes, settings.AtOrigin);
-            EditorWidgets.DragFloat("Units per metre", ref scale, 0.1f, 1e-4f, 1e4f, "%.4g");
-            EnumCombo("Axes", ref axes);
-            EditorWidgets.Toggle("Move the first object to the origin", ref origin);
-            settings = settings with { Scale = Math.Clamp(scale, 1e-4f, 1e4f), Axes = axes, AtOrigin = origin };
-        }
-        if (ImGui.CollapsingHeader("Contents", ImGuiTreeNodeFlags.DefaultOpen))
-        {
-            var (hidden, skins, animations, cameras, lights, modifiers) =
-                (settings.IncludeHidden, settings.Skins, settings.Animations, settings.Cameras, settings.Lights, settings.ApplyModifiers);
-            EditorWidgets.Toggle("Skeletons", ref skins);
-            EditorWidgets.Toggle("Animation clips", ref animations);
-            EditorWidgets.Toggle("Cameras", ref cameras);
-            EditorWidgets.Toggle("Lights", ref lights);
-            EditorWidgets.Toggle("Hidden objects", ref hidden);
-            EditorWidgets.Toggle("Splines, cables and terrain as meshes", ref modifiers);
-            settings = settings with { IncludeHidden = hidden, Skins = skins, Animations = animations, Cameras = cameras, Lights = lights, ApplyModifiers = modifiers };
-            if (modifiers && _exportPrefab is null && !_exportSelection && _editScene.Landscape is not null)
-            {
-                var (cells, texture) = (settings.TerrainResolution, settings.TerrainTextureSize);
-                EditorWidgets.DragInt("Terrain cells per side", ref cells, 4, 1, 2048);
-                EditorWidgets.DragInt("Terrain texture size", ref texture, 8, 0, 8192);
-                settings = settings with { TerrainResolution = Math.Clamp(cells, 1, 2048), TerrainTextureSize = Math.Clamp(texture, 0, 8192) };
-            }
+            var (cells, texture) = (settings.TerrainResolution, settings.TerrainTextureSize);
+            EditorWidgets.DragInt("Terrain cells per side", ref cells, 4, 1, 2048);
+            EditorWidgets.DragInt("Terrain texture size", ref texture, 8, 0, 8192);
+            settings = settings with { TerrainResolution = Math.Clamp(cells, 1, 2048), TerrainTextureSize = Math.Clamp(texture, 0, 8192) };
         }
         _exportSettings = settings;
 

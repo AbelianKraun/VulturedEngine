@@ -86,6 +86,50 @@ public override void Start()
 
 `asset_model_configure` keeps the settings you leave out, and `null` restores a default. `settings` in `asset_model_report` tries values without saving them.
 
+## Export
+
+**File → Export as glTF…** writes the scene to a `.glb`, or to a `.gltf` with a `.bin` and its images beside it. The same command on a node exports the selection, and on a prefab in **Assets** the prefab. A path without a drive starts in the project folder. The export includes unsaved changes.
+
+| Exported | As |
+| --- | --- |
+| Nodes, names and transforms | The node tree. Hidden nodes stay out unless you ask for them |
+| Meshes | Positions, normals, tangents, both UV sets, vertex colors, skin weights and morph targets. Nodes that draw the same mesh share its data in the file |
+| Materials with their overrides | glTF PBR values and maps, plus the extensions the importer reads: texture transform, emissive strength, clear coat, sheen, transmission, volume, index of refraction, anisotropy, iridescence and variants |
+| Skeletons and clips | Skins and animations |
+| Cameras, sun, point and spot lights | Cameras and `KHR_lights_punctual` |
+| Splines, cables and the terrain | Meshes, when **Splines, cables and terrain as meshes** is on. The terrain gets the resolution you choose and its layers baked into one texture. It comes with a whole scene only |
+
+The status bar sums up the file, and the console lists what glTF could not hold: particles, sprites and area lights stay out, and a custom shader material becomes the closest PBR values.
+
+| Option | Effect |
+| --- | --- |
+| Inside the file | Embeds the images. A `.glb` does by default |
+| Image format, JPEG quality, Largest side | Keeps PNG and JPEG files as they are, or converts and shrinks them. An image with transparency is always a PNG |
+| Units per metre | 100 for a program that works in centimetres |
+| Axes | Y up as in the scene, turned to face +Z, or Z up for programs that ignore the glTF convention |
+| Move the first object to the origin | Leaves out where the object is in the scene |
+
+From the command line, `model_export` takes the same options. It does not replace a file unless `overwrite` is true.
+
+```powershell
+& $editor call $project model_export '{"scene":"Main","path":"Exports/level.glb","terrainResolution":128}'
+& $editor call $project model_export '{"scene":"Main","nodeIds":["<id>"],"path":"D:/Assets/crate.gltf","textureFormat":"Jpeg","maxTextureSize":1024,"atOrigin":true}'
+& $editor call $project model_export '{"scene":"Props/Lamp.prefab.json","path":"Exports/lamp.glb"}'
+```
+
+A script exports what the player built, with spawned nodes, script meshes and materials as they are at that moment:
+
+```csharp
+var export = App.ExportGltf(Node, new() { MaxTextureSize = 1024 });
+export.Save(Path.Combine(folder, "house.glb"));
+foreach (var note in export.Report.Notes) Log.Info(note.Message);
+```
+
+`App.ExportGltf` also takes a list of nodes, and `App.ExportSceneGltf` exports the scene. `GltfExport.Main` and `Files` hold the bytes, for a game that sends them somewhere instead of saving. The export runs on the game's thread, so a large scene stops the picture for a moment. `ModelExportScript.cs` in the Sandbox's materials scene does this on **G**.
+
 ## In the browser
+
+`App.ExportGltf` works in the browser, and `Save` downloads the files. The terrain is not exported there. Images are as large as in the export of the game.
+
 
 Models are imported when the game is exported, so every import setting applies. The browser draws vertex colors, both UV sets and their transform, alpha modes, emissive strength, clear coat and sheen without their textures, the index of refraction and variants, and the `App` methods above have the same names. It keeps but does not draw transmission, volume, anisotropy, iridescence and **Double sided**, so back faces are culled. `GetModelReport` lists the textures with the size they have in the export.
