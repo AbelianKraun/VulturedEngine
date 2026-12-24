@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Runtime.InteropServices;
 
 namespace Vultured;
 
@@ -8,76 +9,91 @@ internal static class GroundMarkFile
     private const uint Magic = 0x314D4756; // VGM1
     private const float DepthStep = 0.0005f;
     private const int MaxTiles = 8192;
+    // Position and height, then depth, age and kind of every sample.
+    private const int Head = 3 * sizeof(int), TileBytes = Head + GroundMarkTile.Samples * (sizeof(short) + sizeof(ushort) + 1);
 
-    public static byte[] Write(float texel, double time, IReadOnlyList<SurfaceMarks> kinds, IReadOnlyList<GroundMarkTile> tiles)
+    /// <summary>What a file holds. The times of the tiles count from the save, so they are negative.</summary>
+    internal sealed record Contents(float Texel, List<GroundKind> Kinds, List<GroundMarkTile> Tiles);
+
+
+
+    public static byte[] Write(float texel, double time, IReadOnlyList<GroundKind> kinds, IReadOnlyList<GroundMarkTile> tiles)
     {
-        var bytes = new MemoryStream();
-        using (var writer = new BinaryWriter(new DeflateStream(bytes, CompressionLevel.Fastest)))
+        var file = new MemoryStream();
+        using (var writer = new BinaryWriter(new DeflateStream(file, CompressionLevel.Fastest)))
         {
             writer.Write(Magic);
             writer.Write(texel);
             writer.Write(kinds.Count);
-            foreach (var kind in kinds)
+            foreach (var (kind, weather) in kinds)
             {
+                writer.Write(weather);
                 writer.Write(kind.Depth);
                 writer.Write(kind.Rim);
                 writer.Write(kind.Darkening);
                 writer.Write(kind.Fill);
             }
             writer.Write(tiles.Count);
+            var bytes = new byte[TileBytes];
+            var parts = new TileParts(bytes);
             foreach (var tile in tiles)
             {
-                writer.Write(tile.X);
-                writer.Write(tile.Z);
-                writer.Write(tile.Height);
-                foreach (var depth in tile.Depth) writer.Write((short)Math.Clamp(MathF.Round(depth / DepthStep), short.MinValue, short.MaxValue));
+                (parts.Place[0], parts.Place[1], parts.Place[2]) = (tile.X, tile.Z, BitConverter.SingleToInt32Bits(tile.Height));
                 for (var i = 0; i < GroundMarkTile.Samples; i++)
-                    writer.Write(tile.Depth[i] == 0 ? (ushort)0 : (ushort)Math.Clamp(time - tile.Time[i], 0, ushort.MaxValue));
-                writer.Write(tile.Kind);
+                {
+                    var depth = tile.Depth[i];
+                    parts.Depths[i] = (short)Math.Clamp(MathF.Round(depth / DepthStep), short.MinValue, short.MaxValue);
+                    parts.Ages[i] = depth == 0 ? (ushort)0 : (ushort)Math.Clamp((float)time - tile.Time[i], 0, ushort.MaxValue);
+                }
+                tile.Kind.CopyTo(parts.Kinds);
+                writer.Write(bytes);
             }
         }
-        return bytes.ToArray();
+        return file.ToArray();
     }
 
-    /// <summary>The bytes, once they are known to be whole.</summary>
-    /// <exception cref="InvalidDataException">The bytes are not ground marks.</exception>
-    public static byte[] Checked(byte[] data)
+    /// <summary>The parts of a tile in its bytes.</summary>
+    private readonly ref struct TileParts(Span<byte> bytes)
     {
-        Read(data, 0);
-        return data;
+        public readonly Span<int> Place = MemoryMarshal.Cast<byte, int>(bytes[..Head]);
+        public readonly Span<short> Depths = MemoryMarshal.Cast<byte, short>(bytes.Slice(Head, GroundMarkTile.Samples * sizeof(short)));
+        public readonly Span<ushort> Ages = MemoryMarshal.Cast<byte, ushort>(bytes.Slice(Head + GroundMarkTile.Samples * sizeof(short), GroundMarkTile.Samples * sizeof(ushort)));
+        public readonly Span<byte> Kinds = bytes[^GroundMarkTile.Samples..];
     }
 
     /// <exception cref="InvalidDataException">The bytes are not ground marks.</exception>
-    public static (float Texel, List<SurfaceMarks> Kinds, List<GroundMarkTile> Tiles) Read(ReadOnlySpan<byte> data, double time)
+    public static Contents Read(ReadOnlySpan<byte> data)
     {
         try
         {
             using var reader = new BinaryReader(new DeflateStream(new MemoryStream(data.ToArray()), CompressionMode.Decompress));
             if (reader.ReadUInt32() != Magic) throw new InvalidDataException("These are not ground marks.");
             var texel = reader.ReadSingle();
-            var kinds = new List<SurfaceMarks>();
+            var kinds = new List<GroundKind>();
             var count = reader.ReadInt32();
             if (count is < 0 or > 256) throw new InvalidDataException("The ground marks are damaged.");
             for (var i = 0; i < count; i++)
             {
+                var weather = reader.ReadBoolean();
                 var kind = new SurfaceMarks { Depth = reader.ReadSingle(), Rim = reader.ReadSingle(), Darkening = reader.ReadSingle(), Fill = reader.ReadSingle() };
                 kind.Validate();
-                kinds.Add(kind);
+                kinds.Add(new(kind, weather));
             }
             var tiles = new List<GroundMarkTile>();
             count = reader.ReadInt32();
             if (count is < 0 or > MaxTiles) throw new InvalidDataException("The ground marks are damaged.");
+            var bytes = new byte[TileBytes];
+            var parts = new TileParts(bytes);
             for (; count > 0; count--)
             {
-                var tile = new GroundMarkTile(reader.ReadInt32(), reader.ReadInt32()) { Height = reader.ReadSingle(), Filled = time };
-                for (var i = 0; i < GroundMarkTile.Samples; i++) tile.Depth[i] = reader.ReadInt16() * DepthStep;
-                for (var i = 0; i < GroundMarkTile.Samples; i++) tile.Time[i] = (float)(time - reader.ReadUInt16());
-                reader.BaseStream.ReadExactly(tile.Kind);
-                foreach (var kind in tile.Kind)
-                    if (kind >= Math.Max(1, kinds.Count)) throw new InvalidDataException("The ground marks are damaged.");
+                reader.BaseStream.ReadExactly(bytes);
+                var tile = new GroundMarkTile(parts.Place[0], parts.Place[1]) { Height = BitConverter.Int32BitsToSingle(parts.Place[2]) };
+                for (var i = 0; i < GroundMarkTile.Samples; i++) (tile.Depth[i], tile.Time[i]) = (parts.Depths[i] * DepthStep, -parts.Ages[i]);
+                if (parts.Kinds.IndexOfAnyExceptInRange((byte)0, (byte)Math.Max(0, kinds.Count - 1)) >= 0) throw new InvalidDataException("The ground marks are damaged.");
+                parts.Kinds.CopyTo(tile.Kind);
                 tiles.Add(tile);
             }
-            return (texel, kinds, tiles);
+            return new(texel, kinds, tiles);
         }
         catch (Exception error) when (error is IOException or ArgumentException)
         {

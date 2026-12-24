@@ -88,6 +88,20 @@ internal sealed class SavedScene(string? name, SavedNode[] nodes, Guid[] removed
     public Guid[] Removed { get; } = removed;
     /// <summary>What <see cref="SceneGroundMarks.Save"/> wrote, or null for smooth ground.</summary>
     public byte[]? GroundMarks { get; init; }
+    private GroundMarkFile.Contents? _marks;
+
+    /// <summary>Unpacks the ground marks, which a list of the slots does not need.</summary>
+    /// <exception cref="InvalidDataException">They are damaged.</exception>
+    public void Unpack() => _marks ??= GroundMarks is { } packed ? GroundMarkFile.Read(packed) : null;
+
+    /// <summary>The ground marks for a scene, which changes them from then on.</summary>
+    public GroundMarkFile.Contents? TakeGroundMarks()
+    {
+        Unpack();
+        var marks = _marks;
+        _marks = null;
+        return marks;
+    }
 }
 
 /// <summary>A save slot in memory. The first scene is the active one, the others were loaded additively.</summary>
@@ -162,7 +176,10 @@ internal sealed record SaveFile(SaveInfo Info, SaveSection Data, SavedScene[] Sc
 
     private static JsonArray Ids(Guid[] ids) => new([.. ids.Select(id => (JsonNode)id.ToString())]);
 
-    /// <summary>Checks the whole file, so state never applies halfway because of a broken value further down.</summary>
+    /// <summary>
+    /// Checks the whole file, so state never applies halfway because of a broken value further down. Only the ground marks wait
+    /// for <see cref="SavedScene.Unpack"/>, before a load.
+    /// </summary>
     /// <exception cref="InvalidDataException">The text is not a save, or a newer Vultured wrote it.</exception>
     public static SaveFile Read(string text)
     {
@@ -174,7 +191,7 @@ internal sealed record SaveFile(SaveInfo Info, SaveSection Data, SavedScene[] Sc
             var scenes = Items(file["scenes"]).Select(scene => new SavedScene((string?)scene["name"], [.. Items(scene["nodes"]).Select(ReadNode)],
                 scene["removed"] is { } removed ? ReadIds(removed) : [])
             {
-                GroundMarks = (string?)scene["groundMarks"] is { } marks ? GroundMarkFile.Checked(Convert.FromBase64String(marks)) : null,
+                GroundMarks = (string?)scene["groundMarks"] is { } marks ? Convert.FromBase64String(marks) : null,
             }).ToArray();
             if (scenes.Length == 0) throw new InvalidDataException("The save has no scene.");
             var info = new SaveInfo(Value<string>(ScriptFieldKind.Text, file["slot"]))

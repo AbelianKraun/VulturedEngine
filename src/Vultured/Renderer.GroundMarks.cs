@@ -9,7 +9,7 @@ public sealed unsafe partial class Renderer
     /// <summary>The marks of the active scene; the host sets them each frame.</summary>
     internal SceneGroundMarks? GroundMarks { get; set; }
 
-    private GroundMarkMap? _groundMap;
+    private GroundMarkMap? _groundMap, _groundWritten;
     private GroundMarkTexture? _groundTexture;
     private GroundMarkUniforms _groundUniforms;
 
@@ -20,10 +20,12 @@ public sealed unsafe partial class Renderer
         _terrain.Marks = null;
         _groundMap = GroundMarks?.Follow(camera);
         if (_groundMap is not { } map) return;
-        if (_groundTexture?.Size != map.Size)
+        if (_groundTexture is null || _groundWritten != map)
         {
+            // The marks of another scene are in the texture, and the map does not know of them.
             _groundTexture?.Dispose();
             _groundTexture = new(_gd, map.Tiles);
+            _groundWritten = map;
             map.Reset();
             GroundMarks!.Follow(camera);
         }
@@ -54,7 +56,7 @@ public sealed unsafe partial class Renderer
     private void DisposeGroundMarks()
     {
         _groundTexture?.Dispose();
-        (_groundTexture, _groundMap) = (null, null);
+        (_groundTexture, _groundMap, _groundWritten) = (null, null, null);
     }
 }
 

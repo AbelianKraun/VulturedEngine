@@ -10,6 +10,7 @@ public sealed partial class SceneRuntime
     private static readonly ConditionalWeakTable<MeshData, StrongBox<(Vector3 Center, Vector3 Half)>> HullBoxes = [];
     private readonly Dictionary<Vehicle, (Vector3 Point, float Travelled, bool Down)[]> _wheelTracks = [];
     private readonly Dictionary<PhysicsBody, (Vector3 Position, Quaternion Rotation)> _pressedBodies = [];
+    private readonly HashSet<PhysicsBody> _vehicleBodies = [];
     private readonly List<RaycastHit> _coverHits = [];
     private int _nextPressed;
 
@@ -67,9 +68,12 @@ public sealed partial class SceneRuntime
     {
         foreach (var body in _pressedBodies.Keys)
             if (body.IsDestroyed) _pressedBodies.Remove(body);
-        var bodies = _physics!.Bodies;
-        var pressed = 0;
-        for (var count = 0; count < bodies.Count && pressed < most; count++)
+        _vehicleBodies.Clear();
+        foreach (var vehicle in _physics!.Vehicles) _vehicleBodies.Add(vehicle.Body);
+        var bodies = _physics.Bodies;
+        // Those in the air cost a ray too, so they count.
+        var looked = 0;
+        for (var count = 0; count < bodies.Count && looked < most; count++)
         {
             _nextPressed = (_nextPressed + 1) % bodies.Count;
             var body = bodies[_nextPressed];
@@ -77,42 +81,67 @@ public sealed partial class SceneRuntime
             if (_pressedBodies.TryGetValue(body, out var last) && Vector3.DistanceSquared(last.Position, body.Position) < 0.01f * 0.01f
                 && MathF.Abs(Quaternion.Dot(last.Rotation, body.Rotation)) > 0.99995f) continue;
             // The wheels carry a car.
-            if (_physics.Vehicles.Any(vehicle => ReferenceEquals(vehicle.Body, body))) continue;
+            if (_vehicleBodies.Contains(body)) continue;
             _pressedBodies[body] = (body.Position, body.Rotation);
-            var any = false;
             foreach (var collider in body.Colliders)
-                if (!collider.IsTrigger && collider.Enabled) any |= PressCollider(body, collider);
-            if (any) pressed++;
+                if (!collider.IsTrigger && collider.Enabled) PressCollider(body, collider);
+            looked++;
         }
     }
 
-    private bool PressCollider(PhysicsBody body, PhysicsCollider collider)
+    private void PressCollider(PhysicsBody body, PhysicsCollider collider)
     {
         var rotation = Quaternion.Normalize(body.Rotation * collider.OffsetRotation);
         var center = body.Position + Vector3.Transform(collider.Offset, body.Rotation);
         Vector3 half;
+        IReadOnlyList<MeshData>? hulls = null;
         switch (collider.Shape)
         {
             case ColliderShape.Box box: half = box.Size / 2; break;
             case ColliderShape.Sphere sphere: half = new(sphere.Radius); break;
             case ColliderShape.Capsule capsule: half = new(capsule.Radius, capsule.Height / 2, capsule.Radius); break;
             case ColliderShape.Convex convex:
-                var hull = HullBoxes.GetValue(convex.Mesh, static mesh => new(BoxOf(mesh))).Value;
+                var hull = BoxOfHull(convex.Mesh);
                 (center, half) = (center + Vector3.Transform(hull.Center, rotation), hull.Half);
                 break;
-            default: return false;
+            // Debris of a breakable object, and models with a hull for each part.
+            case ColliderShape.ConvexPieces pieces:
+                hulls = pieces.Hulls;
+                Vector3 min = new(float.PositiveInfinity), max = new(float.NegativeInfinity);
+                foreach (var mesh in hulls)
+                {
+                    var part = BoxOfHull(mesh);
+                    (min, max) = (Vector3.Min(min, part.Center - part.Half), Vector3.Max(max, part.Center + part.Half));
+                }
+                (center, half) = (center + Vector3.Transform((min + max) / 2, rotation), (max - min) / 2);
+                break;
+            default: return;
         }
         var reach = half.Length();
-        if (ProbeGroundUnder(center, reach + 0.5f, body) is not { } hit) return false;
-        if (hit.Point.Y + _scene.GroundMarks.DeepestSoftness < center.Y - reach) return false;
-        return collider.Shape switch
+        if (ProbeGroundUnder(center, reach + 0.5f, body) is not { } hit) return;
+        var top = hit.Point.Y + _scene.GroundMarks.DeepestSoftness;
+        if (top < center.Y - reach) return;
+        switch (collider.Shape)
         {
-            ColliderShape.Sphere sphere => _scene.GroundMarks.Press(new PressedBody(center, center, sphere.Radius, hit.Point.Y), hit),
-            ColliderShape.Capsule capsule when Vector3.Transform(new(0, capsule.Height / 2 - capsule.Radius, 0), rotation) is var end =>
-                _scene.GroundMarks.Press(new PressedBody(center - end, center + end, capsule.Radius, hit.Point.Y), hit),
-            _ => _scene.GroundMarks.Press(new PressedBody(center, rotation, half, hit.Point.Y), hit),
-        };
+            case ColliderShape.Sphere sphere: _scene.GroundMarks.Press(new PressedBody(center, center, sphere.Radius, hit.Point.Y), hit); break;
+            case ColliderShape.Capsule capsule:
+                var end = Vector3.Transform(new(0, capsule.Height / 2 - capsule.Radius, 0), rotation);
+                _scene.GroundMarks.Press(new PressedBody(center - end, center + end, capsule.Radius, hit.Point.Y), hit);
+                break;
+            case ColliderShape.ConvexPieces:
+                var origin = body.Position + Vector3.Transform(collider.Offset, body.Rotation);
+                foreach (var mesh in hulls!)
+                {
+                    var part = BoxOfHull(mesh);
+                    var middle = origin + Vector3.Transform(part.Center, rotation);
+                    if (middle.Y - part.Half.Length() <= top) _scene.GroundMarks.Press(new PressedBody(middle, rotation, part.Half, hit.Point.Y), hit);
+                }
+                break;
+            default: _scene.GroundMarks.Press(new PressedBody(center, rotation, half, hit.Point.Y), hit); break;
+        }
     }
+
+    private static (Vector3 Center, Vector3 Half) BoxOfHull(MeshData hull) => HullBoxes.GetValue(hull, static mesh => new(BoxOf(mesh))).Value;
 
     private static (Vector3 Center, Vector3 Half) BoxOf(MeshData mesh)
     {

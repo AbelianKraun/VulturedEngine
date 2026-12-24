@@ -26,7 +26,7 @@ public sealed record GroundMarkSettings
     public bool Vehicles { get; init; } = true;
     /// <summary>Whether dynamic bodies press in where they lie or slide.</summary>
     public bool Bodies { get; init; } = true;
-    /// <summary>The most bodies that press in during one frame.</summary>
+    /// <summary>The most moving bodies looked at in one frame. With more, they take turns.</summary>
     public int MaxBodies { get; init; } = 32;
     /// <summary>Metres between a left and a right footprint of a character without Foot placement.</summary>
     public float Stride { get; init; } = 0.75f;

@@ -39,7 +39,7 @@ public sealed class SceneGroundMarks
     private GroundMarkSettings _settings = new();
     private readonly Dictionary<(int X, int Z), GroundMarkTile> _tiles = [];
     private readonly List<GroundMarkTile> _order = [];
-    private readonly List<SurfaceMarks> _kinds = [];
+    private readonly List<GroundKind> _kinds = [];
     private int _next, _revision;
     private double _time;
     private long _samples;
@@ -66,9 +66,9 @@ public sealed class SceneGroundMarks
         {
             ArgumentNullException.ThrowIfNull(value);
             value.Validate();
-            if (value.TexelSize != _settings.TexelSize) Clear();
+            if (value.TexelSize != _settings.TexelSize) Smooth();
             // Marks in the snow follow its new settings.
-            if (_kinds.IndexOf(_settings.Snow) is >= 0 and var snow) _kinds[snow] = value.Snow;
+            if (_kinds.FindIndex(static kind => kind.Weather) is >= 0 and var snow) _kinds[snow] = new(value.Snow, true);
             _settings = value;
             if (_map is { } map && map.Tiles != MapTiles) _map = null;
         }
@@ -139,8 +139,12 @@ public sealed class SceneGroundMarks
         return pressed;
     }
 
-    internal bool Track(Vector3 from, Vector3 to, float width, float tread, float travelled, float pressure, SurfaceMarks? marks, bool probe) =>
-        Press(new TrackShape(new(from.X, from.Z), new(to.X, to.Z), width, tread, travelled, pressure, Lead._settings.TexelSize), (from + to) / 2, marks, probe);
+    internal bool Track(Vector3 from, Vector3 to, float width, float tread, float travelled, float pressure, SurfaceMarks? marks, bool probe)
+    {
+        var shape = new TrackShape(new(from.X, from.Z), new(to.X, to.Z), width, tread, travelled, pressure, Lead._settings.TexelSize);
+        // The middle can lie over a hole, or past an edge, with ground at one end.
+        return Press(shape, (from + to) / 2, marks, probe) || Press(shape, from, marks, probe) || Press(shape, to, marks, probe);
+    }
 
     /// <summary>Smooths the ground within <paramref name="radius"/> metres of a point.</summary>
     public void Clear(Vector3 center, float radius)
@@ -170,8 +174,10 @@ public sealed class SceneGroundMarks
         }
     }
 
-    /// <summary>Smooths the whole ground.</summary>
-    public void Clear()
+    /// <summary>Smooths the whole ground, also that of scenes loaded with this one.</summary>
+    public void Clear() => Lead.Smooth();
+
+    private void Smooth()
     {
         _tiles.Clear();
         _order.Clear();
@@ -181,7 +187,7 @@ public sealed class SceneGroundMarks
 
     internal void Reset()
     {
-        Clear();
+        Smooth();
         _settings = new();
         (_time, _samples, _map) = (0, 0, null);
         _layers = (null, -1, []);
@@ -200,7 +206,7 @@ public sealed class SceneGroundMarks
         if (!lead._tiles.TryGetValue((column >> 6, row >> 6), out var tile)) return null;
         lead.Fill(tile);
         var i = (row & 63) * GroundMarkTile.Size + (column & 63);
-        return tile.Depth[i] == 0 ? null : new(tile.Depth[i], (float)(lead._time - tile.Time[i]), lead._kinds[tile.Kind[i]]);
+        return tile.Depth[i] == 0 ? null : new(tile.Depth[i], (float)(lead._time - tile.Time[i]), lead._kinds[tile.Kind[i]].Marks);
     }
 
     /// <summary>Metres the ground at a point gives way at most: the softness of its surface and the snow on it. 0 on hard ground.</summary>
@@ -266,7 +272,7 @@ public sealed class SceneGroundMarks
     private float Soft(Vector2 point, float height, in SoftGround ground, out byte kind)
     {
         float soft = 0, most = 0;
-        SurfaceMarks? strongest = null;
+        GroundKind strongest = default;
         var up = 1f;
         if (ground.Terrain is { } terrain)
         {
@@ -278,30 +284,30 @@ public sealed class SceneGroundMarks
                 {
                     if (marks[layer] is not { } own || weights[layer] * own.Depth is not (> 0 and var depth)) continue;
                     soft += depth;
-                    if (depth > most) (most, strongest) = (depth, own);
+                    if (depth > most) (most, strongest) = (depth, new(own, false));
                 }
             }
             if (ground.SnowCover > 0) up = terrain.Heightfield.GetNormal(point.X, point.Y).Y;
         }
-        else if (ground.Marks is { } own) (soft, most, strongest) = (own.Depth, own.Depth, own);
+        else if (ground.Marks is { } own) (soft, most, strongest) = (own.Depth, own.Depth, new(own, false));
         if (ground.SnowCover > 0)
         {
             // The same slopes that hold snow in the picture, see groundSnow in ground_marks.glsl.
             var t = Math.Clamp((up - 0.48f) / 0.39f, 0, 1);
             var snow = _settings.Snow.Depth * ground.SnowCover * t * t * (3 - 2 * t);
             soft += snow;
-            if (snow > most) strongest = _settings.Snow;
+            if (snow > most) strongest = new(_settings.Snow, true);
         }
-        kind = strongest is null ? (byte)0 : KindOf(strongest);
+        kind = strongest.Marks is null ? (byte)0 : KindOf(strongest);
         return soft;
     }
 
-    private byte KindOf(SurfaceMarks marks)
+    private byte KindOf(GroundKind kind)
     {
         for (var index = 0; index < _kinds.Count; index++)
-            if (ReferenceEquals(_kinds[index], marks) || _kinds[index] == marks) return (byte)index;
+            if (_kinds[index].Weather == kind.Weather && (ReferenceEquals(_kinds[index].Marks, kind.Marks) || _kinds[index].Marks == kind.Marks)) return (byte)index;
         if (_kinds.Count == byte.MaxValue + 1) return 0;
-        _kinds.Add(marks);
+        _kinds.Add(kind);
         return (byte)(_kinds.Count - 1);
     }
 
@@ -354,6 +360,8 @@ public sealed class SceneGroundMarks
 
         int firstX = (int)MathF.Floor(min.X / texel), firstZ = (int)MathF.Floor(min.Y / texel), lastX = (int)MathF.Floor(max.X / texel), lastZ = (int)MathF.Floor(max.Y / texel);
         var any = false;
+        // The marks stop at the edge of a hole.
+        var holes = ground.Terrain is { Heightfield: { Holes.Count: > 0 } field } ? field : null;
         for (var tileZ = firstZ >> 6; tileZ <= lastZ >> 6; tileZ++)
         for (var tileX = firstX >> 6; tileX <= lastX >> 6; tileX++)
         {
@@ -364,6 +372,7 @@ public sealed class SceneGroundMarks
             for (var x = Math.Max(firstX, originX); x <= Math.Min(lastX, originX + 63); x++)
             {
                 var point = new Vector2(x + 0.5f, z + 0.5f) * texel;
+                if (holes?.HasGround(point.X, point.Y) == false) continue;
                 Vector2 cell = point / LatticeStep - new Vector2(left, top);
                 int column = Math.Clamp((int)cell.X, 0, columns - 2), row = Math.Clamp((int)cell.Y, 0, rows - 2);
                 float u = cell.X - column, v = cell.Y - row;
@@ -380,11 +389,11 @@ public sealed class SceneGroundMarks
                     if (pressed < tile.Depth[i] * 0.9f) continue;
                     tile.Depth[i] = MathF.Max(tile.Depth[i], pressed);
                 }
-                else if (edge > 0 && edge < rimWidth && _kinds[kind].Rim > 0)
+                else if (edge > 0 && edge < rimWidth && _kinds[kind].Marks.Rim > 0)
                 {
                     // Up quickly beside the mark, then out to nothing.
                     var t = edge / rimWidth;
-                    var rim = MathF.Min(soft, depth ?? soft) * _kinds[kind].Rim * 6.75f * t * (1 - t) * (1 - t);
+                    var rim = MathF.Min(soft, depth ?? soft) * _kinds[kind].Marks.Rim * 6.75f * t * (1 - t) * (1 - t);
                     if (rim < 0.0005f) continue;
                     tile ??= Add(tileX, tileZ);
                     if (tile.Depth[i] > 0 || -tile.Depth[i] >= rim) continue;
@@ -451,8 +460,8 @@ public sealed class SceneGroundMarks
         var melted = weather is not { } now ? float.PositiveInfinity : now.SnowCover <= 0.005f ? 0 : _settings.Snow.Depth * now.SnowCover + DeepestLayer;
         for (var kind = 0; kind < _kinds.Count; kind++)
         {
-            rates[kind] = (_kinds[kind].Fill + snowing) * _settings.FillSpeed * elapsed / 60;
-            deepest[kind] = _kinds[kind] == _settings.Snow ? melted : float.PositiveInfinity;
+            rates[kind] = (_kinds[kind].Marks.Fill + snowing) * _settings.FillSpeed * elapsed / 60;
+            deepest[kind] = _kinds[kind].Weather ? melted : float.PositiveInfinity;
             fastest = MathF.Max(fastest, rates[kind]);
         }
         if (!force && fastest < VisibleChange && elapsed < 2) return true;
@@ -545,11 +554,11 @@ public sealed class SceneGroundMarks
     /// <summary>What a save game holds of this scene: null for smooth ground, and for a scene whose marks the active one holds.</summary>
     internal byte[]? Capture() => ReferenceEquals(Lead, this) && _settings is { Enabled: true, Save: true } && HasMarks ? Save() : null;
 
-    internal void Restore(byte[]? saved)
+    internal void Restore(GroundMarkFile.Contents? saved)
     {
         if (!ReferenceEquals(Lead, this) || !_settings.Save) return;
-        if (saved is null) Clear();
-        else Load(saved);
+        if (saved is null) Smooth();
+        else Take(saved);
     }
 
     /// <summary>Replaces all marks with those <see cref="Save"/> wrote.</summary>
@@ -558,18 +567,25 @@ public sealed class SceneGroundMarks
     public bool Load(ReadOnlySpan<byte> data)
     {
         ArgumentOutOfRangeException.ThrowIfZero(data.Length);
-        var lead = Lead;
-        var (texel, kinds, tiles) = GroundMarkFile.Read(data, lead._time);
-        lead.Clear();
-        if (texel != lead._settings.TexelSize) return false;
-        lead._kinds.AddRange(kinds);
-        foreach (var tile in tiles)
+        return Lead.Take(GroundMarkFile.Read(data));
+    }
+
+    private bool Take(GroundMarkFile.Contents saved)
+    {
+        Smooth();
+        if (saved.Texel != _settings.TexelSize) return false;
+        _kinds.AddRange(saved.Kinds);
+        // This scene can have other snow settings than the save.
+        if (_kinds.FindIndex(static kind => kind.Weather) is >= 0 and var snow) _kinds[snow] = new(_settings.Snow, true);
+        foreach (var tile in saved.Tiles)
         {
-            if (!lead._tiles.TryAdd((tile.X, tile.Z), tile)) continue;
-            tile.Revision = ++lead._revision;
-            lead._order.Add(tile);
+            if (!_tiles.TryAdd((tile.X, tile.Z), tile)) continue;
+            // The file counts from the moment of the save.
+            foreach (ref var time in tile.Time.AsSpan()) time += (float)_time;
+            (tile.Filled, tile.Revision) = (_time, ++_revision);
+            _order.Add(tile);
         }
-        lead.Evict();
+        Evict();
         return true;
     }
 }

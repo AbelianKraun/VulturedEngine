@@ -22,6 +22,10 @@ internal sealed class GroundMarkTile(int x, int z)
     public int Revision { get; set; }
 }
 
+/// <summary>What a mark is in.</summary>
+/// <param name="Weather">The snow of the weather, which takes its marks along when it melts. A surface can be as soft as snow and stay.</param>
+internal readonly record struct GroundKind(SurfaceMarks Marks, bool Weather);
+
 /// <summary>
 /// The marks around the camera as the shaders read them: a square of tiles that repeats over the world, so that a tile keeps
 /// its place while the camera moves and only those that come into range or change are written again. Red is the height in
@@ -74,7 +78,7 @@ internal sealed class GroundMarkMap
     }
 
     /// <summary>Fills <paramref name="chain"/> with the mip chain of a pending tile, largest level first, and takes it as written.</summary>
-    public void Write(int index, GroundMarkTile? tile, IReadOnlyList<SurfaceMarks> kinds, Span<Half> chain)
+    public void Write(int index, GroundMarkTile? tile, IReadOnlyList<GroundKind> kinds, Span<Half> chain)
     {
         var (slot, x, z, _) = _pending[index];
         _slots[slot] = (x, z, tile?.Revision ?? 0, tile is not null);
@@ -84,7 +88,7 @@ internal sealed class GroundMarkMap
             return;
         }
         Span<float> scale = stackalloc float[256];
-        for (var kind = 0; kind < kinds.Count; kind++) scale[kind] = kinds[kind].Darkening / MathF.Max(kinds[kind].Depth, 1e-4f);
+        for (var kind = 0; kind < kinds.Count; kind++) scale[kind] = kinds[kind].Marks.Darkening / MathF.Max(kinds[kind].Marks.Depth, 1e-4f);
         var values = _values;
         for (var i = 0; i < GroundMarkTile.Samples; i++)
         {
