@@ -8,7 +8,7 @@ namespace Vultured.Tests;
 [Collection("Physics")]
 public sealed class Physics2DSceneTests : IDisposable
 {
-    private const int Ground = 1, Platform = 2, SlopeUp = 3, Half = 4;
+    private const int Ground = 1, Platform = 2, SlopeUp = 3, Half = 4, SlopeDown = 5;
 
     private static readonly Tileset Tiles = new()
     {
@@ -18,6 +18,7 @@ public sealed class Physics2DSceneTests : IDisposable
             new() { Id = Platform, Region = "1", OneWay = true, Collision = TileCollision.Polygon, Polygon = [new(0, 0.8f), new(1, 0.8f), new(1, 1), new(0, 1)] },
             new() { Id = SlopeUp, Region = "2", Collision = TileCollision.Polygon, Polygon = [new(0, 0), new(1, 0), new(1, 1)] },
             new() { Id = Half, Region = "3", Collision = TileCollision.Polygon, Polygon = [new(0, 0), new(1, 0), new(1, 0.5f), new(0, 0.5f)] },
+            new() { Id = SlopeDown, Region = "4", Collision = TileCollision.Polygon, Polygon = [new(0, 0), new(1, 0), new(0, 1)] },
         ],
     };
 
@@ -390,6 +391,43 @@ public sealed class Physics2DSceneTests : IDisposable
         hero.Components = hero.Components! with { Character2D = hero.Components!.Character2D! with { StepOffset = 0.6f } };
         _stage.Run(0.15f);
         Assert.True(hero.Transform.Position.Y > 0.4f);
+    }
+
+    [Theory]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(1.3f)]
+    public void A_character_walks_over_a_hill_of_slopes_both_ways(float speed)
+    {
+        // Two tiles up, a flat top from 7 to 10 and two tiles down.
+        Map(default, (new(-20, -1), new(40, -1), Ground), (new(5, 0), new(5, 0), SlopeUp), (new(6, 0), new(10, 0), Ground), (new(6, 1), new(6, 1), SlopeUp),
+            (new(7, 1), new(9, 1), Ground), (new(10, 1), new(10, 1), SlopeDown), (new(11, 0), new(11, 0), SlopeDown));
+        var hero = _stage.Add("Hero", new() { Character2D = new() { Keyboard = false } }, new(4, 0.02f, 0));
+        var character = _stage.App.GetCharacter2D(hero)!;
+        foreach (var way in new[] { 1, -1 })
+        {
+            character.Move(way * speed);
+            _stage.Run(way > 0 ? 14 / speed : 20 / speed);
+            var x = hero.Transform.Position.X;
+            Assert.True(way > 0 ? x > 12 : x < 5, $"It stopped at {hero.Transform.Position}.");
+            Assert.Equal(0.01f, hero.Transform.Position.Y, 0.02f);
+        }
+    }
+
+    [Fact]
+    public void A_character_does_not_catch_on_the_seams_of_a_flat_floor()
+    {
+        // The colliders of a tilemap end where its chunks do, at 0 and at 32.
+        Map(default, (new(-20, -1), new(60, -1), Ground));
+        var hero = _stage.Add("Hero", new() { Character2D = new() { Keyboard = false, Radius = 0.36f, MoveSpeed = 6 } }, new(30, 0.02f, 0));
+        var character = _stage.App.GetCharacter2D(hero)!;
+        for (var start = 0; start < 100; start++)
+        {
+            character.Position = new(30 + start * 0.013f, 0.01f);
+            character.Move(6);
+            _stage.Run(0.75f);
+            Assert.True(character.Position.X > 33.5f, $"From {30 + start * 0.013f} it stopped at {character.Position}.");
+        }
     }
 
     [Fact]

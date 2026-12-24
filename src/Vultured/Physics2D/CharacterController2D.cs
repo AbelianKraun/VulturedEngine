@@ -175,9 +175,10 @@ public sealed class CharacterController2D
             }
             _feet += way * hit.Fraction;
             way *= 1 - hit.Fraction;
-            if (Carries(hit, out var ground) && hit.Normal == ground)
+            // An edge no higher than the feet is no step: two tiles that meet, or the top of a slope that goes down.
+            if (Carries(hit, out var ground) && (hit.Normal == ground || hit.Point.Y <= _feet.Y))
             {
-                way = Math2D.Right(ground) * (MathF.Sign(way.X) * way.Length());
+                way = Math2D.Right(hit.Normal) * (MathF.Sign(way.X) * way.Length());
                 continue;
             }
             if (StepUp(way.X, hit)) return;
