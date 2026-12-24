@@ -105,6 +105,9 @@ public sealed partial class AnimatorLayer
 
     internal bool Active => _count > 0;
 
+    /// <summary>Whether what it plays repeats. True for nothing.</summary>
+    internal bool Loops => Top is not { Loop: false };
+
     /// <summary>The clips in play, with every one a blend space may turn to.</summary>
     internal IEnumerable<AnimationClip> Clips
     {

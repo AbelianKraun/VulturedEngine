@@ -120,6 +120,24 @@ public sealed partial class AnimatorStateMachine
         Go(new(from, transition.Target, transition, rank, transition.Settings.Duration), transition.Settings.Sync, Reason(transition.Settings));
     }
 
+    /// <summary>Leaves a state that plays once for the entry, as a character does that a fall cut off in the middle of it.</summary>
+    internal void Settle()
+    {
+        if (_state is not { } state || Layer.Loops || _graph.Entry is not { } entry || entry == state) return;
+        Go(new(state, entry, null, -1, 0), sync: false, "got up");
+        _animator.Evaluate();
+    }
+
+    /// <summary>Plays the state it is in again, after something else had the layer.</summary>
+    internal void Resume(float fade)
+    {
+        if (_state is not { } state) return;
+        var (clip, space) = _motions[state.Index];
+        Layer.Enter(clip, space, fade, sync: false, state.Settings.Loop, state.Settings.Speed, state.Path);
+        _blend = null;
+        _animator.Evaluate();
+    }
+
     /// <summary>Moves the blend on with the fade of the layer.</summary>
     internal void Elapse(float seconds)
     {
@@ -139,9 +157,16 @@ public sealed partial class AnimatorStateMachine
             if (settings.Conditions.Length == 0 && settings.ExitTime is null || !transition.Moves(state)) continue;
             if (leaving && (settings.ExitTime is not null || transition.Target == _state)) continue;
             if (settings.ExitTime is { } exit && Layer.Passes < exit - PassTolerance) continue;
-            if (Array.TrueForAll(settings.Conditions, condition => condition.Holds(_animator.GetFloat(condition.Parameter)))) return index;
+            if (Hold(settings.Conditions)) return index;
         }
         return -1;
+    }
+
+    private bool Hold(AnimatorCondition[] conditions)
+    {
+        foreach (var condition in conditions)
+            if (!condition.Holds(_animator.GetFloat(condition.Parameter))) return false;
+        return true;
     }
 
     private void Go(Blend blend, bool sync, string reason)

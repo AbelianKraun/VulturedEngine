@@ -124,6 +124,15 @@ public sealed partial class CharacterRagdoll
     /// <returns>False when it lies already or cannot fall.</returns>
     public bool Fall()
     {
+        if (!Topple(out var before)) return false;
+        Tell(before);
+        return true;
+    }
+
+    /// <summary>Lets it fall without a word: a handler of <see cref="StateChanged"/> may destroy the character, so it hears of it last.</summary>
+    private bool Topple(out RagdollState before)
+    {
+        before = State;
         if (State == RagdollState.Ragdoll || !Prepare()) return false;
         // Whoever flinches or rises shows the bodies already.
         var shown = State != RagdollState.Animated;
@@ -135,7 +144,11 @@ public sealed partial class CharacterRagdoll
             else if (!shown) _weight[limb] = 0;
             _left[limb] = 0;
         }
-        Lie();
+        _bodies!.Solid = true;
+        _bodies.CapsuleAway = true;
+        _still = 0;
+        Resume(0);
+        State = RagdollState.Ragdoll;
         return true;
     }
 
@@ -145,21 +158,18 @@ public sealed partial class CharacterRagdoll
     /// <param name="point">Where, in the world. Null pushes the middle of the bone.</param>
     public bool Fall(Vector3 impulse, string? bone = null, Vector3? point = null)
     {
-        if (!Fall()) return false;
+        if (!Topple(out var before)) return false;
         var limb = bone is null ? 0 : LimbOf(bone);
-        if (limb < 0) return true;
+        if (limb < 0)
+        {
+            Tell(before);
+            return true;
+        }
         _bodies!.Push(limb, impulse, point);
-        Struck?.Invoke(new(_node, _limbs[limb].Settings.Bone, point ?? _bodies.Read(limb).Position, impulse, null, true));
+        var impact = new RagdollImpact(_node, _limbs[limb].Settings.Bone, point ?? _bodies.Read(limb).Position, impulse, null, true);
+        Tell(before);
+        Struck?.Invoke(impact);
         return true;
-    }
-
-    private void Lie()
-    {
-        _bodies!.Solid = true;
-        _bodies.CapsuleAway = true;
-        _still = 0;
-        Resume(0);
-        Enter(RagdollState.Ragdoll);
     }
 
     /// <summary>
@@ -177,16 +187,19 @@ public sealed partial class CharacterRagdoll
         if (seconds is { } time && !(time > 0 && float.IsFinite(time))) throw new ArgumentOutOfRangeException(nameof(seconds));
         if (!float.IsFinite(impulse.LengthSquared())) throw new ArgumentOutOfRangeException(nameof(impulse));
         if (!Ready() || LimbOf(bone) is not (>= 0 and var limb) || State == RagdollState.GettingUp) return false;
-        if (!Flinch(limb, impulse, point, seconds ?? Settings.ReactionTime, reach)) return false;
-        Struck?.Invoke(new(_node, _limbs[limb].Settings.Bone, point ?? _bodies!.Read(limb).Position, impulse, null, false));
+        if (!Flinch(limb, impulse, point, seconds ?? Settings.ReactionTime, reach, out var before)) return false;
+        var impact = new RagdollImpact(_node, _limbs[limb].Settings.Bone, point ?? _bodies!.Read(limb).Position, impulse, null, false);
+        Tell(before);
+        Struck?.Invoke(impact);
         return true;
     }
 
     /// <summary>As <see cref="Hit(string, Vector3, Vector3?, float?, RagdollReach)"/>, where a hitbox query found the character.</summary>
     public bool Hit(in HitboxHit hit, Vector3 impulse, float? seconds = null, RagdollReach reach = RagdollReach.Automatic) => Hit(hit.Bone, impulse, hit.Point, seconds, reach);
 
-    private bool Flinch(int limb, Vector3 impulse, Vector3? point, float seconds, RagdollReach reach)
+    private bool Flinch(int limb, Vector3 impulse, Vector3? point, float seconds, RagdollReach reach, out RagdollState before)
     {
+        before = State;
         if (!Prepare()) return false;
         if (State != RagdollState.Ragdoll)
         {
@@ -204,7 +217,7 @@ public sealed partial class CharacterRagdoll
                 if (seconds > _left[index]) (_left[index], _length[index]) = (seconds, seconds);
             }
             if (!any) return false;
-            Enter(RagdollState.Reacting);
+            State = RagdollState.Reacting;
         }
         // The pelvis stays with the animation, so what sits on it takes the blow.
         if (!_bodies!.IsFree(limb)) limb = Array.FindIndex(_limbs, other => other.Parent == limb && _bodies.IsFree(Array.IndexOf(_limbs, other)));
@@ -248,7 +261,8 @@ public sealed partial class CharacterRagdoll
     /// <summary>
     /// Gets the character up from where it lies: moves its node there, turns it the way the body points, and blends from the
     /// lying pose into the animation. With a clip for its side, or <paramref name="clip"/>, it plays that first and then
-    /// goes back to what the base layer played.
+    /// goes back to what the base layer played. A state machine goes on in the state it was in when the character fell, or at
+    /// its entry when that state plays once, like an attack that the fall cut short.
     /// </summary>
     /// <param name="seconds">How long the blend takes, or null for <see cref="RagdollSettings.GetUpTime"/>.</param>
     /// <returns>False when it does not lie.</returns>
@@ -266,6 +280,7 @@ public sealed partial class CharacterRagdoll
             _lying[limb] = Quaternion.Normalize(Quaternion.Inverse(_bodies.Read(_limbs[limb].Parent).Rotation) * _bodies.Read(limb).Rotation);
 
         var name = clip ?? (faceUp ? Settings.FaceUpClip : Settings.FaceDownClip);
+        _animator.StateMachine?.Settle();
         if (name.Length > 0)
         {
             var layer = _animator.Base;
@@ -371,18 +386,30 @@ public sealed partial class CharacterRagdoll
 
     private void Enter(RagdollState state)
     {
-        if (State == state) return;
         var before = State;
         State = state;
-        StateChanged?.Invoke(before);
+        Tell(before);
+    }
+
+    private void Tell(RagdollState before)
+    {
+        if (State != before) StateChanged?.Invoke(before);
     }
 
     // What the scene calls
+
+    /// <summary>Looks again for a profile it could not find, now that there is one of this name.</summary>
+    internal void Retry(string profile)
+    {
+        if (_faulty?.Profile == profile) _faulty = null;
+    }
 
     internal bool HasBodies => _bodies is not null;
 
     /// <summary>The clips stand still while the character lies.</summary>
     internal bool HoldsClips => State == RagdollState.Ragdoll;
+    /// <summary>A clip that gets the character up has the base layer, so a state machine there waits for its end.</summary>
+    internal bool HoldsMachine => State == RagdollState.GettingUp && _resume is not null;
     /// <summary>Physics moves the bones, so the model takes a pose in every frame whoever looks.</summary>
     internal bool Moves => State is RagdollState.Reacting or RagdollState.GettingUp || State == RagdollState.Ragdoll && !(_bodies?.Asleep ?? true);
     /// <summary>The bodies need the bones to go on, seen or not.</summary>
@@ -495,7 +522,8 @@ public sealed partial class CharacterRagdoll
         if (_resume is not var (clip, space, loop, playing) || _animator is null) return;
         _resume = null;
         _animator.Base.Loop = loop;
-        if (space is not null && _animator.BlendSpaces.Contains(space)) _animator.Base.Play(space.Name, fade);
+        if (_animator.StateMachine is { State.Length: > 0 } machine) machine.Resume(fade);
+        else if (space is not null && _animator.BlendSpaces.Contains(space)) _animator.Base.Play(space.Name, fade);
         else if (clip >= 0) _animator.Base.Play(clip, fade);
         else _animator.Base.Stop(fade);
         _animator.Playing = playing || fade > 0;
@@ -551,13 +579,15 @@ public sealed partial class CharacterRagdoll
         var bone = _limbs[limb].Settings.Bone;
         if (settings.KnockdownImpulse > 0 && strength >= settings.KnockdownImpulse)
         {
-            if (!Fall()) return false;
+            if (!Topple(out var stood)) return false;
             _bodies!.Push(limb, impulse, point);
+            Tell(stood);
             Struck?.Invoke(new(_node, bone, point, impulse, by, true));
             return true;
         }
         if (!(settings.ReactionImpulse > 0 && strength >= settings.ReactionImpulse) || State is not (RagdollState.Animated or RagdollState.Reacting)) return false;
-        if (!Flinch(limb, impulse, point, settings.ReactionTime, RagdollReach.Automatic)) return false;
+        if (!Flinch(limb, impulse, point, settings.ReactionTime, RagdollReach.Automatic, out var before)) return false;
+        Tell(before);
         Struck?.Invoke(new(_node, bone, point, impulse, by, false));
         return true;
     }
@@ -570,14 +600,17 @@ public sealed partial class CharacterRagdoll
         var fell = settings.KnockdownImpulse > 0 && impulse.Length() >= settings.KnockdownImpulse;
         if (!fell && !(settings.ReactionImpulse > 0 && impulse.Length() >= settings.ReactionImpulse)) return;
         var point = _bodies!.Read(limb).Position;
-        if (fell ? Fall() : Flinch(limb, impulse, null, settings.ReactionTime, RagdollReach.Automatic)) Struck?.Invoke(new(_node, _limbs[limb].Settings.Bone, point, impulse, null, fell));
+        var bone = _limbs[limb].Settings.Bone;
+        if (!(fell ? Topple(out var before) : Flinch(limb, impulse, null, settings.ReactionTime, RagdollReach.Automatic, out before))) return;
+        Tell(before);
+        Struck?.Invoke(new(_node, bone, point, impulse, null, fell));
     }
 
     /// <summary>Lets go of the bodies and of the Animator, as when the node leaves the scene.</summary>
     internal void Release()
     {
+        Resume(0);
         Drop();
-        _resume = null;
         Array.Clear(_weight);
         Array.Clear(_left);
         if (_animator is not null && _animator.Ragdoll == this) _animator.Ragdoll = null;
@@ -625,21 +658,22 @@ public sealed partial class CharacterRagdoll
             }
             if (ReferenceEquals(profile, _profile) && ReferenceEquals(animator, _animator))
             {
-                if (_settings is { } old && !ReferenceEquals(old, settings) && old.Layer != settings.Layer && State == RagdollState.Animated) Drop();
+                if (_settings is { } old && !ReferenceEquals(old, settings) && old.Layer != settings.Layer && _bodies is not null) _bodies.Layer = settings.Layer;
                 _settings = settings;
                 return true;
             }
             // Bones of another skeleton cannot take over halfway.
+            var before = State;
             if (_bodies is not null || State != RagdollState.Animated)
             {
+                Resume(0);
                 Drop();
-                Array.Clear(_weight);
-                _resume = null;
-                Enter(RagdollState.Animated);
+                State = RagdollState.Animated;
             }
             Bind(animator, profile);
             (_settings, _faulty) = (settings, null);
-            return true;
+            Tell(before);
+            return Scene is not null;
         }
         catch (Exception error) when (error is ArgumentException or KeyNotFoundException or IOException or InvalidDataException)
         {
@@ -782,14 +816,16 @@ public sealed partial class CharacterRagdoll
             return;
         }
         Reset();
-        if (!Fall()) return;
+        if (!Topple(out var before)) return;
         foreach (var entry in bones.OfType<JsonObject>())
         {
             if ((string?)entry["bone"] is not { } bone || Array.FindIndex(_limbs, limb => limb.Settings.Bone == bone) is not (>= 0 and var limb)) continue;
             _bodies!.Place(limb, new((Vector3)ScriptValue.Read(ScriptFieldKind.Vector3, entry["position"]), (Quaternion)ScriptValue.Read(ScriptFieldKind.Rotation, entry["rotation"])));
             _bodies.Hold(limb);
             _bodies.Free(limb, (Vector3)ScriptValue.Read(ScriptFieldKind.Vector3, entry["linearVelocity"]), (Vector3)ScriptValue.Read(ScriptFieldKind.Vector3, entry["angularVelocity"]));
+            _bodies.Drive(limb, 0, Settings.JointFriction);
         }
         Array.Fill(_weight, 1);
+        Tell(before);
     }
 }

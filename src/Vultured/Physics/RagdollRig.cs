@@ -201,6 +201,14 @@ internal sealed class RagdollRig : IRagdollRig
         }
     }
 
+    public int Layer
+    {
+        set
+        {
+            foreach (var part in _parts) part.Body.Layer = value;
+        }
+    }
+
     public bool CapsuleAway
     {
         set
@@ -211,8 +219,10 @@ internal sealed class RagdollRig : IRagdollRig
 
     public float? Ground(Vector3 from, float distance) => _world.Raycast(from, -Vector3.UnitY, distance, out var hit, null) ? hit.Point.Y : null;
 
+    // A handler of one event may dispose the rig while the world still calls the ones it listed for it.
     private void BeforeStep(float seconds)
     {
+        if (_disposed) return;
         foreach (var part in _parts)
         {
             if (!part.Free)
@@ -272,6 +282,7 @@ internal sealed class RagdollRig : IRagdollRig
 
     private void OnContact(ContactImpulseEvent contact)
     {
+        if (_disposed) return;
         var (a, b) = (Find(contact.A), Find(contact.B));
         if (a < 0 == b < 0) return;
         var limb = a < 0 ? b : a;
@@ -289,6 +300,7 @@ internal sealed class RagdollRig : IRagdollRig
     /// <summary>An explosion near a standing character, before it pushes the bodies. The limb nearest to it feels it.</summary>
     private void OnBlast(Vector3 position, float radius, float impulse, uint layers, bool lineOfSight)
     {
+        if (_disposed) return;
         var (limb, strength) = (-1, 0f);
         for (var index = 0; index < _parts.Length; index++)
         {

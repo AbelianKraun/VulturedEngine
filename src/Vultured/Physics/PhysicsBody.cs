@@ -96,10 +96,10 @@ public sealed unsafe partial class PhysicsBody : IFluidBody
 
     private Vector3 _stepCenter, _stepLinear, _stepAngular;
 
-    /// <summary>Keeps the motion the body has before a step: a contact is reported once the solver has stopped it.</summary>
     /// <summary>The part of an explosion the body takes, below 1 for a limb: the blast is meant for the whole character.</summary>
     internal float BlastShare { get; set; } = 1;
 
+    /// <summary>Keeps the motion the body has before a step: a contact is reported once the solver has stopped it.</summary>
     internal void CaptureMotion() => (_stepCenter, _stepLinear, _stepAngular) = IsSleeping ? (_position, default, default) : (CenterOfMass, LinearVelocity, AngularVelocity);
 
     /// <summary>The motion before the last step, while the world <see cref="PhysicsWorld.KeepsMotion"/>.</summary>

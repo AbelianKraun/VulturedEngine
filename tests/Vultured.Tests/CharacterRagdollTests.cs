@@ -566,4 +566,147 @@ public sealed class CharacterRagdollTests : IDisposable
         Assert.Equal(9, App.GetCharacterRagdoll(node)!.GetBody("Head")!.Mass, 0.01f);
         Assert.Throws<ArgumentException>(() => App.Ragdolls.Create(new Node("Empty")));
     }
+
+    [PhysXTheory]
+    [InlineData("fall"), InlineData("hit"), InlineData("ball"), InlineData("explosion")]
+    public void A_handler_may_destroy_the_character(string blow)
+    {
+        foreach (var struck in new[] { false, true })
+        {
+            var node = Character(clip: 0);
+            Run(5);
+            var ragdoll = App.GetCharacterRagdoll(node)!;
+            if (struck) ragdoll.Struck += _ => App.Destroy(node);
+            else ragdoll.StateChanged += _ => App.Destroy(node);
+            switch (blow)
+            {
+                case "fall": Assert.True(ragdoll.Fall(new(0, 0, 40), "Chest")); break;
+                case "hit": Assert.True(ragdoll.Hit("Head", new(0, 0, 10))); break;
+                case "explosion": App.Explode(new(0, 0.2f, 1.2f), 5, 500); break;
+                default:
+                    var ball = new Node("Ball") { Components = new() { Body = new() { Motion = BodyMotion.Dynamic, Mass = 12, Shape = BodyShape.Sphere, Radius = 0.2f } } };
+                    ball.Transform.Position = new(0, 1.3f, 3);
+                    App.Spawn(ball);
+                    App.GetBody(ball)!.LinearVelocity = new(0, 0, -11);
+                    break;
+            }
+            Run(40);
+            Assert.DoesNotContain(node, App.Ragdolls.Characters);
+            Assert.False(ragdoll.Fall());
+        }
+    }
+
+    [PhysXFact]
+    public void A_profile_registered_late_reaches_the_character_that_waits_for_it()
+    {
+        var node = Character(settings: new() { Profile = "guard" });
+        Run(3);
+        Assert.False(App.GetCharacterRagdoll(node)!.Available);
+        App.Ragdolls.Register("guard", RagdollFit.Create(_model));
+        Assert.True(App.GetCharacterRagdoll(node)!.Available);
+        Assert.True(App.GetCharacterRagdoll(node)!.Fall());
+    }
+
+    [PhysXFact]
+    public void A_scene_leaves_the_characters_of_others_alone()
+    {
+        var gone = Character();
+        Run(2);
+        App.Destroy(gone);
+        Assert.False(App.GetCharacterRagdoll(gone)!.Fall());
+        Assert.DoesNotContain(gone, App.Ragdolls.Characters);
+
+        var loose = ModelHierarchy.CreateHierarchy(_model, "mannequin.glb");
+        loose.Components = new() { CharacterRagdoll = new() };
+        App.GetCharacterRagdoll(loose);
+        Assert.DoesNotContain(loose, App.Ragdolls.Characters);
+    }
+
+    [PhysXFact]
+    public void Its_layer_changes_while_it_lies()
+    {
+        var node = Character();
+        Run(3);
+        var ragdoll = App.GetCharacterRagdoll(node)!;
+        ragdoll.Fall();
+        Run(3);
+        node.Components = node.Components! with { CharacterRagdoll = new() { Layer = 5 } };
+        Run(2);
+        Assert.Equal((RagdollState.Ragdoll, 5), (ragdoll.State, ragdoll.GetBody("Chest")!.Layer));
+    }
+
+    [PhysXFact]
+    public void Losing_the_ragdoll_while_it_gets_up_gives_the_clip_back()
+    {
+        var node = Character(clip: 0, settings: new() { FaceUpClip = "Walk", FaceDownClip = "Walk" });
+        Run(5);
+        var animator = App.GetAnimator(node)!;
+        App.GetCharacterRagdoll(node)!.Fall(new(0, 0, 60), "Head");
+        Run(120);
+        Assert.True(App.GetCharacterRagdoll(node)!.GetUp());
+        Assert.Equal(1, animator.Base.ClipIndex);
+        node.Components = node.Components! with { CharacterRagdoll = null };
+        Run(2);
+        Assert.Equal((0, true), (animator.Base.ClipIndex, animator.Base.Loop));
+    }
+
+    private static AnimatorController Controller => new()
+    {
+        Parameters = [new() { Name = "speed" }, new() { Name = "attack", Kind = AnimatorParameterKind.Trigger }],
+        Base = new()
+        {
+            States =
+            [
+                new() { Name = "Move", Blend = new() { ParameterX = "speed", Points = [new() { Clip = "Idle" }, new() { Clip = "Walk", X = 2 }] }, Speed = 1.5f },
+                new() { Name = "Attack", Clip = "Walk", Loop = false },
+            ],
+            Transitions = [new() { From = "Move", To = "Attack", Duration = 0.1f, Conditions = [new() { Parameter = "attack", Is = AnimatorComparison.On }] }],
+        },
+    };
+
+    [PhysXTheory, InlineData(false), InlineData(true)]
+    public void A_controller_goes_on_where_the_character_gets_up(bool attacking)
+    {
+        var node = Character(settings: new() { GetUpTime = 0.3f, FaceUpClip = "Idle", FaceDownClip = "Idle" });
+        var animator = App.GetAnimator(node)!;
+        animator.SetController(Controller);
+        animator.SetFloat("speed", 1);
+        if (attacking) animator.SetTrigger("attack");
+        Run(5);
+        Assert.Equal(attacking ? "Attack" : "Move", animator.StateMachine!.State);
+        var ragdoll = App.GetCharacterRagdoll(node)!;
+        ragdoll.Fall(new(0, 0, 60), "Head");
+        Run(120);
+        Assert.True(ragdoll.GetUp());
+        // It hears of an attack while the clip gets it up, and waits.
+        if (!attacking) animator.SetTrigger("attack");
+        Run(2);
+        Assert.Equal(("Move", 0), (animator.StateMachine.State, animator.Base.ClipIndex));
+        for (var frame = 0; frame < 300 && ragdoll.State != RagdollState.Animated; frame++) Run();
+        Assert.Equal(RagdollState.Animated, ragdoll.State);
+        Assert.Equal(("Move", "Move"), (animator.StateMachine.State, animator.Base.BlendSpace?.Settings.Name));
+        Run(30);
+        Assert.Equal(attacking ? "Move" : "Attack", animator.StateMachine.State);
+        Assert.True(Height(node) > 1.2f);
+    }
+
+    [PhysXFact]
+    public void A_flinch_lies_over_the_states_of_a_controller()
+    {
+        var node = Character();
+        var animator = App.GetAnimator(node)!;
+        animator.SetController(Controller);
+        Run(5);
+        var calm = Turn();
+        var ragdoll = App.GetCharacterRagdoll(node)!;
+        Assert.True(ragdoll.Hit("Head", new(0, 0, 25), seconds: 0.6f));
+        animator.SetTrigger("attack");
+        Run(12);
+        Assert.Equal((RagdollState.Reacting, "Attack"), (ragdoll.State, animator.StateMachine!.State));
+        Assert.True(MathF.Abs(Quaternion.Dot(calm, Turn())) < 0.995f, $"{calm} {Turn()}");
+        Run(60);
+        Assert.Equal((RagdollState.Animated, "Attack"), (ragdoll.State, animator.StateMachine.State));
+
+        Quaternion Turn() => Quaternion.CreateFromRotationMatrix(node.Find("Head")!.WorldMatrix);
+    }
 }

@@ -20,6 +20,7 @@ internal sealed partial class EditorApp
     private DateTime _animatorStamp;
     private double _nextAnimatorSync;
     private bool _animatorUnsaved;
+    private double _nextAnimatorSave;
     private readonly List<AnimatorController> _animatorUndo = [], _animatorRedo = [];
     private MachinePlace _animatorPlace;
     // What is selected in the open machine: a state or an arrow.
@@ -80,8 +81,10 @@ internal sealed partial class EditorApp
     private void SaveAnimator()
     {
         if (!_animatorUnsaved || _animatorKey is not { } key || _animatorController is not { } controller) return;
-        _animatorUnsaved = false;
+        // A file that something else holds is tried again, but not at every frame.
+        _nextAnimatorSave = Time.UnscaledTotal + 1;
         using (_project.Lock()) _assets.WriteAnimatorController(key, controller, overwrite: true);
+        (_animatorUnsaved, _nextAnimatorSave) = (false, 0);
         _animatorStamp = File.GetLastWriteTimeUtc(_assets.TextureFile(key));
         RebindAnimators();
         _scanProject = true;
@@ -124,7 +127,7 @@ internal sealed partial class EditorApp
 
     private void DrawAnimator()
     {
-        if (_animatorUnsaved && !ImGui.IsAnyItemActive()) Try(SaveAnimator);
+        if (_animatorUnsaved && !ImGui.IsAnyItemActive() && Time.UnscaledTotal >= _nextAnimatorSave) Try(SaveAnimator);
         Try(SyncAnimator);
         _animatorFocused = false;
         if (!_animatorOpen)
@@ -138,8 +141,9 @@ internal sealed partial class EditorApp
         {
             _animatorFocused = ImGui.IsWindowFocused(ImGuiFocusedFlags.ChildWindows);
             var live = LiveAnimator();
-            var controller = live?.Animator.Controller ?? _animatorController;
             DrawAnimatorToolbar(live);
+            // The toolbar may have opened another one.
+            var controller = live?.Animator.Controller ?? _animatorController;
             ImGui.Separator();
             if (controller is null) EditorWidgets.EmptyState("Choose an animator controller above, or create one in Assets with New asset.");
             else
@@ -173,11 +177,16 @@ internal sealed partial class EditorApp
         DrawAnimatorParameterList(controller, live);
         ImGui.EndDisabled();
         ImGui.EndChild();
+        // The lists may have changed it, and the open layer may be one that only the new controller has.
+        controller = live?.Controller ?? _animatorController ?? controller;
+        if (AnimatorControllerEditing.Machine(controller, _animatorPlace) is null) ShowMachine(default);
         ImGui.SameLine();
         ImGui.BeginChild("##animatorCanvas", new Vector2(MathF.Max(120 * Scale, space.X - left - right - gap * 2), 0), ImGuiChildFlags.None, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
         DrawMachinePath();
         DrawAnimatorCanvas(controller, MachineOf(controller, live), live is null && Editing);
         ImGui.EndChild();
+        controller = live?.Controller ?? _animatorController ?? controller;
+        if (AnimatorControllerEditing.Machine(controller, _animatorPlace) is null) ShowMachine(default);
         ImGui.SameLine();
         ImGui.BeginChild("##animatorDetails");
         if (live is not null) DrawAnimatorLive(controller, live);

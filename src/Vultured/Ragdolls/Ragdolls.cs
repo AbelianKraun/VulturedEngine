@@ -116,7 +116,11 @@ internal sealed class SceneRagdolls(Scene scene)
 
     public Animator? AnimatorOf(Node node) => _animators?.GetValueOrDefault(node);
 
-    public RagdollProfile Register(string name, RagdollProfile profile) => _registered[name] = profile with { Key = name };
+    public RagdollProfile Register(string name, RagdollProfile profile)
+    {
+        foreach (var ragdoll in _all) ragdoll.Retry(name);
+        return _registered[name] = profile with { Key = name };
+    }
 
     /// <exception cref="KeyNotFoundException">Nobody knows the key.</exception>
     public RagdollProfile Resolve(string key)
@@ -133,10 +137,18 @@ internal sealed class SceneRagdolls(Scene scene)
     {
         ArgumentNullException.ThrowIfNull(node);
         if (node.Runtime.CharacterRagdoll is not { } ragdoll) return null;
-        if (ragdoll.Scene == this || _animators is null) return ragdoll;
-        ragdoll.Scene = this;
-        _all.Add(ragdoll);
+        if (ragdoll.Scene is null && _animators is not null && InScene(node))
+        {
+            ragdoll.Scene = this;
+            _all.Add(ragdoll);
+        }
         return ragdoll;
+    }
+
+    private bool InScene(Node node)
+    {
+        while (node.Parent is { } parent) node = parent;
+        return node == scene.Root;
     }
 
     public void Leave(CharacterRagdoll ragdoll)

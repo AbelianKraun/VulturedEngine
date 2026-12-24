@@ -103,7 +103,8 @@ public sealed partial class Animator
         // A frame that covers no time, as in a pause, decides nothing.
         if (seconds == 0) return;
         _stepping = true;
-        for (var index = 0; index < _layers.Count; index++) _layers[index].Machine?.Step(_spent);
+        for (var index = 0; index < _layers.Count; index++)
+            if (index > 0 || Ragdoll is not { HoldsMachine: true }) _layers[index].Machine?.Step(_spent);
         _stepping = false;
         // Every layer has seen a trigger before the one that used it takes it away.
         foreach (var trigger in _spent) _parameters[trigger] = 0;

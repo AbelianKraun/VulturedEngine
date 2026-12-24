@@ -41,6 +41,8 @@ internal interface IRagdollRig : IDisposable
     bool Asleep { get; }
     /// <summary>Whether rays and characters find the bodies. While they follow the animation, the hitboxes and the capsule stand for the character.</summary>
     bool Solid { set; }
+    /// <summary>The physics layer of every body.</summary>
+    int Layer { set; }
     /// <summary>Takes the character's capsule out of the world, or puts it back at its feet.</summary>
     bool CapsuleAway { set; }
     /// <summary>The height of what lies below a point, or null for nothing.</summary>
