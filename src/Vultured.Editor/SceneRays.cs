@@ -26,7 +26,7 @@ internal sealed class SceneRays(ProjectAssets assets)
         return new { hits = result };
     }
 
-    private SceneQueries.RayGeometry? Geometry(Node node)
+    public SceneQueries.RayGeometry? Geometry(Node node)
     {
         if (node.Components?.Cable is not null) return CableGeometry(node);
         if (node.Runtime.WorldCanvas?.Quad is { Source: { } screen } quad && node.Components?.MeshRenderer is null) return new(quad.Bounds, quad.LocalBox, screen);
