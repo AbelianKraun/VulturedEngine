@@ -4,7 +4,7 @@ A **Sprite** component draws a flat image on a node, on desktop and in the brows
 
 ## Add a sprite
 
-In the editor choose **+ Add → Sprite**, or **Object → Add component → Sprite** on an existing node. From a script:
+In the editor choose **+ Add → Sprite**, or **Object → Add component → Sprite** on an existing node. Dragging an image from **Assets** into the scene view makes a sprite of it, and dragging several makes an [animated one](#animate-a-sprite). From a script:
 
 ```csharp
 var hero = Scene.CreateSprite("Hero", new(0, 1, 0), new()
@@ -39,7 +39,17 @@ For pixel art import the image with the settings in [Pixel art and web size](EDI
 
 ## Cut an image into regions
 
-Select the image and turn on slicing under **Inspector → Asset**. Choose a grid (cell size, offset and spacing) or explicit regions in JSON, then **Save import settings**. Grid regions are named by `Prefix` plus the cell's number, counted from the top left; empty cells are skipped.
+Select the image and choose **Inspector → Asset → Open Sprite slicer**.
+
+- **Automatic** puts a region around each island of opaque pixels. **Join closer than** keeps the parts of one sprite together. **Grid** cuts cells with an offset and spacing, and skips the empty ones. **Slice** replaces the regions and numbers them from the top left.
+- Drag on the image to draw a region. Drag a region, its sides or its corners to change it, and the round handle to set its pivot, which lands on half pixels unless you hold **Ctrl**.
+- The panel holds the name, the rectangle, the pivot and the nine-slice **Borders**, for one region or for all selected ones. **Ctrl** and **Shift** in the list select several. **Delete** removes them.
+- The wheel zooms and the middle or right button pans. The window has its own undo.
+- **Apply** writes the import settings and imports the image again. Clips follow a region you rename. **Revert** goes back to what is saved.
+
+Drag a region from the list into the scene view for a sprite, or several for an animation. On an atlas the slicer sets the pivots and borders of its images.
+
+The slicing settings of the image's inspector hold the same data, as a grid or as explicit regions in JSON:
 
 ```json
 [{ "name": "door", "x": 0, "y": 16, "width": 16, "height": 32, "pivot": { "x": 0.5, "y": 0 } }]
@@ -59,7 +69,7 @@ Export the sheet from Aseprite with **JSON Data**, as a hash or an array, and pu
 
 ## Pack a folder into an atlas
 
-**New asset → Sprite atlas** creates an `.atlas` file. It names a folder relative to itself, and the import packs every image of that folder into one texture. Each image becomes a region named by its path in the folder without the extension, such as `enemies/slime`. Adding or changing an image imports the atlas again. `Sprites` in the file gives single images their pivot and borders.
+**New asset → Sprite atlas** creates an `.atlas` file. It names a folder relative to itself, and the import packs every image of that folder into one texture. Each image becomes a region named by its path in the folder without the extension, such as `enemies/slime`. Adding or changing an image imports the atlas again. `Sprites` in the file gives single images their pivot and borders. With `Images`, a list of region names, the atlas packs only those images; the editor writes it when you drag several images into the scene. **Pack the whole folder** in the atlas's inspector removes the list.
 
 An atlas reads its own folder or one inside it. Moving the `.atlas` in the **Assets** panel or with `asset_move` keeps it on the same images, and is refused where it could not reach them. Moving or renaming a packed image changes its region's name: the editor logs which atlas is affected, and `asset_references` lists it.
 
@@ -72,6 +82,8 @@ Sprites draw in this order:
 1. The sorting layer. **Project → Layers, tags, collision matrix and sprite sorting** holds the project's list from back to front. `App.SortingLayers` reads and changes it while the game runs: `Add`, `Move`, `Remove`, `Set`. A sprite that names an unknown layer sorts with `Default`.
 2. `OrderInLayer`: higher values are in front.
 3. **Scene → Sprites → Sort by**, or `Scene.Rendering.SpriteSort`. `Depth` draws the farthest first. `Y` draws the highest first, so in a top-down game the character lower on the screen stands in front. The node's position counts, so put the pivot at the feet.
+
+In the editor, the [2D mode](EDITOR.md#work-in-2d) shows each sprite's order in the hierarchy, has commands to bring sprites forward and send them back, and hides or locks whole layers.
 
 Sprites that are still equal draw in the order of the scene tree. With scenes loaded additively, the active scene's `SpriteSort` applies to all of them.
 
@@ -125,7 +137,9 @@ public override void OnAnimationEvent(AnimationEvent marker)
 
 Clips live in two places. Those of the component belong to one node. Those of an image, in its import settings or from an Aseprite sheet, are there for every animator that shows the image; `Texture.Sprites.Clips` lists them. A clip of the component wins over one of the same name.
 
-In the editor, the component's **Clips** section adds a clip frame by frame or **from a strip** of numbered regions, and sets the order, durations and events. **Preview** plays the clip in the inspector without changing the scene. The image's **Clips** section, under its slicing, edits the clips every node shares.
+In the editor, the component's **Clips** section adds a clip frame by frame or **from a strip** of numbered regions, and sets the order, durations and events. **Preview** plays the clip in the inspector without changing the scene. Its timeline shows every frame as wide as it lasts: drag over it to scrub, and drag a frame's right edge to change its duration. The selected frame's duration and event are below. The image's **Clips** section, under its slicing, edits the clips every node shares.
+
+To make an animated sprite from separate files, select the images in **Assets** with **Ctrl** or **Shift** and drag them into the scene view. The editor packs them into an atlas beside them and plays them in the order of their numbers, so `run_2` comes before `run_10`.
 
 Skeletal 2D animation is out of scope: there are no 2D bones, mesh deformation or Spine import. Build a character from several sprite nodes and move them from a script or with Tween, or use flipbooks.
 
@@ -188,10 +202,15 @@ The Sprite animator and the Camera 2D run the same code there, including `Upscal
 | `component_set` with `sprite`, `spriteAnimator`, `camera2D` | Add or change a component |
 | `sprite_clip_strip` | Give a node's Sprite animator a clip of numbered regions |
 | `asset_import_configure` with `sprites` | Cut an image into regions, name its Aseprite sheet and set its clips |
+| `sprite_slice`, `sprite_region_set` | Cut an image by a grid, by its opaque islands or by given regions; add, change, rename or remove one region |
+| `sprite_create` | Add a sprite from an image or region, or an animated one from several |
+| `sprite_clip_edit`, `sprite_clip_sample` | Set, insert, remove or move a frame of a clip; tell what a clip shows at a time |
+| `sprite_pick`, `sprite_order_list`, `sprite_order` | List the sprites at a point or in a rectangle, list the drawing order, and change it |
+| `sprite_rect` | Move, resize, rotate or re-pivot a sprite as the Rect tool does |
 | `sprite_atlas_set`, `sprite_regions` | Create or change an atlas, list the regions and clips of an image or atlas |
 | `project_layers_set` with `sortingLayers` | Set the sorting layers. Left out, they stay as they are |
 | `presentation_set` with `spriteSort` | `Depth` or `Y` |
 
-In the scene view a click selects the sprite drawn on top under the mouse, by its rectangle: transparent pixels count.
+In the scene view a click selects the sprite drawn on top under the mouse, by its rectangle: transparent pixels count. In the 2D mode another click selects the one below.
 
 The Sandbox `2d` scene (`samples/Sandbox/Scenes/SpritesScene.cs`) uses all of this. **O** changes the sort, **L** the lighting, **X** flips, **P** resizes the panel and **B** adds 10,000 sprites. **W** opens a side-scrolling level (`SpritesScene.Level.cs`) with an animated knight, a 2D camera that follows it and three parallax layers: **U** switches `Upscale`, **C** the confinement, **H** strikes and **Q** shakes.
