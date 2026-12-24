@@ -186,7 +186,8 @@ internal sealed unsafe partial class WaterRenderer
 
     private void RecordOcean(CommandBuffer cmd, WaterBody body, OceanResources ocean, OceanPipelines pipelines, float delta)
     {
-        var wind = new Vector3(OceanSpectrum.WindDirection(body.WindDirectionDegrees), Math.Clamp(body.Current.WindSpeed, 0, 35));
+        var blowing = body.OceanWind;
+        var wind = new Vector3(OceanSpectrum.WindDirection(blowing.Y), blowing.X);
         var refresh = !ocean.Initialized || wind != ocean.PreviousWind;
         ocean.PreviousWind = wind;
         var constants = new OceanConstants(

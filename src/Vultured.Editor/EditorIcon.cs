@@ -98,6 +98,7 @@ internal enum EditorIcon : ushort
     VectorSquare = 0xe67c,
     Volume2 = 0xe1ab,
     Waves = 0xe283,
+    Wind = 0xe1b0,
     X = 0xe1b2,
     Zap = 0xe1b4,
     ZoomIn = 0xe1b6,

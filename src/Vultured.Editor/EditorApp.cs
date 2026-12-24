@@ -259,6 +259,7 @@ internal sealed partial class EditorApp : Application
         else _play?.SkipInput();
         if (_play is null)
         {
+            ShowWind(_editScene);
             if (_assetWatcher?.TakeReady() == true)
                 Try(() =>
                 {
@@ -550,6 +551,7 @@ internal sealed partial class EditorApp : Application
             }, artifact.Assembly, scene =>
             {
                 Scene = scene;
+                ShowWind(scene);
                 Renderer.ResetScreenSpaceHistory();
             }, EditorTools.SaveStorage(settings), settings.Layers, settings.Input, actions, window, settings.Audio, settings.Options);
             _playWindow.Begin(session.Window.Saved);

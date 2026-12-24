@@ -190,7 +190,7 @@ public sealed unsafe partial class Renderer
             WriteImage(set, 19, (fog ?? _fog).Sampler, (fog ?? _fog).View);
             if (fog is not null)
                 uniforms.FogGrid = fog.Prepare(capture.FogSlot, Fog, in regularProjection,
-                    camera.Near, camera.Far, uniforms.CloudWind.Z, _weather?.Current);
+                    camera.Near, camera.Far, uniforms.CloudWind, _weather?.Current);
             var visibleDecals = PrepareDecals(ref frame, ref uniforms, camera.Position, decalLayers);
             var projectorsInView = PrepareProjectors(ref frame, ref uniforms, items, decalLayers);
             frame.Uniforms.Write(new ReadOnlySpan<FrameUniforms>(in uniforms));

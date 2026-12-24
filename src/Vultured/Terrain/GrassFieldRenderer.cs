@@ -22,7 +22,7 @@ internal sealed unsafe class GrassFieldRenderer : IDisposable
 
     private sealed class FrameSlot(GraphicsDevice device) : IDisposable
     {
-        public readonly GpuBuffer Settings = new(device, (SettingsVectors + 2 * GrassFieldMath.MaxSources) * 16,
+        public readonly GpuBuffer Settings = new(device, (ulong)(SettingsVectors + 2 * GrassFieldMath.MaxSources) * 16 + (ulong)sizeof(WindField),
             BufferUsageFlags.UniformBufferBit, Host, "Grass field settings");
         public readonly GpuBuffer Counts = new(device, CommandWords * 4, BufferUsageFlags.TransferDstBit, Host, "Grass LOD readback");
         public readonly List<(DescriptorPool Pool, DescriptorSet Set)> Descriptors = [];
@@ -116,7 +116,7 @@ internal sealed unsafe class GrassFieldRenderer : IDisposable
     }
 
     public void BeginFrame(CommandBuffer cmd, int frameIndex, GrassSettings? settings,
-        IReadOnlyDictionary<Node, GrassInteraction>? sources, float delta, GpuProfiler profiler)
+        IReadOnlyDictionary<Node, GrassInteraction>? sources, float delta, in WindField wind, GpuProfiler profiler)
     {
         _ready = false;
         if (settings is not { GpuDriven: true, Density: > 0, MaxDistance: > 0 } || _terrain is not { } terrain)
@@ -176,6 +176,7 @@ internal sealed unsafe class GrassFieldRenderer : IDisposable
         config[8] = Species(settings.Flowers);
         config[9] = new(GrassFieldMath.Recovery(delta, settings.RecoveryHalfLife), 2 * height * maxScale,
             Math.Clamp(settings.WindStrength, 0, 4), Math.Clamp(settings.GustStrength, 0, 2));
+        MemoryMarshal.Write(new Span<byte>((byte*)frame.Settings.Map() + config.Length * 16, sizeof(WindField)), in wind);
         _drawSettings = new(width, settings.ShowLod ? 1 : 0, 0, 0);
 
         if (_clearTrail)

@@ -105,6 +105,13 @@ public sealed partial class AppServices
     public ForceZone? GetForceZone(Node node) => node.Runtime.ForceZone;
 
     /// <summary>
+    /// The Wind zone component of <paramref name="node"/> at runtime, or null when it has none: its settings and the air it
+    /// moves at a point. Add one with <see cref="Scene.CreateWindZone"/> or through <see cref="Node.Components"/>, and read
+    /// the wind of all zones and the scene together with <c>Scene.Wind.At</c>.
+    /// </summary>
+    public WindZone? GetWindZone(Node node) => node.Runtime.WindZone;
+
+    /// <summary>
     /// The Post volume component of <paramref name="node"/> at runtime, or null when it has none: its overrides, weight and
     /// colour table. Add one with <see cref="Scene.CreatePostVolume"/> or through <see cref="Node.Components"/>.
     /// </summary>

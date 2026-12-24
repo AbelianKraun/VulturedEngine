@@ -1,5 +1,7 @@
 #version 450
 #include "common.glsl"
+#define WIND frame.wind
+#include "wind.glsl"
 
 // One instance per blade: base position and four packed bytes (rotation, height, bladeShade, bend).
 layout(location = 0) in vec3 inBase;
@@ -51,7 +53,11 @@ void main() {
     float phase = dot(inBase.xz, windDirection) * 0.18 - frame.cloudWind.z * (1.2 + speed * 0.12);
     float gust = 0.5 + 0.5 * sin(phase) * 0.7 + 0.3 * sin(phase * 2.7 + inBase.x * 0.9);
     float flutter = sin(frame.cloudWind.z * 7.0 + inBase.x * 3.1 + inBase.z * 2.3);
-    float strength = clamp(speed / 8.0, 0.3, 1.6);
+    // The wave above follows the global wind; how far and where a blade bends, the wind it stands in.
+    vec2 here = windAt(inBase).xz;
+    float hereSpeed = length(here);
+    if (hereSpeed > 0.001) windDirection = here / hereSpeed;
+    float strength = clamp(hereSpeed / 8.0, 0.3, 1.6);
     float sway = height * 0.35 * strength * t * t;
     offset.xz += windDirection * gust * sway + vec2(-windDirection.y, windDirection.x) * flutter * sway * 0.2;
 

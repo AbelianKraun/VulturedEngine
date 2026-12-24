@@ -123,7 +123,7 @@ public sealed unsafe partial class Renderer
         _vk.BeginCommandBuffer(cmd, in beginInfo).ThrowOnError("vkBeginCommandBuffer");
         _profiler.BeginFrame(cmd, _frameIndex);
         _terrain.RecordUploads(cmd, _frameIndex);
-        _terrain.RecordGrassInteraction(cmd, _frameIndex, _motionSeconds, _profiler);
+        _terrain.RecordGrassInteraction(cmd, _frameIndex, _motionSeconds, in _wind, _profiler);
         if (_gd.HasTextureUpdates)
         {
             var uploads = _profiler.Begin(cmd, "Texture uploads");
@@ -192,7 +192,7 @@ public sealed unsafe partial class Renderer
             SetAtmosphereUniforms(ref uniforms);
             PrepareWeather(ref uniforms, frameSet, camera);
             PrepareElectricity(slot, electricArcs, view.LayerMask);
-            uniforms.FogGrid = fog.Prepare(_frameIndex, Fog, in uniforms.ViewProjection, camera.Near, camera.Far, uniforms.CloudWind.Z, _weather?.Current);
+            uniforms.FogGrid = fog.Prepare(_frameIndex, Fog, in uniforms.ViewProjection, camera.Near, camera.Far, uniforms.CloudWind, _weather?.Current);
             var debugView = DebugViewOf(view);
             var settings = debugView.ShowsData() ? DebugViews.DataPicture : view.PostProcessing is { } authored ? Options.Adjust(authored) : PostProcessing;
             // A texture shows up in the main view, which filters it with everything else.

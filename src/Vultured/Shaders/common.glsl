@@ -1,5 +1,7 @@
 // Shared by every shader. The layouts here must match FrameUniforms and ObjectConstants in Renderer.cs, and ObjectData in DrawBatching.cs.
 
+#include "wind_source.glsl"
+
 struct Projector {
     mat4 viewProjection;
     vec4 positionFar;
@@ -79,6 +81,7 @@ layout(set = 0, binding = 0) uniform Frame {
     LocalShadow localShadows[20];
     vec4 reflectionProbeCount; // x = reflection probes this view can read
     ReflectionProbe reflectionProbes[16];
+    WindField wind;
 } frame;
 
 bool orthographicView() { return any(notEqual(frame.orthographicViewDepth.xyz, vec3(0.0))); }

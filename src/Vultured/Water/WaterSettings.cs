@@ -57,6 +57,12 @@ public sealed record WaterSettings
     /// <summary>Wind direction for the realistic ocean, in degrees from +X towards +Z.</summary>
     public float WindDirectionDegrees { get; init; } = DefaultWindDirection;
 
+    /// <summary>
+    /// Takes the realistic ocean's wind from the scene's global wind, <see cref="Scene.Wind"/>, in steps of 0.5 m/s and 5°,
+    /// in place of <see cref="WindSpeed"/> and <see cref="WindDirectionDegrees"/>. The waves restart at each step.
+    /// </summary>
+    public bool FollowWind { get; init; }
+
     /// <summary>Linear RG flow texture over the surface UVs (0.5 is still), for <see cref="WaterWaves.Flow"/>.</summary>
     public string? FlowMap { get; init; }
 

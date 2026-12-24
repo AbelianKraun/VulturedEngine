@@ -81,7 +81,9 @@ public class ViewTests
         Assert.Equal(128, Marshal.SizeOf<Renderer.GpuProjector>());
         Assert.Equal(6032, Marshal.OffsetOf<Renderer.FrameUniforms>(nameof(Renderer.FrameUniforms.ReflectionProbeCount)).ToInt32());
         Assert.Equal(6048, Marshal.OffsetOf<Renderer.FrameUniforms>(nameof(Renderer.FrameUniforms.ReflectionProbes)).ToInt32());
-        Assert.Equal(8096, firstFloats.Length * sizeof(float));
+        Assert.Equal(8096, Marshal.OffsetOf<Renderer.FrameUniforms>(nameof(Renderer.FrameUniforms.Wind)).ToInt32());
+        Assert.Equal(112, Marshal.SizeOf<WindSource>());
+        Assert.Equal(9920, firstFloats.Length * sizeof(float));
         Assert.Equal(Vector4.Zero, first.OrthographicViewDepth);
         Assert.Equal(new Vector4(0, 0, -1, 1), second.OrthographicViewDepth);
         Assert.Equal(first.ViewProjection.M41, firstFloats[12]);

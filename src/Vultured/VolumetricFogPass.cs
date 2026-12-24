@@ -231,9 +231,9 @@ internal sealed unsafe class VolumetricFogPass : IDisposable
     }
 
     public Vector4 Prepare(int slot, VolumetricFogSettings settings, in Matrix4x4 viewProjection,
-        float near, float far, float time, WeatherState? weather = null)
+        float near, float far, Vector4 cloudWind, WeatherState? weather = null)
     {
-        var grid = _history.Prepare(settings, in viewProjection, near, far, time, weather, out var uniforms);
+        var grid = _history.Prepare(settings, in viewProjection, near, far, cloudWind.Z, weather, out var uniforms, new Vector2(cloudWind.X, cloudWind.Y));
         _enabled = grid != default;
         if (_enabled) _uniformBuffers[slot].Write(new ReadOnlySpan<FogUniforms>(in uniforms));
         return grid;

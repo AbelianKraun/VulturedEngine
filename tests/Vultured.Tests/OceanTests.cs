@@ -77,7 +77,7 @@ public class OceanTests
         ocean.Settings = ocean.Settings with { WindSpeed = 0 };
         Assert.Equal(3 + ripple, ocean.GetHeight(p.X, p.Y), 5);
         ocean.Settings = ocean.Settings with { WindSpeed = 16, WindDirectionDegrees = -30 };
-        Assert.Equal(330, ocean.WindDirectionDegrees);
+        Assert.Equal(new Vector2(16, 330), ocean.OceanWind);
         Assert.NotEqual(3 + ripple, ocean.GetHeight(p.X, p.Y));
         ocean.Settings = ocean.Settings with { Preset = WaterPreset.Gerstner };
         Assert.Equal(3 + OceanWaves.Height(WaterBody.GerstnerWaves, p, (float)ocean.Seconds) + ripple, ocean.GetHeight(p.X, p.Y), 5);

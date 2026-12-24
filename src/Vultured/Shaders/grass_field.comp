@@ -5,6 +5,9 @@ layout(local_size_x = 64) in;
 layout(set = 0, binding = 5) uniform sampler2D splatMap;
 layout(set = 0, binding = 6) uniform sampler2D depthBounds;
 
+#define WIND grass.wind
+#include "wind.glsl"
+
 struct Blade {
     float x, y, z;
     uint shape, bend, color;
@@ -172,8 +175,12 @@ int makeBlade(uint index, uint grid, vec2 tile, uint seed, out Blade blade) {
     float phase = dot(xz, direction) * 0.32 - view.wind.z * (1.4 + speed * 0.13);
     float gust = 0.45 + grass.interaction.w * (0.4 * sin(phase) + 0.15 * sin(2.4 * phase + xz.y * 0.45));
     float flutter = sin(view.wind.z * 6.0 + random01(key + 7u) * 6.2831853) * 0.10;
+    // The wave above follows the global wind; how far and where a blade bends, the wind it stands in.
+    vec2 here = windAt(position).xz;
+    float strength = length(here);
+    if (strength > 1e-4) direction = here / strength;
     vec2 bend = (direction * gust + vec2(-direction.y, direction.x) * flutter)
-        * min(speed * 0.125, 1.5) * grass.interaction.z * (1.0 - pressure) + 2.25 * pressed;
+        * min(strength * 0.125, 1.5) * grass.interaction.z * (1.0 - pressure) + 2.25 * pressed;
     bend *= min(1.0, 2.25 / max(length(bend), 1e-4));
 
     vec3 color = unpackRgb(floatBitsToUint(kind.x)) * unpackRgb(terrain[sampleIndex + 1u]);

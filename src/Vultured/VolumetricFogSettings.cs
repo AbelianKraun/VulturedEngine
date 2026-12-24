@@ -22,6 +22,8 @@ public sealed class VolumetricFogSettings
     public float Anisotropy { get; set; } = 0.4f;
     /// <summary>World-space velocity of the density noise, in world units per second.</summary>
     public Vector3 Wind { get; set; } = new(0.35f, 0, 0.15f);
+    /// <summary>Drifts with the scene's global wind instead of <see cref="Wind"/>. Under weather the fog always does.</summary>
+    public bool FollowWind { get; set; }
     /// <summary>Amplitude of the density variation, from 0 (uniform) to 1.</summary>
     public float NoiseStrength { get; set; } = 0.35f;
 
@@ -44,7 +46,7 @@ public sealed class VolumetricFogSettings
     internal VolumetricFogSettings Blended(float density, Vector3 albedo) => new()
     {
         Enabled = density > 0, Density = density, HeightFalloff = HeightFalloff, BaseHeight = BaseHeight, Albedo = albedo,
-        Anisotropy = Anisotropy, Wind = Wind, NoiseStrength = NoiseStrength, _volumes = _volumes, HistoryVersion = HistoryVersion,
+        Anisotropy = Anisotropy, Wind = Wind, FollowWind = FollowWind, NoiseStrength = NoiseStrength, _volumes = _volumes, HistoryVersion = HistoryVersion,
         IsBlended = true,
     };
 

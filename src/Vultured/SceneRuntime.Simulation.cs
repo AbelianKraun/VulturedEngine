@@ -17,7 +17,7 @@ public sealed partial class SceneRuntime
     {
         if (_soft is not null) return _soft;
         _softLinked = _physics is not null;
-        return _soft = new SoftWorld(_physics, new SoftWorldOptions { GroundHeight = _softLinked ? null : 0 });
+        return _soft = new SoftWorld(_physics, new SoftWorldOptions { GroundHeight = _softLinked ? null : 0 }) { Air = _scene.Wind };
     }
 
     private void AddSimulation(Node node)
@@ -39,6 +39,7 @@ public sealed partial class SceneRuntime
         try
         {
             GetSoftWorld().Add(body);
+            if (body is Cloth cloth) cloth.LayerMask = node.LayerMask;
             var surface = new SurfaceSimulation(body is Cloth ? SimulatedSurface.Cloth : SimulatedSurface.SoftBody, mesh.Mesh, fallback);
             _deformables.Add(node, (body, mesh, surface));
             renderer.Simulation = surface;

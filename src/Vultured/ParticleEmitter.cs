@@ -131,6 +131,21 @@ public sealed class ParticleEmitter
     /// <summary>The force zones of the scene, which also push the particles.</summary>
     internal IReadOnlyList<ForceZone> Zones { get; set; } = [];
 
+    /// <summary>
+    /// How readily the wind carries the particles: at 1 they reach its speed in about a second, as smoke does. Less suits
+    /// heavier things, and 0 ignores the wind.
+    /// </summary>
+    public float WindInfluence { get; set; } = 1;
+
+    /// <summary>Whether the scene's global wind carries the particles too, or only its Wind zones.</summary>
+    public bool GlobalWind { get; set; }
+
+    /// <summary>Layers the particles are on for Wind zones. A Particle emitter component takes its node's.</summary>
+    public uint LayerMask { get; set; } = 1;
+
+    /// <summary>The wind of the scene.</summary>
+    internal IWind? Wind { get; set; }
+
     public int MaxParticles => _particles.Length;
     public int Count => _count;
     public ReadOnlySpan<Particle> Particles => _particles.AsSpan(0, _count);
@@ -195,6 +210,8 @@ public sealed class ParticleEmitter
             particle.Velocity += ForceZones.Push(Zones, ZoneTarget.Particle, particle.Position, particle.Velocity, Gravity, dt).Change;
         particle.Velocity += Gravity * dt;
         particle.Velocity *= MathF.Exp(-Drag * dt);
+        if (Wind is not null && WindInfluence > 0)
+            particle.Velocity += WindMath.Carry(particle.Velocity, Wind.At(particle.Position, LayerMask, GlobalWind), WindInfluence * WindMath.CarryRate, dt);
         particle.Position += particle.Velocity * dt;
         particle.Rotation += particle.AngularVelocity * dt;
         Apply(ref particle);

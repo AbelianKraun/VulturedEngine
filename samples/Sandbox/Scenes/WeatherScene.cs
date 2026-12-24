@@ -6,9 +6,9 @@ using Silk.NET.Input;
 /// <summary>
 /// A concrete yard in the hills under changing weather: a shelter that keeps the rain and snow off its floor, a cable too
 /// thin for the shelter map, and an electric arc lab beside it (two moving Tesla coils, a crawling arc along a cable and a
-/// pulse around a ring of pylons) that a <see cref="Behaviour"/> drives.
+/// pulse around a ring of pylons) that a <see cref="Behaviour"/> drives. Behind it, a fan blows over a meadow.
 /// </summary>
-internal sealed class WeatherScene : DemoScene
+internal sealed partial class WeatherScene : DemoScene
 {
     // Where the arc lab's pieces stand on the yard.
     private static readonly Vector3 CoilsOrigin = new(7.6f, 0, -0.3f);
@@ -21,7 +21,7 @@ internal sealed class WeatherScene : DemoScene
 
     public override string Name => "weather";
     public override string Description =>
-        "Rain under a shelter, snow on the ground, lightning, and electric arcs between moving coils, along a cable and around a ring of pylons.";
+        "Rain under a shelter, snow on the ground, lightning, and electric arcs between moving coils, along a cable and around a ring of pylons. A rolling fan bends grass, a flag and seeds alike.";
 
     protected override void OnLoad()
     {
@@ -43,6 +43,9 @@ internal sealed class WeatherScene : DemoScene
             var horizon = Math.Clamp((distance - 21) / 8, 0, 1);
             heights[x + z * samples] = 0.28f * ridge * (1 + MathF.Sin(x * 0.42f) * MathF.Cos(z * 0.35f))
                 + 0.52f * horizon;
+            // Level ground for the wind field.
+            var meadow = Math.Clamp((Vector2.Distance(new(2 * px, 2 * pz), WindField) - WindFieldRadius) / 8, 0, 1);
+            heights[x + z * samples] = float.Lerp(WindFieldLevel, heights[x + z * samples], meadow * meadow * (3 - 2 * meadow));
         }
         var field = Heightfield.FromNormalized(heights, samples, 128, 9);
         Renderer.Terrain = Own(new Terrain(Device, field, new TerrainOptions { ChunkCells = 32, SplatResolution = 128 }));
@@ -116,6 +119,7 @@ internal sealed class WeatherScene : DemoScene
         Scene.Root.Add(new Node("Pylon discharge"));
         _runtime = Own(new SceneRuntime(App, Scene));
         _runtime.App.AddBehaviour<ElectricArcsScript>(discharge);
+        BuildWindField(field, cylinder, steel, copper);
 
         if (Options.ElectricArcStress)
             for (var i = 0; i < 17; i++)
@@ -162,6 +166,7 @@ internal sealed class WeatherScene : DemoScene
             case Key.Number2: _weather.SetPreset(WeatherPreset.Rain); break;
             case Key.Number3: _weather.SetPreset(WeatherPreset.Snow); break;
             case Key.Number4: _weather.SetPreset(WeatherPreset.Storm); break;
+            case Key.Number5: VisitWindField(); break;
             case Key.V: SetShelterCamera(!_insideShelter); break;
             case Key.L: _weather.Strike(new Vector3(-19, 84, -89), new Vector3(-25, 0, -65)); break;
         }
@@ -182,6 +187,8 @@ internal sealed class WeatherScene : DemoScene
         DrawWorldLabel("TESLA COILS", CoilsOrigin + new Vector3(-4.65f, 3.75f, -1.5f));
         DrawWorldLabel("PYLON RING", PylonsOrigin + new Vector3(4.6f, 2.9f, -4));
         DrawWorldLabel("CABLE", CableOrigin + new Vector3(0, 0.65f, 4));
+        DrawWorldLabel("FAN", _fan.Node.Transform.Position + new Vector3(0, 3, 0));
+        DrawHint("5  Wind field    F  Fan    N  Stream / whirl / blast    G  Wind arrows", line: 1);
         DrawHint("1  Clear    2  Rain    3  Snow    4  Storm    L  Lightning    V  Shelter    K  Sparks    B  Branches    M  Segment / spline    WASD + mouse  Explore");
     }
 

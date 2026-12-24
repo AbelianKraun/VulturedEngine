@@ -1,3 +1,5 @@
+#include "wind_source.glsl"
+
 layout(std140, set = 0, binding = 0) uniform GrassField {
     vec4 ground;      // origin XZ, world extent, height sample spacing
     vec4 sizes;       // height samples, tiles, map samples, trampling samples
@@ -8,6 +10,7 @@ layout(std140, set = 0, binding = 0) uniform GrassField {
     vec4 species[3];  // packed linear colour, height scale, weight
     vec4 interaction; // recovery multiplier, largest height, wind multiplier, gust amplitude
     vec4 sources[128]; // pairs of current XYZ + radius and previous XYZ + strength
+    WindField wind;
 } grass;
 
 layout(std430, set = 0, binding = 1) readonly buffer TerrainData { uint terrain[]; };

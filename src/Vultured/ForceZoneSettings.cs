@@ -64,6 +64,12 @@ public sealed record ForceZoneSettings
     /// </summary>
     public float Strength { get; init; } = 10;
 
+    /// <summary>
+    /// Makes a wind zone push along the scene's wind (<see cref="Scene.Wind"/>) at each point instead of
+    /// <see cref="Direction"/>, by <see cref="Strength"/> m/s² until what it pushes is as fast as the wind there.
+    /// </summary>
+    public bool FollowWind { get; init; }
+
     /// <summary>Speed in m/s, along the push, beyond which wind and radial zones stop accelerating. 0 has no limit.</summary>
     public float MaxSpeed { get; init; }
 
@@ -86,7 +92,7 @@ public sealed record ForceZoneSettings
     public bool AffectParticles { get; init; } = true;
 
     /// <summary>Whether <see cref="Direction"/> matters to the mode.</summary>
-    internal bool HasDirection => Mode is ForceZoneMode.Wind or ForceZoneMode.Gravity or ForceZoneMode.Conveyor;
+    internal bool HasDirection => Mode is ForceZoneMode.Wind && !FollowWind || Mode is ForceZoneMode.Gravity or ForceZoneMode.Conveyor;
 
     public void Validate()
     {

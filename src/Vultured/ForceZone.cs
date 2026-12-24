@@ -42,6 +42,9 @@ public sealed class ForceZone
 
     internal ForceZoneSettings Current { get; private set; } = new();
 
+    /// <summary>The wind of the zone's scene, for <see cref="ForceZoneSettings.FollowWind"/>.</summary>
+    internal IWind? Wind { get; set; }
+
     /// <summary>World direction of wind, gravity and conveyors.</summary>
     internal Vector3 Direction { get; private set; }
 
@@ -146,7 +149,7 @@ internal sealed class ForceZones
 
     internal bool AffectParticles { get; private set; }
 
-    internal void Refresh(Node root)
+    internal void Refresh(Node root, IWind? wind = null)
     {
         _items.Clear();
         AffectParticles = false;
@@ -157,6 +160,7 @@ internal sealed class ForceZones
             if (!node.Visible) return;
             if (node.Runtime.ForceZone is { } zone && zone.Refresh())
             {
+                zone.Wind = wind;
                 _items.Add(zone);
                 AffectParticles |= zone.Current.AffectParticles;
             }
@@ -184,8 +188,9 @@ internal sealed class ForceZones
             if (weight == 0) continue;
             switch (settings.Mode)
             {
-                case ForceZoneMode.Wind: Accelerate(zone.Direction); break;
-                case ForceZoneMode.Radial: Accelerate(zone.Outward(position)); break;
+                case ForceZoneMode.Wind when settings.FollowWind: Follow(zone.Wind?.At(position, layer == 0 ? uint.MaxValue : layer) ?? Vector3.Zero); break;
+                case ForceZoneMode.Wind: Accelerate(zone.Direction, settings.MaxSpeed); break;
+                case ForceZoneMode.Radial: Accelerate(zone.Outward(position), settings.MaxSpeed); break;
                 case ForceZoneMode.Gravity: Pull(zone.Direction); break;
                 case ForceZoneMode.GravityWell: Pull(-zone.Outward(position)); break;
                 case ForceZoneMode.Drag: damping += MathF.Max(0, settings.Strength * weight); break;
@@ -193,12 +198,19 @@ internal sealed class ForceZones
 
             void Pull(Vector3 direction) => pull = Vector3.Lerp(pull, direction * settings.Strength, Math.Clamp(weight, 0, 1));
 
-            void Accelerate(Vector3 direction)
+            void Follow(Vector3 wind)
+            {
+                var speed = wind.Length();
+                if (speed < 1e-3f) return;
+                Accelerate(wind / speed, settings.MaxSpeed > 0 ? MathF.Min(settings.MaxSpeed, speed) : speed);
+            }
+
+            void Accelerate(Vector3 direction, float maxSpeed)
             {
                 var push = settings.Strength * weight * seconds;
                 if (push < 0) (push, direction) = (-push, -direction);
-                if (settings.MaxSpeed > 0)
-                    push = Math.Clamp(settings.MaxSpeed - Vector3.Dot(velocity + change, direction), 0, push);
+                if (maxSpeed > 0)
+                    push = Math.Clamp(maxSpeed - Vector3.Dot(velocity + change, direction), 0, push);
                 change += direction * push;
             }
         }

@@ -7,7 +7,7 @@ internal sealed partial class EditorTools
 {
     private Operation[] PresentationTools() =>
     [
-        Change("environment_set", "Update the procedural sky, shadow distance and volumetric clouds. The sun is a node with a directionalLight component.", (scene, args) =>
+        Change("environment_set", "Update the procedural sky, shadow distance, volumetric clouds and global wind. The sun is a node with a directionalLight component.", (scene, args) =>
         {
             var current = scene.Lighting;
             var wind = args.Vector("windVelocity");
@@ -24,11 +24,22 @@ internal sealed partial class EditorTools
                 CumulusClouds = args.Flag("cumulusClouds") ?? current.CumulusClouds,
                 WindVelocity = wind is null ? current.WindVelocity : new Vector2(wind[0], wind[1]),
             };
-            return EnvironmentInfo(ScenePresentationEditing.SetEnvironment(scene, settings));
+            var gusts = scene.Wind.Settings with
+            {
+                Gustiness = args.Number("windGustiness") ?? scene.Wind.Settings.Gustiness,
+                GustFrequency = args.Number("windGustFrequency") ?? scene.Wind.Settings.GustFrequency,
+                Turbulence = args.Number("windTurbulence") ?? scene.Wind.Settings.Turbulence,
+            };
+            gusts.Validate();
+            ScenePresentationEditing.SetEnvironment(scene, settings);
+            scene.Wind.Settings = gusts;
+            return EnvironmentInfo(scene);
         }, [Vector("skyZenith", "Linear RGB zenith.", false), Vector("skyHorizon", "Linear RGB horizon.", false), Vector("groundColor", "Linear RGB ground.", false),
             Number("shadowDistance", "Directional shadow distance in metres."), Number("cloudCoverage", "Coverage from 0 to 1."),
             Number("cloudDensity", "Cloud density multiplier."), Number("cloudAltitude", "Base altitude in metres."),
-            Number("cloudThickness", "Layer thickness in metres."), Flag("cumulusClouds", "Use rounded cumulus clouds.", false), Vector("windVelocity", "Wind speed [x,z] in metres per second.", false, 2)]),
+            Number("cloudThickness", "Layer thickness in metres."), Flag("cumulusClouds", "Use rounded cumulus clouds.", false), Vector("windVelocity", "Global wind [x,z] in metres per second.", false, 2),
+            Number("windGustiness", "Share by which gusts raise and lower the global wind, 0 to 1."), Number("windGustFrequency", "Gusts per second."),
+            Number("windTurbulence", "Speed of the eddies as a share of the wind's, 0 to 2.")]),
         Change("presentation_set", "Set an HDR skybox and the scene's rendering settings (Scene.Rendering).", (scene, args) =>
         {
             var rendering = scene.Rendering;
@@ -66,6 +77,7 @@ internal sealed partial class EditorTools
             post.MotionBlur = args.Flag("motionBlur") ?? post.MotionBlur;
             rendering.Fog.Enabled = args.Flag("fog") ?? rendering.Fog.Enabled;
             rendering.Fog.Density = args.Number("fogDensity") ?? rendering.Fog.Density;
+            rendering.Fog.FollowWind = args.Flag("fogFollowsWind") ?? rendering.Fog.FollowWind;
             rendering.ScreenSpace.AmbientOcclusion = args.Flag("ambientOcclusion") ?? rendering.ScreenSpace.AmbientOcclusion;
             rendering.ScreenSpace.Reflections = args.Flag("reflections") ?? rendering.ScreenSpace.Reflections;
             rendering.ReflectionProbeFaceBudget = args.Index("reflectionProbeFaces") ?? rendering.ReflectionProbeFaceBudget;
@@ -92,6 +104,7 @@ internal sealed partial class EditorTools
             Number("filmGrain", "Film grain from 0 to 1."), Flag("depthOfField", "Enable depth of field.", false),
             Flag("motionBlur", "Enable motion blur.", false), Flag("fog", "Enable volumetric fog.", false),
             Number("fogDensity", "Fog extinction at the base height, per metre."),
+            Flag("fogFollowsWind", "The fog noise drifts with the scene's global wind.", false),
             Flag("ambientOcclusion", "Enable GTAO.", false), Flag("reflections", "Enable screen-space reflections.", false),
             new Parameter("reflectionProbeFaces", "integer", "Faces of new reflection probe pictures drawn per frame, 0 to 6.", false),
             Value("spriteSort", "Orders sprites of one sorting layer and order: Depth, or Y for top-down games.", false),
@@ -111,13 +124,18 @@ internal sealed partial class EditorTools
 
     private static Parameter Number(string name, string description) => new(name, "number", description, false);
 
-    private static object EnvironmentInfo(Lighting light) => new
+    private static object EnvironmentInfo(Scene scene)
     {
-        skyZenith = SceneEditing.Components(light.SkyZenith), skyHorizon = SceneEditing.Components(light.SkyHorizon),
-        groundColor = SceneEditing.Components(light.GroundColor), light.ShadowDistance,
-        light.CloudCoverage, light.CloudDensity, light.CloudAltitude, light.CloudThickness, light.CumulusClouds,
-        windVelocity = new[] { light.WindVelocity.X, light.WindVelocity.Y },
-    };
+        var (light, wind) = (scene.Lighting, scene.Wind.Settings);
+        return new
+        {
+            skyZenith = SceneEditing.Components(light.SkyZenith), skyHorizon = SceneEditing.Components(light.SkyHorizon),
+            groundColor = SceneEditing.Components(light.GroundColor), light.ShadowDistance,
+            light.CloudCoverage, light.CloudDensity, light.CloudAltitude, light.CloudThickness, light.CumulusClouds,
+            windVelocity = new[] { light.WindVelocity.X, light.WindVelocity.Y },
+            windGustiness = wind.Gustiness, windGustFrequency = wind.GustFrequency, windTurbulence = wind.Turbulence,
+        };
+    }
 
     private static object RenderingInfo(Scene scene)
     {
@@ -126,7 +144,7 @@ internal sealed partial class EditorTools
         {
             skybox = r.SkyboxKey, r.Exposure, bloom = r.BloomStrength, godRays = r.GodRayStrength, lensFlare = r.LensFlareStrength,
             r.PostProcessing, scene.LightUiTheme, reflectionProbeFaces = r.ReflectionProbeFaceBudget,
-            fog = new { r.Fog.Enabled, r.Fog.Density, r.Fog.HeightFalloff, r.Fog.BaseHeight, r.Fog.Anisotropy, r.Fog.NoiseStrength },
+            fog = new { r.Fog.Enabled, r.Fog.Density, r.Fog.HeightFalloff, r.Fog.BaseHeight, r.Fog.Anisotropy, r.Fog.NoiseStrength, r.Fog.FollowWind },
             screenSpace = new
             {
                 r.ScreenSpace.AmbientOcclusion, r.ScreenSpace.Reflections, r.ScreenSpace.OcclusionRadius,

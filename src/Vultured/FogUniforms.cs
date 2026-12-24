@@ -39,8 +39,9 @@ internal sealed class FogHistory
     /// Fills <paramref name="uniforms"/> for this frame. Returns the frame's fog grid (slices, log depth range), or zero
     /// when neither the scene nor the weather has fog.
     /// </summary>
+    /// <param name="sceneWind">The global wind, for fog that follows it.</param>
     public Vector4 Prepare(VolumetricFogSettings settings, in Matrix4x4 viewProjection, float near, float far, float time,
-        WeatherState? weather, out FogUniforms uniforms)
+        WeatherState? weather, out FogUniforms uniforms, Vector2 sceneWind = default)
     {
         var number = _frameNumber++;
         uniforms = default;
@@ -58,6 +59,7 @@ internal sealed class FogHistory
         var wind = new Vector3(FiniteClamp(settings.Wind.X, -1000, 1000), FiniteClamp(settings.Wind.Y, -1000, 1000),
             FiniteClamp(settings.Wind.Z, -1000, 1000));
         if (weather is { } state) wind = new Vector3(state.Wind.X, 0, state.Wind.Y);
+        else if (settings.FollowWind) wind = new Vector3(FiniteClamp(sceneWind.X, -1000, 1000), 0, FiniteClamp(sceneWind.Y, -1000, 1000));
         var volumes = settings.Volumes;
         var reuse = _historyValid && settings.HistoryVersion == _previousVersion
             && (settings.IsBlended || height == _previousHeight && albedoPhase == _previousAlbedoPhase) && wind == _previousWind;

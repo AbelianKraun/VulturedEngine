@@ -117,7 +117,24 @@ public sealed class WaterBody
     internal bool HasRipples { get; set; }
     internal double Seconds { get; private set; }
     internal bool HasOceanWaves => Current.Waves == WaterWaves.Ocean;
-    internal float WindDirectionDegrees => Normalized(Settings.WindDirectionDegrees);
+    /// <summary>The scene's wind, for <see cref="WaterSettings.FollowWind"/>.</summary>
+    internal SceneWind? Wind { get; set; }
+
+    /// <summary>What blows on the realistic ocean: the speed in m/s and the direction in degrees from +X towards +Z.</summary>
+    internal Vector2 OceanWind
+    {
+        get
+        {
+            var settings = Settings;
+            if (!settings.FollowWind || Wind is null)
+                return new(Math.Clamp(settings.WindSpeed, 0, 35), Normalized(settings.WindDirectionDegrees));
+            // In steps, because each new wind means a new set of waves.
+            var wind = Wind.Mean;
+            var speed = MathF.Round(wind.Length() * 2) / 2;
+            var degrees = MathF.Round(float.RadiansToDegrees(MathF.Atan2(wind.Z, wind.X)) / 5) * 5;
+            return new(MathF.Min(speed, 35), Normalized(degrees));
+        }
+    }
 
     /// <summary>
     /// Brings the surface up to date with the node's settings and transform. False when the settings or the transform
@@ -389,7 +406,7 @@ public sealed class WaterBody
         switch (settings.Preset)
         {
             case WaterPreset.Realistic:
-                var wind = new Vector2(Math.Clamp(settings.WindSpeed, 0, 35), WindDirectionDegrees);
+                var wind = OceanWind;
                 if (_buoyancyModes is null || wind != _buoyancyWind)
                 {
                     _buoyancyModes = OceanSpectrum.BuoyancyModes(wind.X, wind.Y);

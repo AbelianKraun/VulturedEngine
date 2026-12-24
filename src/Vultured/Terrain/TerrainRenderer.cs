@@ -189,14 +189,14 @@ internal sealed unsafe class TerrainRenderer : IDisposable
             terrain.SplatTexture.RecordUpload(cmd, frameIndex, terrain.Splat.Rgba);
     }
 
-    internal void RecordGrassInteraction(CommandBuffer cmd, int frameIndex, float delta, GpuProfiler profiler)
+    internal void RecordGrassInteraction(CommandBuffer cmd, int frameIndex, float delta, in WindField wind, GpuProfiler profiler)
     {
         if (DenseGrassEnabled && _grassField is null)
         {
             _grassField = new GrassFieldRenderer(_gd, _layout, _samples, _debug);
             _grassField.SetTerrain(_terrain);
         }
-        _grassField?.BeginFrame(cmd, frameIndex, DenseGrassEnabled ? ActiveGrass : null, _grassScene?.GrassInteractions, delta, profiler);
+        _grassField?.BeginFrame(cmd, frameIndex, DenseGrassEnabled ? ActiveGrass : null, _grassScene?.GrassInteractions, delta, in wind, profiler);
     }
 
     internal void RecordGrassGeneration(CommandBuffer cmd, in Renderer.FrameUniforms uniforms, GpuProfiler profiler,

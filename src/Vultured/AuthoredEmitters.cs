@@ -25,6 +25,7 @@ internal sealed class AuthoredEmitters
             Drag = settings.Drag, SpinMax = settings.SpinMax, StartSize = settings.StartSize, EndSize = settings.EndSize,
             StartColor = settings.StartColor, EndColor = settings.EndColor, Blend = settings.Blend,
             SoftnessDistance = settings.SoftnessDistance, VelocityStretch = settings.VelocityStretch, MaxStretch = settings.MaxStretch,
+            WindInfluence = settings.WindInfluence, GlobalWind = settings.GlobalWind, LayerMask = node.LayerMask,
         };
         if (emitter.Enabled && settings.Burst > 0) emitter.Burst(settings.Burst);
         scene.Emitters.Add(emitter);
@@ -42,6 +43,7 @@ internal sealed class AuthoredEmitters
             if (transformed.LengthSquared() > 1e-8f) emitter.Direction = transformed;
             emitter.FanAxis = Vector3.TransformNormal(fanAxis, node.WorldMatrix);
             emitter.Enabled = node.VisibleInHierarchy;
+            emitter.LayerMask = node.LayerMask;
         }
     }
 
