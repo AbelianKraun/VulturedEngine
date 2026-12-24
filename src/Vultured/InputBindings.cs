@@ -10,6 +10,8 @@ public sealed class InputBindings(Func<Key, bool> isKeyDown)
     public Key? Get(string name) => _keys.TryGetValue(name, out var key) ? key : null;
     public bool IsDown(string name) => _keys.TryGetValue(name, out var key) && isKeyDown(key);
     public bool Remove(string name) => _keys.Remove(name);
+    /// <summary>Whether a key of the keyboard is down, whoever it is meant for.</summary>
+    internal bool IsDown(Key key) => isKeyDown(key);
 
     public void Set(string name, Key key)
     {

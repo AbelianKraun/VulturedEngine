@@ -16,6 +16,8 @@ export function createAudio(onEnabled) {
     const routed = new Set();
     let context;
     let output;
+    // After the output: what the player hears, which a mute silences while a clip still records the sound.
+    let speakers;
     let surroundings;
     let room = { mix: 0, decay: 1, damping: 0 };
     let muted = false;
@@ -331,8 +333,9 @@ export function createAudio(onEnabled) {
         if (!context) {
             context = new AudioContext();
             output = context.createGain();
-            output.gain.value = muted ? 0 : 1;
-            output.connect(context.destination);
+            speakers = context.createGain();
+            speakers.gain.value = muted ? 0 : 1;
+            output.connect(speakers).connect(context.destination);
             surroundings = createReverb();
             for (const name of settings.keys()) applyBus(name);
             tuneReverb(surroundings, room.mix, room.decay, room.damping);
@@ -519,12 +522,26 @@ export function createAudio(onEnabled) {
             },
             muteAudio(value) {
                 muted = value;
-                if (output) output.gain.value = value ? 0 : 1;
+                if (speakers) speakers.gain.value = value ? 0 : 1;
             },
             setListener(...values) {
                 listener = values;
                 applyListener();
             },
+        },
+        /** A track of everything the game plays, or nothing before the first gesture has turned the sound on. */
+        listen() {
+            if (!context) return undefined;
+            const destination = context.createMediaStreamDestination();
+            output.connect(destination);
+            const [track] = destination.stream.getAudioTracks();
+            return {
+                track,
+                stop() {
+                    output.disconnect(destination);
+                    track.stop();
+                },
+            };
         },
         dispose() {
             for (const id of [...voices.keys()]) deleteVoice(id);

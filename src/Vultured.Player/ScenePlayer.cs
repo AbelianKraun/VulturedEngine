@@ -30,6 +30,8 @@ internal sealed class ScenePlayer : IDisposable
     private readonly InputActions _actions;
     private readonly SaveGames _saves;
     private readonly SettingsMenu _menu;
+    private readonly Captures _captures;
+    private readonly PhotoMode _photo;
     private readonly CameraShakes _shakes = new();
     private readonly List<Scene> _additive = [];
     private readonly Dictionary<string, RunningScene> _running = new(StringComparer.Ordinal);
@@ -68,6 +70,8 @@ internal sealed class ScenePlayer : IDisposable
         app.PlayerOptions.Start(options, app.IsDeterministic ? null : () => _saves.Settings, quality);
         _actions.Options = app.PlayerOptions;
         _menu = new(app.Gui, app.PlayerOptions, Window, app.Audio.Mixer, _actions, () => _saves.Settings);
+        _captures = new(app.CaptureHost, () => _saves.Location);
+        _photo = new(app.Gui, _captures, _actions);
     }
 
     /// <summary>The window the scripts of every scene drive.</summary>
@@ -176,7 +180,7 @@ internal sealed class ScenePlayer : IDisposable
             if (!additive) graphics.ApplyTerrain(scene);
             runtime = new SceneRuntime(_app, scene, assembly: null,
                 graphics.RuntimeResources with { Scenes = Loading, CollisionMatrix = _layers?.Matrix(), InputBindings = _input, Input = _actions, Problems = Problems, Window = Window, Shakes = _shakes,
-                    Options = _app.PlayerOptions, SettingsMenu = _menu,
+                    Options = _app.PlayerOptions, SettingsMenu = _menu, Captures = _captures, PhotoMode = _photo,
                     Saves = new(_saves, name, additive) },
                 isolatedWidgets: true, sharedScripts: _assembly, applyLandscape: additive
                     ? _ => throw new InvalidOperationException("Only the active scene can supply a landscape.")
@@ -226,6 +230,7 @@ internal sealed class ScenePlayer : IDisposable
         _app.Audio.Reset();
         _actions.Dispose();
         _menu.Detach();
+        _captures.Close();
         _saves.Close();
         _sharedMaterials.Dispose();
         _assembly.Unload();

@@ -14,6 +14,10 @@ public sealed record SceneRuntimeResources
     /// <summary>The session's player options and settings menu. Without them the runtime uses the application's options and makes a menu.</summary>
     internal PlayerOptions? Options { get; init; }
     internal SettingsMenu? SettingsMenu { get; init; }
+    /// <summary>The session's pictures and clips, which go on over scene changes. Without it the runtime keeps its own.</summary>
+    internal Captures? Captures { get; init; }
+    /// <summary>The session's photo mode. Without it the runtime makes one.</summary>
+    internal PhotoMode? PhotoMode { get; init; }
     /// <summary>The problems the session's scripts report. Without it the runtime keeps its own list.</summary>
     public ProblemReports? Problems { get; init; }
     public Func<string, PcmData>? ReadPcm { get; init; }

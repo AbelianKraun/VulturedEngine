@@ -105,6 +105,7 @@ internal sealed class NodeCopy
         Camera2D = components.Camera2D is { } flat ? flat with { TargetNode = Reference(flat.TargetNode) } : null,
         VirtualCamera = components.VirtualCamera is { } shot
             ? shot with { FollowNode = Reference(shot.FollowNode), LookAtNode = Reference(shot.LookAtNode), PathNode = Reference(shot.PathNode) } : null,
+        PhotoMode = components.PhotoMode is { } photo ? photo with { SubjectNode = Reference(photo.SubjectNode) } : null,
         Ripple = components.Ripple is { } ripple ? ripple with { WaterNode = Reference(ripple.WaterNode) } : null,
         ElectricArc = components.ElectricArc is { } arc
             ? arc with { EndNode = Reference(arc.EndNode), PathNode = Reference(arc.PathNode) } : null,

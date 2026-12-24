@@ -3,16 +3,16 @@ using Vultured.Ui;
 
 namespace Vultured;
 
-/// <summary>A line of the <see cref="SettingsMenu"/>: a label on the left and a control on the right.</summary>
+/// <summary>A line of the <see cref="SettingsMenu"/> or the <see cref="PhotoMode"/>: a label on the left and a control on the right.</summary>
 public abstract class SettingsRow
 {
-    private protected SettingsRow(SettingsMenu menu, string key, string label)
+    private protected SettingsRow(ISettingsHost menu, string key, string label)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         (Menu, Key, Label) = (menu, key, label ?? "");
     }
 
-    private protected SettingsMenu Menu { get; }
+    private protected ISettingsHost Menu { get; }
 
     /// <summary>The name of the row, unique in its section, such as <c>display.vsync</c>. A row of your own keeps its value under it.</summary>
     public string Key { get; }
@@ -38,7 +38,7 @@ public abstract class SettingsRow
 /// <summary>A line of text, for a heading or an explanation.</summary>
 public sealed class SettingsText : SettingsRow
 {
-    internal SettingsText(SettingsMenu menu, string key, string label) : base(menu, key, label) { }
+    internal SettingsText(ISettingsHost menu, string key, string label) : base(menu, key, label) { }
     internal override Widget Build() => new Panel { Background = false };
 }
 
@@ -46,7 +46,7 @@ public sealed class SettingsText : SettingsRow
 public sealed class SettingsButton : SettingsRow
 {
     private readonly ScriptEvent<SettingsButton> _clicked = new();
-    internal SettingsButton(SettingsMenu menu, string key, string label, string text) : base(menu, key, label) => Text = text;
+    internal SettingsButton(ISettingsHost menu, string key, string label, string text) : base(menu, key, label) => Text = text;
 
     public string Text { get; set; }
     /// <summary>A handler that a behaviour adds goes away with it.</summary>
@@ -69,7 +69,7 @@ public sealed class SettingsRow<T> : SettingsRow
     private readonly Func<SettingsRow<T>, (Widget Widget, Action Refresh)> _build;
     private Action? _refresh;
 
-    internal SettingsRow(SettingsMenu menu, string key, string label, Func<T> get, Action<T> set, Action? reset,
+    internal SettingsRow(ISettingsHost menu, string key, string label, Func<T> get, Action<T> set, Action? reset,
         Func<SettingsRow<T>, (Widget, Action)> build) : base(menu, key, label) =>
         (_get, _set, _reset, _build) = (get, set, reset, build);
 
@@ -114,15 +114,15 @@ public sealed class SettingsRow<T> : SettingsRow
     }
 }
 
-/// <summary>A page of the <see cref="SettingsMenu"/>, with a tab of its own.</summary>
+/// <summary>A page of the <see cref="SettingsMenu"/> or the <see cref="PhotoMode"/>, with a tab of its own.</summary>
 public sealed class SettingsSection
 {
-    private readonly SettingsMenu _menu;
+    private readonly ISettingsHost _menu;
     private readonly List<SettingsRow> _rows = [];
     /// <summary>Rows the game took out, which the menu must not put back when it follows the mixer and the actions.</summary>
     private readonly HashSet<string> _removed = new(StringComparer.Ordinal);
 
-    internal SettingsSection(SettingsMenu menu, string name) => (_menu, Name, Label) = (menu, name, name);
+    internal SettingsSection(ISettingsHost menu, string name) => (_menu, Name, Label) = (menu, name, name);
 
     public string Name { get; }
     /// <summary>The text of the tab, the name at first.</summary>

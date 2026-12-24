@@ -57,6 +57,11 @@ internal sealed unsafe class RenderTarget : IDisposable
             ImageUsageFlags.ColorAttachmentBit | ImageUsageFlags.SampledBit
             | (copySource ? ImageUsageFlags.TransferSrcBit : 0), name: name, mipLevels: mipLevels, sampledInCompute: sampledInCompute);
 
+    /// <summary>A picture on its way to the CPU: copied into, drawn over and copied from.</summary>
+    public static RenderTarget CaptureImage(GraphicsDevice gd, Extent2D extent, Format format) =>
+        new(gd, extent, format, SampleCountFlags.Count1Bit,
+            ImageUsageFlags.ColorAttachmentBit | ImageUsageFlags.TransferSrcBit | ImageUsageFlags.TransferDstBit, name: "Capture");
+
     public static RenderTarget StorageColor(GraphicsDevice gd, Extent2D extent, Format format, string name,
         bool sampledInVertex = false) =>
         new(gd, extent, format, SampleCountFlags.Count1Bit, ImageUsageFlags.StorageBit | ImageUsageFlags.SampledBit,
@@ -198,6 +203,19 @@ internal sealed unsafe class RenderTarget : IDisposable
         ImageCommands.Transition(_gd.Vk, cmd, Image, Range(mip), _layouts[mip], ImageLayout.ShaderReadOnlyOptimal,
             stage, access, Usage(ImageLayout.ShaderReadOnlyOptimal).Item1, AccessFlags2.ShaderReadBit);
         _layouts[mip] = ImageLayout.ShaderReadOnlyOptimal;
+    }
+
+    /// <summary>For a copy into it. What it held is lost.</summary>
+    public void BeginCopyInto(CommandBuffer cmd) => BeginCopy(cmd, ImageLayout.Undefined, ImageLayout.TransferDstOptimal);
+
+    public void BeginCopyFrom(CommandBuffer cmd) => BeginCopy(cmd, _layouts[0], ImageLayout.TransferSrcOptimal);
+
+    private void BeginCopy(CommandBuffer cmd, ImageLayout from, ImageLayout to)
+    {
+        var (stage, access) = Usage(_layouts[0]);
+        var (targetStage, targetAccess) = Usage(to);
+        ImageCommands.Transition(_gd.Vk, cmd, Image, Range(0), from, to, stage, access, targetStage, targetAccess);
+        _layouts[0] = to;
     }
 
     public void BeginStorageWrite(CommandBuffer cmd)

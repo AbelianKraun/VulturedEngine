@@ -402,6 +402,12 @@ public class Dialog : Panel
     /// <summary>Cancel (Escape, a gamepad's B) closes the dialog.</summary>
     public bool CloseOnCancel { get; set; } = true;
 
+    /// <summary>Darkens what is behind the dialog with the theme's overlay colour.</summary>
+    public bool DimsScreen { get; set; } = true;
+
+    /// <summary>The dialog reads the sticks of the gamepads itself, so only the D-pad moves the focus.</summary>
+    internal bool TakesSticks { get; init; }
+
     public event Action? Closed;
 
     internal Widget? ReturnFocus { get; set; }

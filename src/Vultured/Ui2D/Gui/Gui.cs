@@ -130,6 +130,9 @@ public sealed class Gui
 
     public IReadOnlyList<Dialog> Modals => _modals;
 
+    /// <summary>Leaves out what the game shows, <see cref="Root"/> and its Canvas2D drawing, while the photo mode is open.</summary>
+    internal bool OnlyDialogs { get; set; }
+
     /// <summary>
     /// The GUI used the pointer this frame: it is over a widget or open popup, a modal dialog is up, or a drag that
     /// started on the GUI is going on. The game should then ignore mouse buttons and wheel. On the screen's GUI it also
@@ -160,6 +163,7 @@ public sealed class Gui
         _screen = screenSize;
         Layout();
         foreach (var e in input.Events) Dispatch(e);
+        input.SticksTaken = _modals.Count > 0 && _modals[^1].TakesSticks;
         Layout();
         if (Focused is not null && !IsInTree(Focused)) SetFocus(null);
         Hovered = _pointerInside ? HitTest(_pointer) : null;
@@ -424,10 +428,10 @@ public sealed class Gui
     /// <summary>Draws the tree, the modal dialogs, the popup, the focus ring and the tooltip, in that order.</summary>
     public void Draw(IGuiCanvas canvas)
     {
-        if (Root.Visible) Root.Draw(this, canvas);
+        if (Root.Visible && !OnlyDialogs) Root.Draw(this, canvas);
         foreach (var modal in _modals)
         {
-            canvas.DrawRect(Vector2.Zero, _screen, ActiveTheme.Overlay);
+            if (modal.DimsScreen) canvas.DrawRect(Vector2.Zero, _screen, ActiveTheme.Overlay);
             modal.Draw(this, canvas);
         }
         _popup?.DrawPopup(this, canvas);

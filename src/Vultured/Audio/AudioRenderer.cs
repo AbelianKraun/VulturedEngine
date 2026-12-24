@@ -45,7 +45,21 @@ internal sealed class AudioRenderer(AudioMixer mixer)
         {
             for (var from = 0; from < stereo.Length; from += BlockFrames * 2)
                 RenderBlock(stereo.Slice(from, Math.Min(BlockFrames * 2, stereo.Length - from)));
+            foreach (var tap in _taps) tap.Write(stereo);
         }
+    }
+
+    private readonly List<AudioTap> _taps = [];
+
+    /// <summary>Gives everything mixed from now on to a clip as well.</summary>
+    public void AddTap(AudioTap tap)
+    {
+        lock (Sync) _taps.Add(tap);
+    }
+
+    public void RemoveTap(AudioTap tap)
+    {
+        lock (Sync) _taps.Remove(tap);
     }
 
     private void RenderBlock(Span<float> stereo)

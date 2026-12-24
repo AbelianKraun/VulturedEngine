@@ -159,6 +159,8 @@ internal sealed partial class EditorApp
         if (current.DataType == typeof(VirtualCameraSettings)) ImGui.TextWrapped(CameraEditing.Help(settings));
         if (current.DataType == typeof(CameraShakeSourceSettings))
             ImGui.TextWrapped("Shakes the cameras within Radius, in full within Inner radius. Scripts set it off with App.GetShakeSource(node).Emit().");
+        if (current.DataType == typeof(PhotoModeSettings))
+            ImGui.TextWrapped("Lets the player stop the game, move the camera, change the look and save pictures and videos. One node of the scene has it. Scripts reach it as App.PhotoMode.");
         if (current.DataType == typeof(AcousticZoneSettings))
             ImGui.TextWrapped("While the listener is inside, spatial sounds echo and lose their treble. Music and flat sounds stay as they are.");
         if (current.DataType == typeof(PostVolumeSettings))
@@ -502,6 +504,7 @@ internal sealed partial class EditorApp
         "navAgent" => EditorIcon.Navigation,
         "widget" => EditorIcon.PanelsTopLeft,
         "saveable" => EditorIcon.Save,
+        "photoMode" => EditorIcon.Camera,
         _ => EditorIcon.Layers,
     };
 
@@ -765,7 +768,7 @@ internal sealed partial class EditorApp
                     if (EditorWidgets.SelectionRow($"{path.Name}##{path.Id}", value == path.Id.ToString())) settings[name] = path.Id.ToString();
                 ImGui.EndCombo();
             }
-            else if (name == "targetNode")
+            else if (name is "targetNode" or "subjectNode")
             {
                 var target = SceneEditing.Traverse(_editScene.Root).FirstOrDefault(other => other.Id.ToString() == value);
                 if (!EditorWidgets.BeginCombo(label, target?.Name ?? (value is null ? "None" : $"Missing: {value}"))) return;
@@ -774,7 +777,7 @@ internal sealed partial class EditorApp
                     if (EditorWidgets.SelectionRow($"{candidate.Name}##{candidate.Id}", candidate == target)) settings[name] = candidate.Id.ToString();
                 ImGui.EndCombo();
             }
-            else if (name is "text" or "tooltip" or "placeholder" or "file")
+            else if (name is "text" or "tooltip" or "placeholder" or "file" or "openAction")
             {
                 var text = value ?? "";
                 if (component.Name == "worldText" && name == "text")
@@ -783,7 +786,7 @@ internal sealed partial class EditorApp
                 }
                 else if (EditorWidgets.InputText(label, ref text, 1024)) settings[name] = text.Length == 0 ? null : text;
             }
-            else if (AssetCombo(label, "Default", ref value, hdr: false)) settings[name] = value;
+            else if (AssetCombo(label, component.Name == "photoMode" ? "None" : "Default", ref value, hdr: false)) settings[name] = value;
         }
     }
 

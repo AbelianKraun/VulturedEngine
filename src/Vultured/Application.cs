@@ -202,6 +202,9 @@ public abstract partial class Application : IDisposable
     /// <summary>The player's options, which scripts reach as <see cref="AppServices.Options"/>. A player starts them with its settings.</summary>
     internal PlayerOptions PlayerOptions { get; } = new();
 
+    /// <summary>Takes the pictures and clips of <see cref="AppServices.Captures"/>.</summary>
+    internal DesktopCaptures CaptureHost { get; }
+
     /// <summary>Shows the built-in window with frame statistics and renderer settings.</summary>
     public bool ShowStats { get; set; } = true;
 
@@ -254,6 +257,7 @@ public abstract partial class Application : IDisposable
         };
         PlayerOptions.Attach(Gui);
         WorldUi = new(Gui, () => Canvas.BakedFont) { Painter = _worldPainter = new(Device, Renderer, Canvas, Renderer.FramesInFlight) };
+        CaptureHost = new(this, format => new Canvas2D(Device, Window, format, Renderer.FramesInFlight, options.FontPath));
         Renderer.Options = PlayerOptions;
         Log.Info($"GPU: {Device.AdapterName}");
     }
@@ -321,6 +325,7 @@ public abstract partial class Application : IDisposable
                 Renderer.RequestScreenshot(CaptureFramePath(frames, Time.FrameCount + 1));
             _debugUi?.BeginFrame((float)deltaSeconds);
             BeginCanvasFrame();
+            CaptureHost.Update(GameTime.UnscaledDelta);
             OnBeforeUpdate();
             // The debug UI is drawn above the GUI, so it gets the pointer and keyboard first.
             var simulationDelta = SimulationDelta;
@@ -344,6 +349,7 @@ public abstract partial class Application : IDisposable
                 UpdateVideos(UseSimulationDeltaForVideos ? GameTime.UnscaledDelta : deltaSeconds);
             if (_videoServices.Any(static service => service.HasPlayers))
                 Renderer.Timings.Lap("Video update (CPU)", videoStart);
+            if (Gui.OnlyDialogs) Canvas.Discard();
             if (SimulationDelta is not null) Gui.Draw(Canvas);
             OnDrawOverlay();
             var camera = RenderCamera;
@@ -475,6 +481,7 @@ public abstract partial class Application : IDisposable
                 $"Camera: {Scene.MainCamera.Position:F2} yaw={Scene.MainCamera.Yaw:F3} pitch={Scene.MainCamera.Pitch:F3}");
             OnUnload();
         }
+        CaptureHost.Finish();
 
         Log.Info(camera);
         Log.Info($"Last frame: {Renderer.Stats}");
@@ -758,6 +765,7 @@ public abstract partial class Application : IDisposable
         foreach (var service in _videoServices) service.Dispose();
         _videoServices.Clear();
         WorldUi.Close();
+        CaptureHost.Dispose();
         Renderer.Dispose(); // Waits for the GPU, so the resources below are no longer in use.
         _debugUi?.Dispose();
         _worldPainter.Dispose();

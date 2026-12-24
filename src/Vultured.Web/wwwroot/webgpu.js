@@ -152,7 +152,15 @@ fn blur_tap(uv: vec2f) -> vec4f { return textureSampleLevel(blur_source, blur_sa
 // One mip level from the one above it.
 @fragment fn half_fragment(input: BlurOut) -> @location(0) vec4f { return blur_tap(input.uv); }`;
 
-export async function createRenderer(canvas, code, videos, reportError, profile) {
+/** The largest area of the source's shape in the middle of the target. A pixel of rounding is no bar, as on desktop. */
+export function fitInside(sourceWidth, sourceHeight, width, height) {
+    const [wide, high] = [height * sourceWidth / sourceHeight, width * sourceHeight / sourceWidth];
+    if (Math.abs(wide - width) <= 2 || Math.abs(high - height) <= 2) return [0, 0, width, height];
+    const [fitWidth, fitHeight] = wide < width ? [Math.round(wide), height] : [width, Math.round(high)];
+    return [Math.floor((width - fitWidth) / 2), Math.floor((height - fitHeight) / 2), fitWidth, fitHeight];
+}
+
+export async function createRenderer(canvas, code, videos, reportError, profile, taps = []) {
     const adapter = await navigator.gpu?.requestAdapter();
     // Opaque surfaces sample 24 textures: 15 frame-wide (shadows, cloud shadows, light images, fog, LTC, weather, cloud noise, image-based
     // lighting, reflection probes, screen-space AO and reflections, decal images), 5 material maps, the height map and toon
@@ -177,7 +185,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
     const overlayFormat = `${format}-srgb`;
     context.configure({
         device, format, alphaMode: "opaque", viewFormats: [overlayFormat],
-        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC | GPUTextureUsage.TEXTURE_BINDING,
     });
     device.addEventListener("uncapturederror", event => reportError(event.error));
 
@@ -2076,6 +2084,51 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         return result;
     }
 
+    // Copies the finished picture into the canvas of a photo or a clip. It averages in linear light, so a picture of half the
+    // size is the exact mean of four pixels.
+    let tapPipeline;
+    const tapContexts = new WeakMap();
+    function recordTaps(encoder, target, hud) {
+        const due = taps.filter(tap => tap.hud === hud && tap.due());
+        if (!due.length) return due;
+        if (!tapPipeline) {
+            const module = device.createShaderModule({ label: "Vultured Web capture", code: `
+                @group(0) @binding(0) var picture: texture_2d<f32>;
+                @group(0) @binding(1) var smoothly: sampler;
+                struct Corner { @builtin(position) position: vec4f, @location(0) uv: vec2f }
+                @vertex fn corner(@builtin(vertex_index) index: u32) -> Corner {
+                    let uv = vec2f(f32((index << 1) & 2), f32(index & 2));
+                    return Corner(vec4f(uv.x * 2 - 1, 1 - uv.y * 2, 0, 1), uv);
+                }
+                @fragment fn copy(@location(0) uv: vec2f) -> @location(0) vec4f { return vec4f(textureSampleLevel(picture, smoothly, uv, 0).rgb, 1); }` });
+            tapPipeline = device.createRenderPipeline({
+                label: "Capture", layout: "auto", vertex: { module }, fragment: { module, targets: [{ format: overlayFormat }] },
+            });
+        }
+        const source = target.createView({ format: overlayFormat });
+        for (const { canvas: surface } of due) {
+            let context = tapContexts.get(surface);
+            if (!context) {
+                context = surface.getContext("webgpu");
+                context.configure({ device, format, alphaMode: "opaque", viewFormats: [overlayFormat] });
+                tapContexts.set(surface, context);
+            }
+            const pass = encoder.beginRenderPass({
+                label: "Capture",
+                colorAttachments: [{ view: context.getCurrentTexture().createView({ format: overlayFormat }), clearValue: [0, 0, 0, 1], loadOp: "clear", storeOp: "store" }],
+            });
+            pass.setPipeline(tapPipeline);
+            pass.setBindGroup(0, device.createBindGroup({
+                layout: tapPipeline.getBindGroupLayout(0),
+                entries: [{ binding: 0, resource: source }, { binding: 1, resource: overlaySampler }],
+            }));
+            pass.setViewport(...fitInside(target.width, target.height, surface.width, surface.height), 0, 1);
+            pass.draw(3);
+            pass.end();
+        }
+        return due;
+    }
+
     function endFrame() {
         statements.forEach((item, index) => prepareDraw(index, item));
         refreshMovies();
@@ -2261,6 +2314,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
         postPass("Tone mapping", direct ? output : postGroups.ldrView, false, toneMap, toneGroup, direct);
         if (pixels) postPass("Pixel upscale", output, false, pixelUpscale, postGroups.fxaa, true);
         else if (withFxaa) postPass("FXAA", output, false, fxaa, postGroups.fxaa, true);
+        const tapped = recordTaps(encoder, target, false);
         if (overlayDraw?.batches.length && overlayGroup) {
             const { vertices, batches, scale } = overlayDraw;
             const backdropGroup = backdropRadius > 0 ? recordBackdrop(encoder, target, backdropRadius, measure?.(5)) : undefined;
@@ -2290,11 +2344,13 @@ export async function createRenderer(canvas, code, videos, reportError, profile)
             pass.end();
         }
         overlayDraw = undefined;
+        tapped.push(...recordTaps(encoder, target, true));
         if (measure) timer.resolve(encoder);
         const readback = capture;
         capture = undefined;
         if (readback) readback.copy(encoder, target);
         device.queue.submit([encoder.finish()]);
+        for (const tap of tapped) tap.drawn();
         readMeter?.();
         if (measure) timer.read(castShadow, fogEnabled, weatherActive, backdropRadius > 0, viewCount > 0);
         readback?.read();

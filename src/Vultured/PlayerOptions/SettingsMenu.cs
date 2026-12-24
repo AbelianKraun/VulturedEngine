@@ -174,7 +174,7 @@ public sealed partial class SettingsMenu
         _dialog = new Dialog(Text.Title);
         _dialog.Closed += Closed;
         _tabs = _dialog.Body.Add(new Stack(Orientation.Horizontal));
-        _scroll = _dialog.Body.Add(new SettingsPage(this));
+        _scroll = _dialog.Body.Add(new SettingsPage(() => PageSize));
         _page = _scroll.Add(new Stack { Padding = new(6, 4, 14, 4) });
         _dialog.Buttons.Add(new Button(Text.Reset, () => _shown?.Reset()));
         _dialog.Buttons.Add(new Button(Text.Close, Close) { Primary = true });
@@ -244,65 +244,5 @@ public sealed partial class SettingsMenu
         foreach (var child in _page.Children) fits &= ((SettingsRowView)child).Refresh();
         _refreshing = false;
         if (!fits) Rebuild();
-    }
-
-    // Controls of the rows
-
-    internal SettingsRow<bool> ToggleRow(string key, string label, Func<bool> get, Action<bool> set, Action? reset = null) => new(this, key, label, get, set, reset, row =>
-    {
-        var toggle = new Toggle("", row.Value) { HorizontalAlign = Align.Start };
-        toggle.ValueChanged += on => row.Value = on;
-        return (toggle, () => toggle.Checked = row.Value);
-    });
-
-    internal SettingsRow<float> SliderRow(string key, string label, float min, float max, float step, Func<float> get, Action<float> set, Action? reset = null) => new(this, key, label, get, set, reset, row =>
-    {
-        var line = new Stack(Orientation.Horizontal);
-        var slider = line.Add(new Slider(min, max, row.Value, step) { Grow = 1 });
-        var value = line.Add(new Label { TextAlign = TextAlign.Right, MinSize = new(56, 0), VerticalAlign = Align.Center });
-        slider.ValueChanged += chosen => row.Value = chosen;
-        Show();
-        return (line, Show);
-
-        void Show()
-        {
-            slider.Value = row.Value;
-            value.Text = row.Format?.Invoke(row.Value) ?? FormattableString.Invariant($"{row.Value:0.##}");
-        }
-    });
-
-    internal SettingsRow<int> ChoiceRow(string key, string label, Func<IReadOnlyList<string>> options, Func<int> get, Action<int> set, Action? reset = null) => new(this, key, label, get, set, reset, row =>
-    {
-        var list = new Select();
-        list.ValueChanged += index => row.Value = index;
-        Show();
-        return (list, Show);
-
-        void Show()
-        {
-            var texts = options();
-            if (!list.Options.SequenceEqual(texts))
-            {
-                list.SelectedIndex = -1;
-                list.Options.Clear();
-                list.Options.AddRange(texts);
-            }
-            list.SelectedIndex = Math.Clamp(row.Value, -1, list.Options.Count - 1);
-        }
-    });
-
-    /// <summary>The scrolling page, as large as <see cref="PageSize"/> says and the window allows, whatever is on it.</summary>
-    private sealed class SettingsPage(SettingsMenu menu) : ScrollView
-    {
-        protected override Vector2 MeasureCore(Gui gui, Vector2 available)
-        {
-            var theme = gui.ActiveTheme;
-            // Title, tabs, buttons, the space between them and a margin around the dialog.
-            var rest = gui.LineHeight(theme.TitleFontSize) + theme.ControlHeight * 2 + theme.Spacing + 24 + theme.PanelPadding.Vertical + 32;
-            var most = Vector2.Max(gui.ScreenSize - gui.SafeArea.Total - new Vector2(theme.PanelPadding.Horizontal + 32, rest), new(160, 80));
-            var size = Vector2.Min(menu.PageSize * gui.TextScale, most);
-            base.MeasureCore(gui, size);
-            return size;
-        }
     }
 }

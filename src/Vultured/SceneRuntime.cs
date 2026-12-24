@@ -63,6 +63,8 @@ public sealed partial class SceneRuntime : IDisposable
     private readonly WorldUi _worldUi;
     /// <summary>Lays out the World canvases of scenes that run without a window.</summary>
     private static readonly Lazy<BakedFont> HeadlessFont = new(static () => new(File.ReadAllBytes(SystemFonts.FindDefault())));
+    private readonly bool _ownsCaptures;
+    private readonly Captures _captures;
 
     public SceneRuntime(Application application, Scene scene, byte[]? assembly = null, SceneRuntimeResources? assets = null)
         : this(application, scene, assembly, assets, isolatedWidgets: false, sharedScripts: null) { }
@@ -113,6 +115,7 @@ public sealed partial class SceneRuntime : IDisposable
         }
 
         _ownsMenu = assets.SettingsMenu is null;
+        _ownsCaptures = assets.Captures is null;
         _services = new AppServices(application!, scene, resources, () => _physics ??= CreatePhysics(),
             node => _bodies.FirstOrDefault(entry => entry.Node == node).Body,
             node => _characters.FirstOrDefault(entry => entry.Node == node).Controller,
@@ -129,6 +132,8 @@ public sealed partial class SceneRuntime : IDisposable
             Options = options,
             WorldUi = _worldUi = application?.WorldUi ?? new(null, static () => HeadlessFont.Value),
             SettingsMenu = assets.SettingsMenu ?? new(application?.Gui, options, assets.Window ?? _ownWindow!, _audioDevice.Mixer, assets.Input ?? _ownInput!, () => _saves.Games.Settings),
+            Captures = _captures = assets.Captures ?? new(application?.CaptureHost, () => _saves.Games.Location),
+            PhotoMode = assets.PhotoMode ?? new(application?.Gui, _captures, assets.Input ?? _ownInput!),
             InputBindings = assets.InputBindings ?? new(key => application!.Input.Keyboards.Any(device => device.IsKeyPressed(key))),
             OpenAssetStream = assets.OpenAsset,
             ShaderSource = assets.ShaderSource,
@@ -183,6 +188,7 @@ public sealed partial class SceneRuntime : IDisposable
                     ?? throw new InvalidOperationException("Bind the landscape to Renderer.Terrain before starting a scene with terrain collision."));
             NameTerrain();
             _worldUi.Add(scene, _services);
+            if (!_saves.Additive) _services.PhotoMode.Attach(_services);
             AddNodes(Scene.AuthoredNodes(scene.Root).ToArray());
             if (!_isolatedWidgets) application!.Gui.Theme = scene.LightUiTheme ? Theme.Light() : Theme.Dark();
             scene.FluidBodies = _services.GetBody;
@@ -559,10 +565,12 @@ public sealed partial class SceneRuntime : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _services.PhotoMode.Detach(_services);
         _scripts?.Dispose();
         _worldUi?.Remove(_scene);
         _ownInput?.Dispose();
         if (_ownsMenu) _services.SettingsMenu.Detach();
+        if (_ownsCaptures) _captures.Close();
         _saves.Games.Remove(_scene);
         if (_ownsSaves) _saves.Games.Close();
         if (ReferenceEquals(_scene.ResolveTileset, _tilesetResolver)) _scene.ResolveTileset = null;

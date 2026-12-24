@@ -364,6 +364,9 @@ internal static class ComponentEditing
             (node, value, assets) => CheckDynamicLayers(node, (DynamicLayersSettings)value, assets)),
         new("saveable", "Saveable", typeof(SaveableSettings), config => config.Saveable,
             (config, value) => config with { Saveable = (SaveableSettings?)value }, (_, _, _) => { }),
+        new("photoMode", "Photo mode", typeof(PhotoModeSettings), config => config.PhotoMode,
+            (config, value) => config with { PhotoMode = (PhotoModeSettings?)value },
+            (node, value, assets) => CheckPhotoMode(node, (PhotoModeSettings)value, assets)),
         new("navAgent", "Nav agent", typeof(NavAgentSettings), config => config.NavAgent,
             (config, value) => config with { NavAgent = (NavAgentSettings?)value },
             (_, value, _) =>
@@ -426,6 +429,15 @@ internal static class ComponentEditing
         Range(settings.Size.Y, "size.y", 0.001f);
         CheckShadow(settings.ShadowResolution, settings.ShadowBias, settings.ShadowNormalBias, settings.ShadowSoftness, settings.ShadowNearPlane);
         if (settings.Image is { Length: > 0 } image) assets.ValidateImage(image);
+    }
+
+    private static void CheckPhotoMode(Node node, PhotoModeSettings settings, ProjectAssets assets)
+    {
+        settings.Validate();
+        if (settings.Logo is { Length: > 0 } logo) assets.ValidateImage(logo);
+        // A subject that was deleted since must not stand in the way of the other settings.
+        if (settings.SubjectNode is { } id && id != node.Components?.PhotoMode?.SubjectNode && FindReference(node, id) is null)
+            throw new ArgumentException("Choose a node of this scene as the subject.");
     }
 
     private static void CheckPostVolume(PostVolumeSettings settings, ProjectAssets assets)
@@ -1068,7 +1080,7 @@ internal static class ComponentEditing
         "navAgent" => "Navigation",
         "audio" or "acousticZone" or "video" => "Audio and video",
         "widget" or "worldCanvas" => "UI",
-        "saveable" => "Gameplay",
+        "saveable" or "photoMode" => "Gameplay",
         _ => throw new ArgumentException($"Component '{type.Name}' has no Add component group."),
     };
 
@@ -1195,6 +1207,14 @@ internal static class ComponentEditing
             "virtualCamera.dollyPosition" => "Dolly position (0–1)",
             "cameraShakeSource.onAppear" => "Shake when it appears",
             "forceZone.layerMask" => "Body layers",
+            "photoMode.openAction" => "Open with action",
+            "photoMode.timeScale" => "Game speed meanwhile",
+            "photoMode.subjectNode" => "Player",
+            "photoMode.subjectHeight" => "Player's middle",
+            "photoMode.allowHideSubject" => "Can hide the player",
+            "photoMode.allowPoses" => "Can change the pose",
+            "photoMode.allowClips" => "Can record videos",
+            "photoMode.collisionLayers" => "Collides with layers",
             "directionalLight.channels" or "pointLight.channels" or "spotLight.channels" or "areaLight.channels" => "Light channels",
             "directionalLight.shadowChannels" or "pointLight.shadowChannels" or "spotLight.shadowChannels" or "areaLight.shadowChannels" => "Casts shadows from",
             "pointLight.profile" or "spotLight.profile" => "Light profile (IES)",
@@ -1306,6 +1326,7 @@ internal static class ComponentEditing
             + "light2D.radius light2D.innerRadius light2D.height light2D.shadowSoftness pointLight.range spotLight.range areaLight.range areaLight.size fluid.size fluid.emissionRadius fluid.particleRadius fluid.bounds "
             + "virtualCamera.near virtualCamera.far virtualCamera.orthographicSize virtualCamera.followOffset virtualCamera.distance virtualCamera.shoulder "
             + "virtualCamera.collisionRadius virtualCamera.dollyStart virtualCamera.dollyEnd virtualCamera.lookAtOffset cameraShakeSource.innerRadius cameraShakeSource.radius "
+            + "photoMode.subjectHeight photoMode.maxDistance photoMode.collisionRadius "
             + "springBones.groundHeight springBones.teleportDistance forceZone.size forceZone.radius forceZone.height cable.startOffset cable.endOffset cable.endNodeOffset cable.length cable.radius cable.metersPerV windZone.size windZone.radius windZone.height worldCanvas.width worldCanvas.height worldCanvas.reach worldCanvas.updateDistance acousticZone.size acousticZone.radius acousticZone.blend "
             + "camera2D.offset camera2D.deadZone camera2D.lookAheadLimit camera2D.boundsMin camera2D.boundsMax postVolume.size postVolume.radius postVolume.blendDistance postVolume.focusDistance weatherRegion.size weatherRegion.radius weatherRegion.blendDistance "
             + "reflectionProbe.size reflectionProbe.radius reflectionProbe.offset reflectionProbe.blendDistance reflectionProbe.projectionSize "
@@ -1318,7 +1339,7 @@ internal static class ComponentEditing
             + "virtualCamera.damping virtualCamera.headingDamping virtualCamera.collisionReturn virtualCamera.aimDamping cameraShakeSource.seconds "
             + "camera2D.lookAhead camera2D.lookAheadSmoothing camera2D.smoothing"),
         ("m/s", "character2D.moveSpeed character2D.jumpSpeed character2D.maxFallSpeed particles.speedMin particles.speedMax character.jumpSpeed character.moveSpeed follower.speed navAgent.speed "
-            + "virtualCamera.dollySpeed water.windSpeed ripple.strength fluid.emissionSpeed body.maxLinearVelocity water.currentSpeed springBones.wind forceZone.maxSpeed cable.wind windZone.strength windZone.lift windZone.pull"),
+            + "photoMode.moveSpeed virtualCamera.dollySpeed water.windSpeed ripple.strength fluid.emissionSpeed body.maxLinearVelocity water.currentSpeed springBones.wind forceZone.maxSpeed cable.wind windZone.strength windZone.lift windZone.pull"),
         ("rad/s", "body.maxAngularVelocity"),
         ("m²/s²", "body.sleepThreshold"),
         ("kg·m²", "body.inertiaTensor"),

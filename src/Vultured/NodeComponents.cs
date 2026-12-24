@@ -86,6 +86,8 @@ public sealed record NodeComponents
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CameraShakeSourceSettings? CameraShakeSource { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PhotoModeSettings? PhotoMode { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Camera2DSettings? Camera2D { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PointLightSettings? PointLight { get; init; }

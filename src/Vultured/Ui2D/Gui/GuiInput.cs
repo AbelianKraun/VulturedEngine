@@ -40,6 +40,9 @@ public sealed class GuiInput
 {
     public List<GuiEvent> Events { get; } = [];
 
+    /// <summary>The open dialog reads the sticks itself, so they do not move the focus.</summary>
+    internal bool SticksTaken { get; set; }
+
     public GuiInput PointerMove(Vector2 position) => Add(new GuiEvent(GuiEventKind.PointerMove, position));
     public GuiInput PointerDown(Vector2 position) => Add(new GuiEvent(GuiEventKind.PointerDown, position));
     public GuiInput PointerUp(Vector2 position) => Add(new GuiEvent(GuiEventKind.PointerUp, position));

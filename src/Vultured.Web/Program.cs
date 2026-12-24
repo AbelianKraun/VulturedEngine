@@ -32,6 +32,11 @@ public static partial class BrowserPlayer
     [JSExport]
     public static void Frame(double seconds, int width, int height, float scale) => _session!.Frame(seconds, width, height, scale);
 
+    /// <summary>A picture or clip of the game went to the downloads, or an error says why not.</summary>
+    [JSExport]
+    public static void Captured(int id, string path, double bytes, double seconds, int frames, string error) =>
+        _session?.CaptureHost.Answer(id, path, bytes, seconds, frames, error);
+
     /// <summary>The canvas entered or left the browser's fullscreen.</summary>
     [JSExport]
     public static void FullscreenChanged(bool active) => _session?.FullscreenChanged(active);
@@ -201,6 +206,9 @@ internal sealed partial class BrowserSession : IDisposable
     private readonly InputActions _actions;
     private readonly PlayerOptions _options = new();
     private readonly SettingsMenu _menu;
+    private readonly Captures _captures;
+    private readonly PhotoMode _photo;
+    internal WebCaptures CaptureHost { get; }
     private readonly BrowserWindow _browserWindow;
     /// <summary>The window the scripts of every scene drive.</summary>
     internal GameWindow Window { get; }
@@ -264,6 +272,9 @@ internal sealed partial class BrowserSession : IDisposable
         _options.Start(web.Over(settings.Options ?? new(), settings.QualityTiers, device.Mobile), () => _saves.Settings, settings.QualityTiers);
         _actions.Options = _options;
         _menu = new SettingsMenu(_gui, _options, Window, _audio.Mixer, _actions, () => _saves.Settings, browser: true);
+        CaptureHost = new WebCaptures(settings.Name);
+        _captures = new Captures(CaptureHost);
+        _photo = new PhotoMode(_gui, _captures, _actions, browser: true);
         // Light images and fog history keyed by the previous session's assets must not leak into this one.
         WebGpuRenderer.ResetSharedGpu();
         WebGpuRenderer.Options = _options;
@@ -347,13 +358,14 @@ internal sealed partial class BrowserSession : IDisposable
             item.App = new AppServices(scene, assets, item.Owned.Add, () => item.Scripts!, _audio, _canvas, _gui,
                 item.Renderer.MaterialAsset, _project.Open, _project.OpenTexture)
             {
-                Window = Window, Options = _options, SettingsMenu = _menu, WorldUi = _worldUi,
+                Window = Window, Options = _options, SettingsMenu = _menu, WorldUi = _worldUi, Captures = _captures, PhotoMode = _photo,
                 InputBindings = _bindings, Input = _actions, Problems = _problems, Scenes = _loading, Physics = _physics, Ground = _physics.ProbeGround, Clearance = _physics.CameraRoom, Shakes = _shakes, Videos = item.Videos, Nodes = new(nodes => AddNodes(item, nodes), nodes => RemoveNodes(item, nodes), ReadPrefab), Time = _time, SaveStore = _saves,
                 SceneAudio = item.Sounds, OpenStream = OpenAudioStream, SharedSurfaces = _physics.Surfaces, SurfaceProbe = _physics.ProbeSurface,
                 CollisionMatrix2D = _collisions, ModelReader = item.Renderer.Model,
             };
             _worldUi.Add(scene, item.App);
             scene.Cables.ConnectToNodes(item.App);
+            if (mode == SceneLoadMode.Replace) _photo.Attach(item.App);
             AddNodes(item, Scene.AuthoredNodes(scene.Root).ToArray());
             item.Scripts = ScriptSession.FromCompiled(scene, Input, item.App, BehaviourRegistry.Create);
             _saves.Start(new(_saves, name, mode == SceneLoadMode.Additive), scene, item.App, item.Scripts);
@@ -361,6 +373,7 @@ internal sealed partial class BrowserSession : IDisposable
         catch
         {
             _worldUi.Remove(scene);
+            if (item.App is not null) _photo.Detach(item.App);
             item.Dispose();
             _saves.Remove(scene);
             throw;
@@ -533,6 +546,7 @@ internal sealed partial class BrowserSession : IDisposable
     {
         if (!_running.Remove(name, out var item)) return;
         _worldUi.Remove(item.Scene);
+        _photo.Detach(item.App);
         item.Dispose();
         _saves.Remove(item.Scene);
     }
@@ -622,7 +636,10 @@ internal sealed partial class BrowserSession : IDisposable
             item.Scene.Decals.Update(_time.Delta);
             foreach (var (node, widget) in item.App.ComponentWidgets) widget.Visible = node.VisibleInHierarchy;
         }
+        if (_gui.OnlyDialogs) _canvas.Geometry.BeginFrame(_canvas.Size, _canvas.Scale);
         _gui.Draw(_canvas);
+        var (drawnWidth, drawnHeight) = CaptureHost.Begin(Math.Max(1, width), Math.Max(1, height));
+        CaptureHost.Draw(_canvas);
         var camera = active.MainCamera;
         CameraUnderwater.Update([.. _running.Values.Select(item => item.Scene)], camera.Position);
         active.Weather?.RaiseEvents();
@@ -633,7 +650,7 @@ internal sealed partial class BrowserSession : IDisposable
         // The active scene's weather advances on the simulation clock after the scripts, as Application does.
         active.Weather?.Advance(_time.Delta, camera.Position);
         _thunder.Update(active.Weather, camera.Position, _time.Total);
-        (camera, var sceneWidth, var sceneHeight) = WebGpuRenderer.FitPicture(camera, Math.Max(1, width), Math.Max(1, height));
+        (camera, var sceneWidth, var sceneHeight) = WebGpuRenderer.FitPicture(camera, drawnWidth, drawnHeight, CaptureHost.IsPhoto);
         WebGpuRenderer.BeginFrame(_project, active, _running.Values.Select(item => item.Scene), camera, sceneWidth,
             sceneHeight, _time.Total);
         _worldUi.Draw([camera, .. _running.Values.SelectMany(item => item.Scene.Views).Select(view => view.Camera)], _canvas.Size);
@@ -651,6 +668,7 @@ internal sealed partial class BrowserSession : IDisposable
         WebGpuRenderer.DrawViews(_project, active);
         WebGpuRenderer.DrawCanvas(_project, _canvas.Geometry, active.Rendering.PostProcessing);
         WebGpuRenderer.EndFrame();
+        CaptureHost.End();
         _time.CountFrame();
         _frameWork = (float)Stopwatch.GetElapsedTime(started).TotalSeconds;
     }
@@ -733,6 +751,7 @@ internal sealed partial class BrowserSession : IDisposable
 
     public void Dispose()
     {
+        _captures.Close();
         foreach (var key in _running.Keys.ToArray()) Remove(key);
         WebGpuRenderer.ReleaseWorldText();
         WebGpuRenderer.ReleaseParticleSprites();

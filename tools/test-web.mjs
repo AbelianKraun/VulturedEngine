@@ -46,6 +46,7 @@ const { createRuntime, fetchFile, fetchPack, startPlayer } = await import(new UR
 
 const { nextMip } = await import(new URL("webgpu.js", site));
 await checkAudioGraph();
+await checkCaptures();
 await checkPhonePage(site);
 const texels = new Uint8Array([0, 0, 0, 10, 255, 255, 255, 210, 0, 0, 0, 80]);
 assert.deepEqual([...nextMip(texels, 3, 1, false).rgba], [85, 85, 85, 100]);
@@ -1583,4 +1584,72 @@ async function checkAudioGraph() {
         assert.equal(element.currentTime, 30);
         assert.equal(imports.voicePosition(2), 30);
     } finally { [globalThis.AudioContext, globalThis.Audio] = saved; }
+}
+
+/** Clips and pictures over stubs of MediaRecorder and the canvas: their files, their pace and the last seconds. */
+async function checkCaptures() {
+    const { createCaptures, chooseVideo, duePlace } = await import(new URL("captures.js", site));
+    const { fitInside } = await import(new URL("webgpu.js", site));
+    assert.deepEqual(fitInside(1920, 1080, 960, 540), [0, 0, 960, 540]);
+    assert.deepEqual(fitInside(1920, 1080, 1000, 1000), [0, 218, 1000, 563]);
+    assert.match(chooseVideo("Auto", type => type.includes("mp4")), /^video\/mp4/);
+    assert.match(chooseVideo("Auto", type => type.includes("webm")), /^video\/webm/);
+    assert.throws(() => chooseVideo("Mp4", type => type.includes("webm")), /does not record Mp4/);
+    assert.throws(() => chooseVideo("Images", () => true), /image sequences/);
+    // A game at 60 Hz gives every second frame to a clip of 30, beginning half a frame early.
+    let last = -1;
+    const taken = Array.from({ length: 60 }, (_, frame) => {
+        const place = duePlace(frame / 60, 30, last);
+        if (place !== undefined) last = place;
+        return place !== undefined;
+    });
+    assert.equal(taken.filter(Boolean).length, 31);
+    assert(taken.every((due, frame) => frame < 2 || due !== taken[frame - 1]), "a clip of half the rate takes neighbouring frames");
+
+    const saved = [globalThis.document, globalThis.MediaRecorder, performance.now];
+    const files = [], answers = [];
+    let now = 0, sounds = 0;
+    const track = () => ({ stop() { } });
+    globalThis.document = { createElement: kind => kind === "a" ? { click() { files.push(this.download); } }
+        : { captureStream: () => ({ addTrack() { sounds++; }, getVideoTracks: () => [track()] }), toBlob(done, type) { done(new Blob(["png"], { type })); } } };
+    globalThis.MediaRecorder = class extends EventTarget {
+        static isTypeSupported = type => type.startsWith("video/webm");
+        state = "recording";
+        start() { }
+        stop() {
+            this.state = "inactive";
+            this.ondataavailable?.({ data: new Blob(["video"]) });
+            this.onstop?.();
+            this.dispatchEvent(new Event("stop"));
+        }
+    };
+    performance.now = () => now;
+    try {
+        const captures = createCaptures({ listen: () => ({ track: track(), stop() { sounds--; } }) }, (...result) => answers.push(result), () => 8192);
+        const { imports, taps } = captures;
+        const frame = () => { for (const tap of [...taps]) if (tap.due()) tap.drawn(); };
+        imports.capturePicture(1, 640, 360, true, "shot");
+        frame();
+        assert.deepEqual([files, answers.pop(), taps.length], [["shot.png"], [1, "shot.png", 3, 0, 0, ""], 0]);
+
+        assert.match(imports.recordClip(2, 640, 360, 30, 1e6, true, true, "Auto", 0), /^video\/webm/);
+        assert.equal(sounds, 1);
+        for (; now < 1000; now += 1000 / 60) frame();
+        const count = imports.clipFrames(2);
+        assert(Math.abs(count - 30) <= 1, `${count} frames in a second of 30`);
+        imports.saveClip(2, "clip");
+        assert.equal(files.pop(), "clip.webm");
+        assert.deepEqual([answers.at(-1)[0], answers.pop()[4], taps.length, sounds], [2, count, 0, 0]);
+        assert.match(imports.recordClip(3, 640, 360, 30, 1e6, false, true, "Mp4", 0), /^!.*Mp4/);
+
+        // The last seconds go on after each save, and stop without a file.
+        imports.recordClip(4, 640, 360, 30, 1e6, false, false, "WebM", 5);
+        now += 100; frame();
+        imports.saveClip(4, "last");
+        now += 100; frame();
+        imports.saveClip(4, "last (2)");
+        assert.deepEqual(files.splice(1), ["last.webm", "last (2).webm"]);
+        imports.cancelClip(4);
+        assert.deepEqual([taps.length, files.length], [0, 1]);
+    } finally { [globalThis.document, globalThis.MediaRecorder, performance.now] = saved; }
 }

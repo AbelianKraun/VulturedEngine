@@ -156,6 +156,7 @@ internal sealed class PostVolumes
         CheckLayout(result.Lut);
         if (_active?.Weather?.At(position).ExposureOffset is { } stops and not 0) result.Exposure *= MathF.Pow(2, stops);
         if (foggy) result.Fog = fog.Blended(result.FogDensity, result.FogColor);
+        scene.Photo?.Apply(result, position);
         Options?.Adjust(result);
         return result;
     }

@@ -30,7 +30,8 @@ internal sealed record VideoAudioFrame(double Pts, short[] Samples, int Frames)
 /// <summary>One selected stream and its decoder. Used exclusively by its decoding worker.</summary>
 internal sealed unsafe class VideoDecoder : IDisposable
 {
-    private static readonly Lazy<bool> Native = new(LoadNative);
+    /// <summary>Loads the FFmpeg libraries the first time, for the decoder and for <see cref="ClipEncoder"/>.</summary>
+    internal static readonly Lazy<bool> Native = new(LoadNative);
     private AVFormatContext* _format;
     private AVCodecContext* _codec;
     private AVPacket* _packet;
@@ -310,7 +311,7 @@ internal sealed unsafe class VideoDecoder : IDisposable
         finally { ffmpeg.av_channel_layout_uninit(&stereo); }
     }
 
-    private static void Check(int result, string operation)
+    internal static void Check(int result, string operation)
     {
         if (result >= 0) return;
         byte* message = stackalloc byte[256];

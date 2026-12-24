@@ -575,6 +575,7 @@ public sealed unsafe partial class Renderer : IDisposable
         var lighting = FrameLighting.From(environment, sun);
         var size = _window.FramebufferSize;
         if (size.X == 0 || size.Y == 0) return false;
+        BeginShot(views);
         UseTier(camera);
 
         _weather = weather;
@@ -589,6 +590,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _vk.WaitForFences(_gd.Device, 1, in frame.InFlight, true, ulong.MaxValue);
         lap = Timings.Lap("Wait for GPU", lap);
         _profiler.Collect(_frameIndex);
+        DeliverReadbacks(_frameIndex);
         uint imageIndex = 0;
         var acquired = _swapchain.Khr.AcquireNextImage(
             _gd.Device, _swapchain.Handle, ulong.MaxValue, frame.ImageAvailable, default, ref imageIndex);
@@ -1008,11 +1010,14 @@ public sealed unsafe partial class Renderer : IDisposable
             ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal,
             PipelineStageFlags2.ColorAttachmentOutputBit, AccessFlags2.None,
             PipelineStageFlags2.ColorAttachmentOutputBit, AccessFlags2.ColorAttachmentWriteBit);
+        var shot = WindowShot;
+        shot?.BeginWrite(cmd);
+        var output = shot?.View ?? _swapchain.Views[imageIndex];
         if (debugView.ShowsData())
-            _post.Record(cmd, _swapchain.Views[imageIndex], _swapchain.Extent, 1f, 1f, 0f, DebugViews.DataPicture, default,
+            _post.Record(cmd, output, OutputExtent, 1f, 1f, 0f, DebugViews.DataPicture, default,
                 metering: MeterFor(null) with { Meter = null });
         else
-            _post.Record(cmd, _swapchain.Views[imageIndex], _swapchain.Extent, Exposure, _exposureMultiplier, BloomStrength,
+            _post.Record(cmd, output, OutputExtent, Exposure, _exposureMultiplier, BloomStrength,
                 PostProcessing, in _sun, custom: GetCustomPostFrame(_resolvedDepth ?? _depth), lut: _blended.Lut, metering: MeterFor(null));
         FinishRecording(cmd, imageIndex, capture);
     }
@@ -1029,10 +1034,20 @@ public sealed unsafe partial class Renderer : IDisposable
             var view = canvasTarget?.View ?? _swapchain.Views[imageIndex];
             var extent = canvasTarget?.Extent ?? _swapchain.Extent;
             canvasTarget?.BeginWrite(cmd, keepContents: true);
+            RecordCaptures(cmd, image, extent, hud: false);
+            if (_shotTarget is { } shot)
+            {
+                shot.GetTarget(_gd).BeginRead(cmd);
+                ImageCommands.ClearColor(_vk, cmd, view, extent);
+                Canvas?.PutUnder(shot);
+            }
             var backdrop = RecordBackdrop(cmd, image, extent);
             var canvasScope = _profiler.Begin(cmd, "Canvas 2D");
             Canvas?.Record(cmd, _frameIndex, image, view, extent, backdrop);
             _profiler.End(cmd, canvasScope);
+            RecordCaptures(cmd, image, extent, hud: true);
+            // The shot was the last: the next frame draws for the window again.
+            if (_shot is null && _shotTarget is not null) EndShot();
             canvasTarget?.BeginRead(cmd);
         }
         if (Overlay is { } overlay)
@@ -1672,6 +1687,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _disposed = true;
         _vk.DeviceWaitIdle(_gd.Device);
         DisposeCustomShaders();
+        DisposeCaptures();
         _screenPasses?.Dispose();
         ReleaseBackdrop();
         _vk.DestroyPipeline(_gd.Device, _screenPrepass, null);

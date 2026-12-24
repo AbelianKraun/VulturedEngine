@@ -141,11 +141,18 @@ public sealed unsafe partial class Renderer
         var windowExtent = _swapchain.Extent;
         var windowImage = _swapchain.Images[imageIndex];
         var windowView = _swapchain.Views[imageIndex];
+        var shot = ShotTarget;
         ImageCommands.Transition(_vk, cmd, windowImage, new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1),
             ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal,
             PipelineStageFlags2.ColorAttachmentOutputBit, AccessFlags2.None,
             PipelineStageFlags2.ColorAttachmentOutputBit, AccessFlags2.ColorAttachmentWriteBit);
         ImageCommands.ClearColor(_vk, cmd, windowView, windowExtent);
+        if (WindowShot is { } picture)
+        {
+            (windowExtent, windowImage, windowView) = (picture.Extent, picture.Image, picture.View);
+            picture.BeginWrite(cmd);
+            ImageCommands.ClearColor(_vk, cmd, windowView, windowExtent);
+        }
 
         // The first view records the next IBL bake step, which can make the next bank current. Every view samples the
         // bank PrepareIbl chose, so later views never see one whose last mips are recorded next frame.
@@ -157,8 +164,10 @@ public sealed unsafe partial class Renderer
         var mirrorViewPending = _liveMirrors.Count != 0;
         RenderTarget? canvasTarget = null;
         _writtenTargets.Clear();
-        foreach (var (view, _, target) in _plannedViews)
+        foreach (var (view, _, planned) in _plannedViews)
         {
+            // The editor shows the game in a view, whose place a picture being taken has for its frames.
+            var target = view.ShowCanvas && shot is not null ? shot : planned;
             var extent = target?.Extent ?? windowExtent;
             var area = view.Viewport.Resolve(extent);
             if (area.Extent.Width == 0 || area.Extent.Height == 0) continue;
@@ -332,7 +341,7 @@ public sealed unsafe partial class Renderer
                     view.BloomStrength ?? BloomStrength, settings, in sun, area, target?.Image ?? windowImage,
                     GetCustomPostFrame(depthResolve ?? depth), pixels, lut, MeterFor(view));
             target?.BeginRead(cmd);
-            if (view.ShowCanvas) canvasTarget = target;
+            if (view.ShowCanvas) canvasTarget = planned;
         }
         _screenPasses = primaryScreen;
         _profiler.SuppressPasses = false;

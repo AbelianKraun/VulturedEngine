@@ -12,6 +12,9 @@ public sealed class SceneRendering
     /// <summary>The quality the renderer draws this copy with. The scene's own settings always have the neutral one.</summary>
     internal QualityTier Tier { get; set; } = QualityTier.Authored;
 
+    /// <summary>What an open photo mode puts over the settings, for its own camera.</summary>
+    internal PhotoGrade? Photo { get; set; }
+
     /// <summary>Brightness multiplier applied before tone mapping.</summary>
     public float Exposure { get; set; } = 0.6f;
 

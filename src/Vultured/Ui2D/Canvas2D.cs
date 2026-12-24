@@ -265,6 +265,24 @@ public sealed unsafe class Canvas2D : IGuiCanvas, IDisposable
 
     internal void SetFrameSize(Vector2 pixels) => Size = pixels / Scale;
 
+    /// <summary>Shows a picture over the whole surface, under everything drawn this frame and with bars where the shapes differ.</summary>
+    internal void PutUnder(ViewTexture picture)
+    {
+        var (x, y, width, height) = PictureLimits.Fit(picture.Width, picture.Height, (int)MathF.Round(Size.X * Scale), (int)MathF.Round(Size.Y * Scale));
+        _batches.Add(new Batch { ViewTexture = picture, FirstVertex = _vertices.Count, Clip = NoClip });
+        AddQuad(new Vector2(x, y) / Scale, new Vector2(x + width, y + height) / Scale, Vector2.Zero, Vector2.One, uint.MaxValue);
+        _batches.Insert(0, _batches[^1]);
+        _batches.RemoveAt(_batches.Count - 1);
+    }
+
+    /// <summary>Forgets what was drawn since the frame began, to leave the game's own drawing out of a photo.</summary>
+    internal void Discard()
+    {
+        WantsBackdrop = false;
+        _vertices.Clear();
+        _batches.Clear();
+    }
+
     /// <summary>Starts a frame: forgets last frame's shapes and clips, and reads the surface size.</summary>
     internal void BeginFrame()
     {

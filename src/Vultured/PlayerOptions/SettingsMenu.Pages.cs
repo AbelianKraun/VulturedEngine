@@ -21,9 +21,9 @@ public sealed partial class SettingsMenu
             () => _options.MouseSensitivity, value => _options.MouseSensitivity = value, () => _options.MouseSensitivity = _options.Defaults.MouseSensitivity));
         controls.Offer("controls.gamepadSensitivity", () => Sensitivity("controls.gamepadSensitivity", "Gamepad sensitivity",
             () => _options.GamepadSensitivity, value => _options.GamepadSensitivity = value, () => _options.GamepadSensitivity = _options.Defaults.GamepadSensitivity));
-        controls.Offer("controls.invertY", () => ToggleRow("controls.invertY", "Invert vertical look",
+        controls.Offer("controls.invertY", () => this.ToggleRow("controls.invertY", "Invert vertical look",
             () => _options.InvertLookY, on => _options.InvertLookY = on, () => _options.InvertLookY = _options.Defaults.InvertLookY));
-        controls.Offer("controls.toggleHolds", () => Hinted(ToggleRow("controls.toggleHolds", "Toggle held actions",
+        controls.Offer("controls.toggleHolds", () => Hinted(this.ToggleRow("controls.toggleHolds", "Toggle held actions",
             () => _options.ToggleHolds, on => _options.ToggleHolds = on, () => _options.ToggleHolds = _options.Defaults.ToggleHolds), "One press holds, the next one lets go"));
 
         AddAccessibility(Section(Accessibility));
@@ -35,13 +35,13 @@ public sealed partial class SettingsMenu
         string[] names = _browser ? ["In the page", "Fullscreen"] : ["Windowed", "Borderless fullscreen", "Exclusive fullscreen"];
         display.Offer("display.mode", () =>
         {
-            var row = ChoiceRow("display.mode", "Window mode", () => names, () => Array.IndexOf(modes, _window.Mode), index => _window.Mode = modes[index]);
+            var row = this.ChoiceRow("display.mode", "Window mode", () => names, () => Array.IndexOf(modes, _window.Mode), index => _window.Mode = modes[index]);
             if (_browser) row.Hint = "Fullscreen starts at your next click or key press";
             return row;
         });
         display.Offer("display.resolution", () =>
         {
-            var row = ChoiceRow("display.resolution", "Resolution", () => [.. Resolutions().Select(size => size.ToString())],
+            var row = this.ChoiceRow("display.resolution", "Resolution", () => [.. Resolutions().Select(size => size.ToString())],
                 () => Resolutions().IndexOf(Plain(_window.Resolution)), index => _window.Resolution = Resolutions()[index]);
             row.Unavailable = () => _browser ? "The game fills its page in the browser"
                 : _window.Mode == WindowMode.Borderless ? "Borderless uses the resolution of the desktop" : null;
@@ -49,29 +49,29 @@ public sealed partial class SettingsMenu
         });
         display.Offer("display.monitor", () =>
         {
-            var row = ChoiceRow("display.monitor", "Monitor", () => [.. _window.Displays.Select(shown => $"{shown.Index + 1}: {shown.Name}")],
+            var row = this.ChoiceRow("display.monitor", "Monitor", () => [.. _window.Displays.Select(shown => $"{shown.Index + 1}: {shown.Name}")],
                 () => _window.Displays.ToList().FindIndex(shown => shown.Index == _window.Display.Index), index => _window.Display = _window.Displays[index]);
             row.Unavailable = () => _browser ? "The browser decides the monitor" : _window.Displays.Count < 2 ? "Only one monitor is connected" : null;
             return row;
         });
         display.Offer("display.vsync", () =>
         {
-            var row = ToggleRow("display.vsync", "VSync", () => _window.VSync, on => _window.VSync = on);
+            var row = this.ToggleRow("display.vsync", "VSync", () => _window.VSync, on => _window.VSync = on);
             if (_browser) row.Unavailable = () => "Always on in the browser";
             return row;
         });
-        display.Offer("display.frameRateCap", () => ChoiceRow("display.frameRateCap", "Frame-rate limit",
+        display.Offer("display.frameRateCap", () => this.ChoiceRow("display.frameRateCap", "Frame-rate limit",
             () => [.. Caps().Select(cap => cap == 0 ? "No limit" : $"{cap} fps")], () => Caps().IndexOf(_window.FrameRateCap), index => _window.FrameRateCap = Caps()[index]));
         var quality = _options.Graphics;
-        display.Offer("display.quality", () => ChoiceRow("display.quality", "Graphics quality", () => [.. quality.Tiers.Select(tier => tier.Name)],
+        display.Offer("display.quality", () => this.ChoiceRow("display.quality", "Graphics quality", () => [.. quality.Tiers.Select(tier => tier.Name)],
             () => quality.Tiers.ToList().IndexOf(quality.Chosen), index => _options.Quality = quality.Tiers[index].Name,
             () => _options.Quality = _options.Defaults.Quality));
-        display.Offer("display.autoQuality", () => Hinted(ToggleRow("display.autoQuality", "Automatic quality",
+        display.Offer("display.autoQuality", () => Hinted(this.ToggleRow("display.autoQuality", "Automatic quality",
             () => _options.AutoQuality, on => _options.AutoQuality = on, () => _options.AutoQuality = _options.Defaults.AutoQuality),
             "Lowers the resolution, then the quality, when frames take too long"));
         display.Offer("display.targetFrameRate", () =>
         {
-            var row = ChoiceRow("display.targetFrameRate", "Frame rate to hold", () => [.. Targets().Select(rate => $"{rate} fps")],
+            var row = this.ChoiceRow("display.targetFrameRate", "Frame rate to hold", () => [.. Targets().Select(rate => $"{rate} fps")],
                 () => Targets().IndexOf(_options.TargetFrameRate), index => _options.TargetFrameRate = Targets()[index],
                 () => _options.TargetFrameRate = _options.Defaults.TargetFrameRate);
             row.Unavailable = () => _options.AutoQuality ? null : "Turn automatic quality on first";
@@ -94,12 +94,12 @@ public sealed partial class SettingsMenu
 
     private void AddAccessibility(SettingsSection page)
     {
-        page.Offer("accessibility.textScale", () => ChoiceRow("accessibility.textScale", "Text size",
+        page.Offer("accessibility.textScale", () => this.ChoiceRow("accessibility.textScale", "Text size",
             () => [.. Scales().Select(scale => FormattableString.Invariant($"{scale * 100:0} %"))],
             () => Scales().IndexOf(_options.TextScale), index => _options.TextScale = Scales()[index], () => _options.TextScale = _options.Defaults.TextScale));
-        page.Offer("accessibility.highContrast", () => ToggleRow("accessibility.highContrast", "High-contrast interface",
+        page.Offer("accessibility.highContrast", () => this.ToggleRow("accessibility.highContrast", "High-contrast interface",
             () => _options.HighContrast, on => _options.HighContrast = on, () => _options.HighContrast = _options.Defaults.HighContrast));
-        page.Offer("accessibility.colorFilter", () => Hinted(ChoiceRow("accessibility.colorFilter", "Colour filter",
+        page.Offer("accessibility.colorFilter", () => Hinted(this.ChoiceRow("accessibility.colorFilter", "Colour filter",
             () => ["Off", "Protanopia (little red)", "Deuteranopia (little green)", "Tritanopia (little blue)"],
             () => (int)_options.ColorFilter, index => _options.ColorFilter = (ColorFilter)index, () => _options.ColorFilter = _options.Defaults.ColorFilter),
             "Shifts colours that are hard to tell apart"));
@@ -125,14 +125,14 @@ public sealed partial class SettingsMenu
 
     private SettingsRow<float> Percent(string key, string label, Func<float> get, Action<float> set, Action? reset)
     {
-        var row = SliderRow(key, label, 0, 1, 0.05f, get, set, reset);
+        var row = this.SliderRow(key, label, 0, 1, 0.05f, get, set, reset);
         row.Format = static value => $"{MathF.Round(value * 100):0} %";
         return row;
     }
 
     private SettingsRow<float> Sensitivity(string key, string label, Func<float> get, Action<float> set, Action reset)
     {
-        var row = SliderRow(key, label, PlayerOptionSettings.MinSensitivity, 3, 0.1f, () => MathF.Min(get(), 3), set, reset);
+        var row = this.SliderRow(key, label, PlayerOptionSettings.MinSensitivity, 3, 0.1f, () => MathF.Min(get(), 3), set, reset);
         row.Format = static value => FormattableString.Invariant($"{value:0.0}");
         return row;
     }
@@ -220,8 +220,8 @@ public sealed partial class SettingsMenu
         internal override Widget Build()
         {
             var columns = new BindingColumns();
-            columns.Add(new Label(Menu.Text.KeyboardAndMouse) { Style = LabelStyle.Muted, VerticalAlign = Align.Center });
-            columns.Add(new Label(Menu.Text.Gamepad) { Style = LabelStyle.Muted, VerticalAlign = Align.Center });
+            columns.Add(new Label(menu.Text.KeyboardAndMouse) { Style = LabelStyle.Muted, VerticalAlign = Align.Center });
+            columns.Add(new Label(menu.Text.Gamepad) { Style = LabelStyle.Muted, VerticalAlign = Align.Center });
             return columns;
         }
     }
@@ -229,18 +229,19 @@ public sealed partial class SettingsMenu
     /// <summary>The controls of an action, or of one part of its composites, per device. Pressing one listens for another.</summary>
     private sealed class BindingRow : SettingsRow
     {
+        private readonly SettingsMenu _menu;
         private readonly string _action;
         private readonly string? _part;
         private readonly List<(Button Button, int Binding)> _buttons = [];
         private int[] _shape = [];
 
         internal BindingRow(SettingsMenu menu, string key, string action, string? part)
-            : base(menu, key, part is null ? action : $"{action}: {part}") => (_action, _part) = (action, part);
+            : base(menu, key, part is null ? action : $"{action}: {part}") => (_menu, _action, _part) = (menu, action, part);
 
         private List<(int Binding, string? Path)> Slots(InputDeviceKind device)
         {
-            var action = Menu._input.Action(_action);
-            var authored = Menu._input.Map.Sets.SelectMany(set => set.Actions).First(candidate => candidate.Name == _action).Bindings;
+            var action = _menu._input.Action(_action);
+            var authored = _menu._input.Map.Sets.SelectMany(set => set.Actions).First(candidate => candidate.Name == _action).Bindings;
             var slots = new List<(int, string?)>();
             for (var index = 0; index < action.Bindings.Count; index++)
             {
@@ -272,8 +273,8 @@ public sealed partial class SettingsMenu
             var column = new Stack { Spacing = 4, VerticalAlign = Align.Center };
             foreach (var (binding, path) in slots)
             {
-                var button = column.Add(new Button(Menu.NameOf(path)));
-                button.Clicked += () => Menu.Listen(_action, binding, _part, device);
+                var button = column.Add(new Button(_menu.NameOf(path)));
+                button.Clicked += () => _menu.Listen(_action, binding, _part, device);
                 // The movement of the mouse is not something to press.
                 button.Enabled = path is null || InputControl.Parse(path).CanListen;
                 _buttons.Add((button, binding));
@@ -283,18 +284,18 @@ public sealed partial class SettingsMenu
 
         internal override bool Refresh()
         {
-            if (Menu._input.Find(_action) is null) return true;
+            if (_menu._input.Find(_action) is null) return true;
             var (keyboard, pad) = (Slots(InputDeviceKind.KeyboardMouse), Slots(InputDeviceKind.Gamepad));
             int[] shape = [.. keyboard.Select(slot => slot.Binding), -1, .. pad.Select(slot => slot.Binding)];
             if (!shape.SequenceEqual(_shape)) return false;
             var paths = keyboard.Concat(pad).ToList();
-            for (var index = 0; index < _buttons.Count; index++) _buttons[index].Button.Text = Menu.NameOf(paths[index].Path);
+            for (var index = 0; index < _buttons.Count; index++) _buttons[index].Button.Text = _menu.NameOf(paths[index].Path);
             return true;
         }
 
         public override void Reset()
         {
-            if (Menu._input.Find(_action) is not null) Menu._input.ResetBindings(_action);
+            if (_menu._input.Find(_action) is not null) _menu._input.ResetBindings(_action);
         }
     }
 

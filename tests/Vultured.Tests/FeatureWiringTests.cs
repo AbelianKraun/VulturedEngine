@@ -98,6 +98,7 @@ public sealed class FeatureWiringTests
     [InlineData("virtualCamera", "priority", "42")]
     [InlineData("cameraShakeSource", "radius", "60")]
     [InlineData("acousticZone", "priority", "3")]
+    [InlineData("photoMode", "maxDistance", "25")]
     [InlineData("postVolume", "vignette", "0.4")]
     [InlineData("weatherRegion", "priority", "2")]
     [InlineData("reflectionProbe", "priority", "2")]

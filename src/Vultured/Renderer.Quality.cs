@@ -18,7 +18,7 @@ public sealed unsafe partial class Renderer
     private void UseTier(Camera camera)
     {
         (_terrain.LodBias, _terrain.ShadowDistance) = (Tier.LodBias, Tier.ShadowDistance);
-        var picture = Scaled(_swapchain.Extent, camera);
+        var picture = Scaled(OutputExtent, camera);
         if (!picture.Equals(_pictureExtent))
         {
             _vk.DeviceWaitIdle(_gd.Device);
@@ -54,7 +54,8 @@ public sealed unsafe partial class Renderer
     /// <summary>The size to draw a window area at. A pixel-perfect 2D camera counts its own pixels.</summary>
     private Extent2D Scaled(Extent2D area, Camera camera)
     {
-        if (camera.Flat?.Layout is not null) return area;
+        // A picture being taken has the detail it was asked for, whatever the tier draws the window at.
+        if (camera.Flat?.Layout is not null || WindowShot is not null) return area;
         var (width, height) = Tier.PictureSize((int)area.Width, (int)area.Height);
         return new((uint)width, (uint)height);
     }

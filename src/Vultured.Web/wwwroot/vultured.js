@@ -1,6 +1,7 @@
 import { createRuntime, fetchFile, fetchPack, startPlayer } from "./vultured-runtime.js";
 import { createRenderer } from "./webgpu.js";
 import { createMedia } from "./media.js";
+import { createCaptures } from "./captures.js";
 import { createStorage } from "./storage.js";
 import { createWindow } from "./window.js";
 import { bindInput, createGamepads } from "./input.js";
@@ -80,6 +81,7 @@ async function start() {
     // Milliseconds spent in player.Frame (scripts, simulation and the frame's WebGPU calls) since stats() last read them.
     let cpu = { frames: 0, total: 0, max: 0 };
     const media = createMedia(audioButton, canvas, id => renderer?.removeVideo(id));
+    const captures = createCaptures(media, (...result) => player?.Captured(...result), () => renderer.maxSize);
     const gameWindow = createWindow(canvas, {
         titled(title) {
             document.title = title;
@@ -91,7 +93,7 @@ async function start() {
     const code = fetchFile("./mesh.wgsl", downloads).then(response => response.text());
     const makeRenderer = async () => {
         const instance = await createRenderer(canvas, await code, media.videos,
-            error => { if (running) fail(error); }, profile ? data => { timings = data; } : null);
+            error => { if (running) fail(error); }, profile ? data => { timings = data; } : null, captures.taps);
         instance.lost.then(info => restore(instance, info));
         return instance;
     };
@@ -113,6 +115,11 @@ async function start() {
     player = await startPlayer(runtime, {
         ...imports,
         ...media.imports,
+        ...captures.imports,
+        captureSize(width, height) {
+            captures.imports.captureSize(width, height);
+            if (width) renderer.resize(width, height);
+        },
         ...createStorage(),
         ...gameWindow.imports,
         rumble: gamepads.rumble,
@@ -157,7 +164,10 @@ async function start() {
         }
         try {
             const { width, height, ratio } = gameWindow.measure(renderer.maxSize);
-            renderer.resize(width, height);
+            // A photo of another size keeps its own while it is drawn; the page shows it at the window's.
+            if (captures.size) renderer.resize(captures.size.width, captures.size.height);
+            else renderer.resize(width, height);
+            canvas.style.objectFit = captures.size ? "contain" : "";
             const insets = gameWindow.takeInsets();
             if (insets) player.SafeArea(...insets);
             gamepads.poll(player);
@@ -221,6 +231,7 @@ async function start() {
         cancelAnimationFrame(animation);
         gamepads.stop();
         player.Unload();
+        captures.dispose();
         renderer.dispose();
         media.dispose();
     });

@@ -58,6 +58,11 @@ public readonly record struct CameraPose(Vector3 Position, Quaternion Rotation)
             var forward = Forward;
             (camera.Position, camera.Yaw, camera.Pitch) = (Position, CameraAim.YawOf(forward), MathF.Asin(Math.Clamp(forward.Y, -1, 1)));
         }
+        ShowLens(camera);
+    }
+
+    internal void ShowLens(Camera camera)
+    {
         if (camera.Projection != Projection) camera.Projection = Projection;
         if (camera.FieldOfView != FieldOfView) camera.FieldOfView = FieldOfView;
         if (camera.OrthographicSize != OrthographicSize) camera.OrthographicSize = OrthographicSize;

@@ -45,6 +45,7 @@ export function createMedia(button, canvas, removeVideoTexture) {
 
     return {
         videos,
+        listen: () => audio.listen(),
         /** Holds every sound and video where it is while the page is out of sight. */
         suspend() {
             audio.suspend();

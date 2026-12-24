@@ -176,6 +176,7 @@ internal sealed partial class PrefabAssets(ProjectAssets assets)
             Rewrite(components["camera"], "monitorNode");
             Rewrite(components["camera2D"], "targetNode");
             foreach (var key in new[] { "followNode", "lookAtNode", "pathNode" }) Rewrite(components["virtualCamera"], key);
+            Rewrite(components["photoMode"], "subjectNode");
             Rewrite(components["ripple"], "waterNode");
             Rewrite(components["electricArc"], "endNode");
             Rewrite(components["electricArc"], "pathNode");

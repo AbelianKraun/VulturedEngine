@@ -36,9 +36,10 @@ export function bindInput(canvas, player, { handheld = false } = {}) {
         }
         const name = keyNames[code] ??
             (/^Key[A-Z]$/.test(code) ? code.slice(3) : /^Digit[0-9]$/.test(code) ? `Number${code.slice(5)}` :
-                /^Numpad[0-9]$/.test(code) ? `Keypad${code.slice(6)}` : undefined);
+                /^Numpad[0-9]$/.test(code) ? `Keypad${code.slice(6)}` : /^F([1-9]|1[0-2])$/.test(code) ? code : undefined);
         if (!name || event.altKey || event.metaKey || (event.ctrlKey && !code.startsWith("Control"))) return;
-        if (code !== "Tab") event.preventDefault();
+        // Tab leaves the canvas, and reload, fullscreen and the developer tools stay the browser's too.
+        if (!["Tab", "F5", "F11", "F12"].includes(code)) event.preventDefault();
         player.Keyboard(name, down);
     }
 

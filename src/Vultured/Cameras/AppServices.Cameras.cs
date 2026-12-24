@@ -52,9 +52,9 @@ public sealed partial class AppServices
     internal CameraClearance? Clearance { get; init; }
 
 #if VULTURED_BROWSER
-    private Vector2 PictureSize => ViewportSize;
+    internal Vector2 PictureSize => ViewportSize;
 #else
-    private Vector2 PictureSize => _application?.Canvas.Size ?? new(16, 9);
+    internal Vector2 PictureSize => _application?.Canvas.Size ?? new(16, 9);
 #endif
 
     /// <summary>Moves the main camera to this frame's shot. Runs after the scripts' LateUpdate.</summary>
@@ -62,5 +62,6 @@ public sealed partial class AppServices
     {
         // Reading the player's setting costs a look-up in the settings, so only a frame that shakes does.
         _scene.Cameras.Update(_scene, time, PictureSize, Clearance, Shakes, Shakes.Count > 0 ? ShakeScale : 1);
+        PhotoMode.Update(this, time, _scene.Cameras.PhotoMode);
     }
 }

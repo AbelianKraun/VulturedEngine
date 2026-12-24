@@ -187,7 +187,7 @@ internal sealed partial class ProjectAssets
                     ("particles" or "trail" or "layers", "texture") or ("decal" or "impactDecal", "albedoTexture" or "normalTexture") or
                     ("sprite", "texture" or "normalMap" or "emissionMap") or ("light2D", "cookie") or ("tilemap", "tileset") or ("", "texture") or
                     ("projector" or "areaLight", "image") or ("widget", "image" or "skin") or ("spotLight", "cookie") or
-                    ("postVolume" or "postProcessing", "lut") or
+                    ("postVolume" or "postProcessing", "lut") or ("photoMode", "logo") or
                     ("paint", "source") or ("rendering", "skybox" or "skyboxKey") or ("landscape", "heightmap") or
                     ("build", "icon" or "splash") or ("", "inputMap") => visit(key),
                     ("surface" or "", "shader") when IsShaderAsset(key) || key.StartsWith(GuidPrefix, StringComparison.Ordinal) => visit(key),

@@ -37,7 +37,11 @@ public sealed class CameraDirector
     private CameraPose _pose;
     private float _gain = 1;
     private (Camera Camera, Stand Steady, Stand Shaken)? _shaken;
+    private (Camera Camera, Stand Steady, Stand Shown, CameraPose Lens, (Vector3, Vector3)? Basis, Node? Hidden)? _photo;
     private long _frame;
+
+    /// <summary>The Photo mode component of the scene, found while looking for cameras.</summary>
+    internal PhotoModeSettings? PhotoMode { get; private set; }
 
     /// <summary>Blends and the size of shakes. The scene file keeps them.</summary>
     /// <exception cref="ArgumentException">A value is out of range.</exception>
@@ -110,6 +114,7 @@ public sealed class CameraDirector
         var main = scene.MainCamera;
         var aspect = main.AspectRatio(picture);
         VirtualCamera? best = null;
+        PhotoMode = null;
         Look(scene.Root);
 
         if (_pinned is { } pinned && !Usable(pinned)) _pinned = null;
@@ -159,6 +164,7 @@ public sealed class CameraDirector
                         || camera.Current.Priority == best.Current.Priority && camera == Live))
                         best = camera;
                 }
+                PhotoMode ??= components.PhotoMode;
                 if (components.CameraShakeSource is { } settings)
                 {
                     var source = node.Runtime.CameraShakeSource!;
@@ -220,9 +226,35 @@ public sealed class CameraDirector
     /// </summary>
     internal void Restore()
     {
+        if (_photo is { } photo)
+        {
+            _photo = null;
+            if (photo.Hidden is { } hidden) hidden.Visible = true;
+            Return(photo.Camera, photo.Steady, photo.Shown);
+            photo.Lens.ShowLens(photo.Camera);
+            if (photo.Camera.Node is null) photo.Camera.ViewBasis = photo.Basis;
+        }
         if (_shaken is not { } shake) return;
         _shaken = null;
-        var (camera, steady, shaken) = shake;
+        Return(shake.Camera, shake.Steady, shake.Shaken);
+    }
+
+    /// <summary>Shows the photo mode's camera for one frame, until <see cref="Restore"/>.</summary>
+    /// <param name="hidden">A node to leave out of the picture.</param>
+    internal void ShowPhoto(Camera main, CameraPose pose, Node? hidden)
+    {
+        var (steady, lens, basis) = (Stand.Of(main), CameraPose.Of(main), main.Node is null ? main.ViewBasis : null);
+        if (main.Node is null) main.ViewBasis = null;
+        pose.Show(main);
+        // A camera without a node leans through its basis alone.
+        if (main.Node is null) main.ViewBasis = (pose.Forward, Vector3.Transform(Vector3.UnitY, pose.Rotation));
+        if (hidden is { Visible: true }) hidden.Visible = false;
+        else hidden = null;
+        _photo = (main, steady, Stand.Of(main), lens, basis, hidden);
+    }
+
+    private static void Return(Camera camera, Stand steady, Stand shaken)
+    {
         var now = Stand.Of(camera);
         if (camera.Node is { Transform: var transform })
         {
@@ -239,7 +271,7 @@ public sealed class CameraDirector
     internal void Clear()
     {
         _settings = new();
-        (Live, _pinned, _blend, _next, _shaken) = (null, null, null, null, null);
+        (Live, _pinned, _blend, _next, _shaken, _photo, PhotoMode) = (null, null, null, null, null, null, null);
         (_gain, _frame, Trauma) = (1, 0, 0);
     }
 }

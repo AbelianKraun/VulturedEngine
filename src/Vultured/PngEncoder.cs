@@ -7,15 +7,15 @@ namespace Vultured;
 public static class PngEncoder
 {
     /// <param name="rgba">Tightly packed rows of R, G, B, A bytes, top row first.</param>
-    public static void Save(string path, int width, int height, ReadOnlySpan<byte> rgba)
+    public static void Save(string path, int width, int height, ReadOnlySpan<byte> rgba, CompressionLevel compression = CompressionLevel.Optimal)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         using var file = File.Create(path);
-        Write(file, width, height, rgba);
+        Write(file, width, height, rgba, compression);
     }
 
     /// <summary>Writes an RGBA PNG to a stream owned by the caller.</summary>
-    public static void Write(Stream file, int width, int height, ReadOnlySpan<byte> rgba)
+    public static void Write(Stream file, int width, int height, ReadOnlySpan<byte> rgba, CompressionLevel compression = CompressionLevel.Optimal)
     {
         if (rgba.Length != width * height * 4)
             throw new ArgumentException($"Expected {width * height * 4} bytes for {width}x{height}, got {rgba.Length}.");
@@ -25,7 +25,7 @@ public static class PngEncoder
         for (var y = 0; y < height; y++) rgba.Slice(y * stride, stride).CopyTo(raw.AsSpan(y * (stride + 1) + 1));
 
         using var compressed = new MemoryStream();
-        using (var deflate = new ZLibStream(compressed, CompressionLevel.Optimal, leaveOpen: true)) deflate.Write(raw);
+        using (var deflate = new ZLibStream(compressed, compression, leaveOpen: true)) deflate.Write(raw);
 
         file.Write([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
         var header = new byte[13];

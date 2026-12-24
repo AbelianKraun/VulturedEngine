@@ -24,7 +24,7 @@ internal sealed class GuiGamepads
             var pad = input.Gamepads[index];
             if (!pad.IsConnected) continue;
             for (var button = 0; button < Buttons.Length; button++) down[button] |= GamepadActions.Pressed(pad, Buttons[button].Button);
-            direction ??= Direction(pad);
+            direction ??= Direction(pad, stick: queue?.SticksTaken != true);
         }
         for (var button = 0; button < Buttons.Length; button++)
         {
@@ -39,15 +39,16 @@ internal sealed class GuiGamepads
         if (direction is { } key) queue?.Key(key);
     }
 
-    private static GuiKey? Direction(IGamepad pad)
+    private static GuiKey? Direction(IGamepad pad, bool stick)
     {
         if (GamepadActions.Pressed(pad, ButtonName.DPadUp)) return GuiKey.Up;
         if (GamepadActions.Pressed(pad, ButtonName.DPadDown)) return GuiKey.Down;
         if (GamepadActions.Pressed(pad, ButtonName.DPadLeft)) return GuiKey.Left;
         if (GamepadActions.Pressed(pad, ButtonName.DPadRight)) return GuiKey.Right;
+        if (!stick) return null;
         // Pads report stick Y growing downwards.
-        var stick = GamepadActions.Stick(pad, 0);
-        if (stick.Length() < StickPoint) return null;
-        return MathF.Abs(stick.X) > MathF.Abs(stick.Y) ? stick.X > 0 ? GuiKey.Right : GuiKey.Left : stick.Y > 0 ? GuiKey.Down : GuiKey.Up;
+        var lean = GamepadActions.Stick(pad, 0);
+        if (lean.Length() < StickPoint) return null;
+        return MathF.Abs(lean.X) > MathF.Abs(lean.Y) ? lean.X > 0 ? GuiKey.Right : GuiKey.Left : lean.Y > 0 ? GuiKey.Down : GuiKey.Up;
     }
 }

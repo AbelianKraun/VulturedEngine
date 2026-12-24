@@ -214,15 +214,15 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     /// A 2D camera that upscales draws one pixel per art pixel, and the end of the post chain enlarges that, as
     /// Renderer.RecordViews does on desktop. Any other picture takes the resolution scale of the quality tier.
     /// </summary>
-    internal static (Camera Camera, int Width, int Height) FitPicture(Camera camera, int width, int height)
+    internal static (Camera Camera, int Width, int Height) FitPicture(Camera camera, int width, int height, bool full = false)
     {
         if (camera.Flat is not { Layout: { } layout } flat || flat.Small(camera) is not { } small)
         {
-            var (scaledWidth, scaledHeight) = Options.Graphics.Active.PictureSize(width, height);
+            var (scaledWidth, scaledHeight) = full ? (width, height) : Options.Graphics.Active.PictureSize(width, height);
             // Every WebGPU device has textures of this size.
             var fit = Math.Min(1, 8192f / Math.Max(scaledWidth, scaledHeight));
             if (Math.Max(width, height) < 8192 && fit < 1) (scaledWidth, scaledHeight) = ((int)(scaledWidth * fit), (int)(scaledHeight * fit));
-            var full = (scaledWidth, scaledHeight) == (width, height);
+            full = (scaledWidth, scaledHeight) == (width, height);
             PixelPicture(full ? 0 : scaledWidth, full ? 0 : scaledHeight, 0, 0, 0);
             return (camera, scaledWidth, scaledHeight);
         }
