@@ -43,7 +43,7 @@ internal static class DeviceRequirements
     /// <summary>The most invocations in a workgroup: the ocean's Fourier transform.</summary>
     internal const uint WorkgroupInvocations = 128;
     /// <summary>The most textures one fragment shader samples, with those of a custom shader.</summary>
-    internal const uint FragmentSamplers = 56 + ShaderParameters.MaxTextures;
+    internal const uint FragmentSamplers = 57 + ShaderParameters.MaxTextures;
     /// <summary>The most bytes of a uniform block, which is what every driver takes.</summary>
     internal const uint UniformBytes = 16384;
     private const uint SceneSets = 4;
