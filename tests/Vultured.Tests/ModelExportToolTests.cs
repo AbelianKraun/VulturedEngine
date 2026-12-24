@@ -183,4 +183,68 @@ public sealed class ModelExportToolTests : IDisposable
         Assert.Equal(source.Materials.Select(material => material.Name).Order(StringComparer.Ordinal), model.Materials.Select(material => material.Name).Order(StringComparer.Ordinal));
         Assert.True((await Call("asset_model_inspect", new { asset = "again.glb" })).GetProperty("meshes").GetInt32() > 0);
     }
+
+    [Fact]
+    public async Task Exports_in_one_folder_keep_their_own_buffers_and_images()
+    {
+        WriteImage("Textures/tile.png", new(200, 100, 50));
+        var ids = new Dictionary<string, Guid>();
+        Author("Main", scene =>
+        {
+            foreach (var (name, mesh) in new[] { ("дом", "builtin:Cube"), ("кот", "builtin:Plane"), ("a b", "builtin:Cube"), ("a_b", "builtin:Plane") })
+                ids[name] = Shape(scene.Root, "Thing", mesh, default, more: new() { Surface = new() { Albedo = "Textures/tile.png" } }).Id;
+        });
+        var made = new Dictionary<string, int>();
+        foreach (var (name, id) in ids)
+            made[name] = (await Export($"Exports/{name}.gltf", new { scene = "Main", nodeIds = new[] { id }, path = $"Exports/{name}.gltf" })).Model.Meshes[0].Primitives[0].Data.Vertices.Count;
+        Assert.Equal(12, Directory.GetFiles(Path.Combine(_project.PathOnDisk, "Exports")).Length);
+        Assert.NotEqual(made["дом"], made["кот"]);
+        foreach (var (name, vertices) in made)
+        {
+            var again = GltfImporter.Import(Path.Combine(_project.PathOnDisk, "Exports", $"{name}.gltf"));
+            Assert.Equal(vertices, again.Meshes[0].Primitives[0].Data.Vertices.Count);
+            Assert.NotEmpty(again.Images);
+        }
+    }
+
+    [Theory]
+    [InlineData("crate.bin")]
+    [InlineData("crate_tile.png")]
+    public async Task An_export_asks_before_it_replaces_a_file_beside_the_model(string other)
+    {
+        WriteImage("Textures/tile.png", new(200, 100, 50));
+        Author("Main", scene => Shape(scene.Root, "Crate", "builtin:Cube", default, more: new() { Surface = new() { Albedo = "Textures/tile.png" } }));
+        var folder = Directory.CreateDirectory(Path.Combine(_project.PathOnDisk, "Exports")).FullName;
+        var path = Path.Combine(folder, "crate.gltf");
+        Assert.False(ModelExport.Replaces(path));
+        File.WriteAllText(Path.Combine(folder, other), "mine");
+        Assert.True(ModelExport.Replaces(path));
+        await Assert.ThrowsAsync<IOException>(() => Call("model_export", new { scene = "Main", path = "Exports/crate.gltf" }));
+        Assert.Equal("mine", File.ReadAllText(Path.Combine(folder, other)));
+        Assert.Single(Directory.GetFiles(folder));
+        await Call("model_export", new { scene = "Main", path = "Exports/crate.gltf", overwrite = true });
+        Assert.NotEqual("mine", File.ReadAllText(Path.Combine(folder, other)));
+    }
+
+    [Fact]
+    public async Task A_world_canvas_exports_with_the_widgets_the_scene_puts_on_it()
+    {
+        Guid id = default;
+        Author("Main", scene =>
+        {
+            // On a node with a mesh of its own the screen becomes a node below it.
+            var monitor = Shape(scene.Root, "Monitor", "builtin:Cube", default, more: new() { WorldCanvas = new() { PixelWidth = 64, PixelHeight = 64, Background = new(0, 0, 0, 1) } });
+            monitor.Add(new Node("Label") { Components = new() { Widget = new() { Kind = WidgetKind.Label, Text = "HI" } } });
+            id = monitor.Id;
+        });
+
+        var (model, notes) = await Export("monitor.glb", new { scene = "Main", nodeIds = new[] { id }, path = "monitor.glb" });
+
+        Assert.Empty(notes);
+        Assert.Equal(["Monitor", "Label", "Monitor canvas"], model.Nodes.Select(node => node.Name));
+        Assert.Equal([1, 2], model.Nodes[0].Children);
+        var material = model.Materials[model.Meshes[model.Nodes[2].Mesh].Primitives[0].Material];
+        var picture = ImageResult.FromMemory(model.Images[material.EmissiveImage].Content, ColorComponents.RedGreenBlueAlpha);
+        Assert.InRange(Enumerable.Range(0, 64 * 64).Count(pixel => picture.Data[pixel * 4] > 128), 10, 400);
+    }
 }

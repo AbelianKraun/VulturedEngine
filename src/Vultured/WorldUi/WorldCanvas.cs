@@ -376,6 +376,17 @@ public sealed class WorldCanvas
         return true;
     }
 
+    /// <summary>The triangles of the GUI as it is now, which leaves the texture and what it was drawn with alone.</summary>
+    internal CanvasGeometry Layout()
+    {
+        if (_stale) Update(0);
+        var settings = Settings;
+        var geometry = new CanvasGeometry(Gui.Font as BakedFont ?? Host!.Font());
+        geometry.BeginFrame(new(settings.PixelWidth, settings.PixelHeight), settings.Scale, geometry.Font);
+        Gui.Draw(geometry);
+        return geometry;
+    }
+
     internal bool NeverDrawn => _stale;
     internal CanvasGeometry Geometry => _geometry!;
     internal bool IsTranslucent => Settings.Background.W < 1;

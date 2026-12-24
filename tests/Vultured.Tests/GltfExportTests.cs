@@ -528,4 +528,40 @@ public sealed class GltfExportTests : IDisposable
         // The scale is a node of its own above the exported one.
         Assert.Equal(["Tower", "Tower", "Block 0", "Block 2"], back.Nodes.Select(node => node.Name));
     }
+
+    [Fact]
+    public void A_world_canvas_exports_as_a_quad_with_the_picture_it_shows()
+    {
+        var scene = new Scene();
+        var app = Run(scene);
+        var glass = new Vector4(0.2f, 0.3f, 0.4f, 0.5f);
+        WorldCanvas Add(string name, WorldCanvasSettings settings, Ui.Widget? gui)
+        {
+            var canvas = app.GetWorldCanvas(scene.CreateWorldCanvas(name, Vector3.Zero, settings))!;
+            canvas.Show(gui);
+            return canvas;
+        }
+        var row = new Ui.Image { Texture = new DynamicTexture(1, 1, [0, 255, 0, 255]), Width = 50, Height = 50, HorizontalAlign = Ui.Align.Start };
+        Add("Sign", new() { Width = 2, Height = 1, PixelWidth = 100, PixelHeight = 50, Shading = WorldCanvasShading.Lit, Background = new(1, 0, 0, 1) }, row);
+        Add("Screen", new() { Width = 1, Height = 1, PixelWidth = 32, PixelHeight = 32, Brightness = 3, Background = glass }, null);
+
+        var export = app.ExportSceneGltf();
+        var back = Back(export);
+
+        Assert.DoesNotContain(export.Report.Notes, note => note.Message.Contains("canvas", StringComparison.Ordinal));
+        Assert.Equal(["Sign", "Screen"], back.Nodes.Select(node => node.Name));
+        var box = Aabb.FromVertices(back.Meshes[back.Nodes[0].Mesh].Primitives[0].Data.Vertices.ToArray());
+        Assert.Equal(new Vector3(1, 0.5f, 0), box.Extents);
+        var (sign, screen) = (Material(0), Material(1));
+        Assert.Equal((AlphaMode.Opaque, AlphaMode.Blend), (sign.AlphaMode, screen.AlphaMode));
+        Assert.Equal(new Vector3(3), screen.EmissiveColor);
+        var picture = StbImageSharp.ImageResult.FromMemory(back.Images[sign.BaseColorImage].Content, StbImageSharp.ColorComponents.RedGreenBlueAlpha);
+        Assert.Equal((100, 50), (picture.Width, picture.Height));
+        Assert.Equal([0, 255, 0, 255], picture.Data.AsSpan((25 * 100 + 20) * 4, 4).ToArray());
+        Assert.Equal([255, 0, 0, 255], picture.Data.AsSpan((25 * 100 + 80) * 4, 4).ToArray());
+        var clear = StbImageSharp.ImageResult.FromMemory(back.Images[screen.EmissiveImage].Content, StbImageSharp.ColorComponents.RedGreenBlueAlpha);
+        Assert.Equal([51, 76, 102, 128], clear.Data.AsSpan(0, 4).ToArray().Select(value => (int)value), (a, b) => Math.Abs(a - b) <= 1);
+
+        ImportedMaterial Material(int node) => back.Materials[back.Meshes[back.Nodes[node].Mesh].Primitives[0].Material];
+    }
 }

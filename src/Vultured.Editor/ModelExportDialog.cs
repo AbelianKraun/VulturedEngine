@@ -84,7 +84,7 @@ internal sealed partial class EditorApp
         var file = _exportPath.Trim().Trim('"');
         var named = Path.GetExtension(file).ToLowerInvariant() is ".glb" or ".gltf" && Path.GetFileNameWithoutExtension(file).Length > 0;
         if (!named) EditorWidgets.ErrorText("The file ends in .glb or .gltf.");
-        else if (File.Exists(Path.Combine(_project.PathOnDisk, file))) EditorWidgets.EmptyState("This replaces the file that is there.");
+        else if (ModelExport.Replaces(Path.Combine(_project.PathOnDisk, file))) EditorWidgets.EmptyState("This replaces the files of that name that are there.");
         if (EditorWidgets.Dialog("Export", EditorTone.Primary, Editing && named))
         {
             Try(() => StartExport(Path.Combine(_project.PathOnDisk, file)));

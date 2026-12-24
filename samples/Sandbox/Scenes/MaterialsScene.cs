@@ -252,7 +252,7 @@ internal sealed partial class MaterialsScene : DemoScene
         DrawWorldLabel(_shaderAssets.Changed ? "HOLOGRAM WITHOUT LINES" : "SCROLLING HOLOGRAM", ShaderAssetsOrigin + new Vector3(-2.45f, 2.5f, -0.4f));
         DrawWorldLabel("VERTEX WOBBLE", ShaderAssetsOrigin + new Vector3(2.7f, 2.3f, -0.4f));
         DrawStudioLabels();
-        if (_view == 8) DrawHint("0-9 Views   V Next variant   B Vertex colors");
+        if (_view == 8) DrawHint("0-9 Views   V Next variant   B Vertex colors   G Export as glTF");
         else if (_view == 7) DrawHint("0-9 Views   V Change the parent   R Clear the overrides   X One material per ball");
         else if (_view == 9) DrawHint("0-9 Views   E Hologram lines and wobble");
         else DrawHint($"0-9 Views   U Wall UV   J Triplanar   N Shared colour   M Swap meshes   L Layer sliders   K Skin SSS {(_sss ? "ON" : "OFF")}   " +

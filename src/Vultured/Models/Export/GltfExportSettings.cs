@@ -78,8 +78,17 @@ public sealed record GltfExportReport(int Nodes, int Meshes, int Triangles, int 
 /// <summary>An exported model in memory. <see cref="Save"/> writes it.</summary>
 public sealed class GltfExport
 {
-    internal GltfExport(byte[] main, IReadOnlyDictionary<string, byte[]> files, GltfContainer container, GltfExportReport report) =>
-        (Main, Files, Container, Report) = (main, files, container, report);
+    private readonly Func<string, (byte[] Main, Dictionary<string, byte[]> Files)> _named;
+    private readonly string _stem;
+
+    /// <param name="named">Writes the model with names for the files beside it that start as asked.</param>
+    /// <param name="stem">How they start until <see cref="Save"/> gives the model a name.</param>
+    internal GltfExport(Func<string, (byte[] Main, Dictionary<string, byte[]> Files)> named, GltfContainer container, string stem, GltfExportReport report)
+    {
+        (_named, _stem, Container) = (named, stem, container);
+        (Main, Files) = named(stem);
+        Report = report with { Bytes = Main.LongLength + Files.Values.Sum(file => file.LongLength) };
+    }
 
     /// <summary>The <c>.glb</c>, or the JSON document of a <c>.gltf</c>.</summary>
     public byte[] Main { get; }
@@ -90,7 +99,7 @@ public sealed class GltfExport
 
     /// <summary>
     /// Writes the model and the files beside it, replacing those with the same names, and returns their paths, the model
-    /// first. The browser has no file system, so there it downloads each file.
+    /// first. The files beside it are named after it, so that exports share a folder. The browser has no file system, so there it downloads each file.
     /// </summary>
     /// <param name="path">Ends in <c>.glb</c> or <c>.gltf</c>, as <see cref="Container"/> says.</param>
     public string[] Save(string path)
@@ -103,23 +112,35 @@ public sealed class GltfExport
         var name = path.Replace('\\', '/');
         name = name[(name.LastIndexOf('/') + 1)..];
         var download = Download ?? throw new PlatformNotSupportedException("This page cannot download files.");
-        foreach (var (file, bytes) in Files) download(file, bytes);
-        download(name, Main);
-        return [name, .. Files.Keys];
+        var (main, files) = NamedAfter(name);
+        foreach (var (file, bytes) in files) download(file, bytes);
+        download(name, main);
+        return [name, .. files.Keys];
 #else
         var full = Path.GetFullPath(path);
         var folder = Path.GetDirectoryName(full)!;
         Directory.CreateDirectory(folder);
+        var (main, files) = NamedAfter(full);
         var written = new List<string> { full };
         // The model comes last, so that a file which exists is complete.
-        foreach (var (file, bytes) in Files)
+        foreach (var (file, bytes) in files)
         {
             written.Add(Path.Combine(folder, file));
             File.WriteAllBytes(written[^1], bytes);
         }
-        File.WriteAllBytes(full, Main);
+        File.WriteAllBytes(full, main);
         return [.. written];
 #endif
+    }
+
+    private (byte[] Main, IReadOnlyDictionary<string, byte[]> Files) NamedAfter(string path) =>
+        GltfWriter.Stem(path) is var stem && stem == _stem ? (Main, Files) : _named(stem);
+
+    /// <summary>The paths <see cref="Save"/> writes, the model first.</summary>
+    internal string[] PathsOf(string path)
+    {
+        var full = Path.GetFullPath(path);
+        return [full, .. Files.Keys.Select(file => Path.Combine(Path.GetDirectoryName(full)!, GltfWriter.Stem(full) + file[_stem.Length..]))];
     }
 
 #if VULTURED_BROWSER

@@ -55,7 +55,12 @@ internal sealed class GltfScene
         if (terrain is not null && _settings.ApplyModifiers && AddTerrain(terrain, parent, origin) is { } ground) top.Add(ground);
         if (top.Count == 0) throw new ArgumentException("There is nothing to export: the nodes are hidden, or there are none.");
         if (turned) _nodes[0] = _nodes[0] with { Children = top };
-        foreach (var (node, id) in _ids) AddMesh(node, id);
+        foreach (var (node, id) in _ids)
+        {
+            var canvas = _source.Canvas(node);
+            AddMesh(node, id, canvas is { Quad: null } own ? own.Surface : null);
+            if (canvas is { Quad: { } quad } screen) AddCanvas(node, id, quad, screen.Surface);
+        }
         if (_settings.Animations) foreach (var instance in _instances.Values.OfType<Instance>().ToArray()) AddClips(instance);
         return new(name, _nodes, turned ? [0] : top, _meshes, _materials, _images, _skins, _clips)
         {
@@ -140,7 +145,7 @@ internal sealed class GltfScene
         foreach (var (part, name) in new (object?, string)[]
         {
             (components.AreaLight, "area light"), (components.Sprite, "sprite"), (components.Tilemap, "tilemap"), (components.Particles, "particles"),
-            (components.Trail, "trail"), (components.Decal, "decal"), (components.Flame, "flame"), (components.WorldText, "text"), (components.WorldCanvas, "canvas"), (components.Water, "water"),
+            (components.Trail, "trail"), (components.Decal, "decal"), (components.Flame, "flame"), (components.WorldText, "text"), (components.Water, "water"),
             (components.Fluid, "fluid"), (components.Light2D, "2D light"), (components.ElectricArc, "electric arc"),
             (components.DynamicLayers, "surface layers"),
         })
@@ -150,7 +155,20 @@ internal sealed class GltfScene
 
     // ---- Meshes ------------------------------------------------------------------------------------------------
 
-    private void AddMesh(Node node, int id)
+    /// <summary>The rectangle of a World canvas with its picture, on the node or, when that has a mesh, on one below it.</summary>
+    private void AddCanvas(Node node, int id, MeshData quad, GltfSurface surface)
+    {
+        _meshes.Add(new(surface.Name, [new(quad, MaterialId(surface, node.Name))]));
+        if (_nodes[id].Mesh < 0) _nodes[id] = _nodes[id] with { Mesh = _meshes.Count - 1 };
+        else
+        {
+            _nodes.Add(new(surface.Name, Vector3.Zero, Quaternion.Identity, Vector3.One, id, [], _meshes.Count - 1, -1));
+            _nodes[id] = _nodes[id] with { Children = [.. _nodes[id].Children, _nodes.Count - 1] };
+        }
+    }
+
+    /// <param name="canvas">The World canvas that covers the mesh, in place of its material.</param>
+    private void AddMesh(Node node, int id, GltfSurface? canvas)
     {
         if (node.MeshRenderer is null && node.Components?.Path is not { Geometry: not PathGeometry.None }) return;
         MeshData? data;
@@ -159,7 +177,7 @@ internal sealed class GltfScene
         try
         {
             data = _source.Mesh(node, out made);
-            surface = _source.Surface(node);
+            surface = canvas ?? _source.Surface(node);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException)
         {

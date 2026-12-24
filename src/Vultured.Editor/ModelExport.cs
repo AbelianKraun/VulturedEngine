@@ -4,12 +4,46 @@ using System.Text.Json;
 namespace Vultured.Editor;
 
 /// <summary>What the nodes of an authored scene draw, read from the project's assets.</summary>
-internal sealed class ProjectGltfSource(ProjectAssets assets) : GltfSource
+internal sealed class ProjectGltfSource(ProjectAssets assets, Scene scene) : GltfSource
 {
+    private WorldUi? _canvases;
+
     private readonly Dictionary<PathSettings, MeshData?> _paths = [];
 
     protected override ImportedModel ReadModel(string asset) => assets.Read(asset);
     protected override SurfaceSettings ReadMaterial(string key) => assets.ReadMaterial(key);
+    /// <summary>The canvas with the Widget components below it, as the viewport shows them.</summary>
+    protected override WorldCanvas? CanvasOf(Node node)
+    {
+        if (_canvases is null)
+        {
+            var font = new BakedFont(File.ReadAllBytes(SystemFonts.FindDefault()));
+            var screen = new Ui.Gui(font) { RoundedMaskTexture = new DynamicTexture(Ui.RoundedMask.Size, Ui.RoundedMask.Size, Ui.RoundedMask.Generate()) };
+            _canvases = new(screen, () => font);
+            _canvases.Add(scene, null);
+            var widgets = new Dictionary<Node, Ui.Widget>();
+            foreach (var part in SceneEditing.Traverse(scene.Root))
+            {
+                _canvases.Get(part, scene, null);
+                if (part.Components?.Widget is { } settings) SceneWidgets.Attach(part, SceneWidgets.Create(part, settings, Texture), null, widgets);
+            }
+        }
+        return _canvases.Get(node, scene, null);
+    }
+
+    protected override byte[]? PixelsOf(Texture texture) => (texture as DynamicTexture)?.Rgba.ToArray();
+
+    private DynamicTexture? Texture(string key)
+    {
+        try
+        {
+            using var file = assets.OpenPixels(key);
+            var image = StbImageSharp.ImageResult.FromStream(file, StbImageSharp.ColorComponents.RedGreenBlueAlpha);
+            return new(image.Width, image.Height, image.Data);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException or ArgumentException) { return null; }
+    }
+
     protected override TextureSampling SamplingOf(string key) => assets.ImportSettings(key).Sampling;
     protected override MeshData? BuiltInMesh(string key) => PrimitiveMeshes.PrimitiveMesh(key);
 
@@ -69,12 +103,23 @@ internal static class ModelExport
     public static (GltfExport Export, string[] Files) Write(Scene scene, IReadOnlyList<Node>? nodes, ProjectAssets assets, string path, GltfExportSettings settings, bool overwrite)
     {
         path = Path.GetFullPath(path);
-        if (!overwrite && File.Exists(path)) throw new IOException($"'{path}' exists already.");
+        if (!overwrite) Free([path]);
         var name = Path.GetFileNameWithoutExtension(path);
         // The node that a prefab is edited under is not part of it.
-        var export = GltfScene.Export(name, nodes ?? [.. scene.Root.Children.Where(node => !node.Transient)], new ProjectGltfSource(assets), settings, nodes is null ? scene : null);
+        var export = GltfScene.Export(name, nodes ?? [.. scene.Root.Children.Where(node => !node.Transient)], new ProjectGltfSource(assets, scene), settings, nodes is null ? scene : null);
+        if (!overwrite) Free(export.PathsOf(path));
         return (export, export.Save(path));
+
+        static void Free(IEnumerable<string> files)
+        {
+            if (files.FirstOrDefault(File.Exists) is { } taken) throw new IOException($"'{taken}' exists already.");
+        }
     }
+
+    /// <summary>Whether an export to a path would replace a file there: the model or one that is named after it.</summary>
+    public static bool Replaces(string path) => File.Exists(path) || Path.GetDirectoryName(Path.GetFullPath(path)) is { } folder && Directory.Exists(folder)
+        && (File.Exists(Path.Combine(folder, GltfWriter.Stem(path) + ".bin"))
+            || Directory.EnumerateFiles(folder, GltfWriter.Stem(path) + "_*").Any(file => Path.GetExtension(file).ToLowerInvariant() is ".png" or ".jpg"));
 
     /// <summary>The container that the extension of a path names.</summary>
     public static GltfContainer ContainerOf(string path) => Path.GetExtension(path).ToLowerInvariant() switch

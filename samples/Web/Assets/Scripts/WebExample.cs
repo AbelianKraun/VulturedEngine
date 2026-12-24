@@ -536,11 +536,6 @@ public sealed class WebExample : Behaviour
         canvas.DrawText(help, at, 16, new Vector4(0.9f, 0.93f, 0.97f, 1));
     }
 
-    /// <summary>
-    /// J replaces the Robot's animator from script: first one that holds the wave with the arm raised (paused at 0.55 s),
-    /// then one that plays the wave once at triple speed and stops on its last key, then none, which leaves the arm in its
-    /// bind pose, and last a new one from the Animator component's own settings. Same code on desktop and web.
-    /// </summary>
     /// <summary>Gives the player the robot as a .glb file, which the browser downloads.</summary>
     private void ExportRobot(bool down)
     {
@@ -552,6 +547,11 @@ public sealed class WebExample : Behaviour
         Log.Info($"Exported robot.glb: {export.Report.Triangles} triangles, {export.Report.Skins} skeleton, {export.Report.Animations} clip");
     }
 
+    /// <summary>
+    /// J replaces the Robot's animator from script: first one that holds the wave with the arm raised (paused at 0.55 s),
+    /// then one that plays the wave once at triple speed and stops on its last key, then none, which leaves the arm in its
+    /// bind pose, and last a new one from the Animator component's own settings. Same code on desktop and web.
+    /// </summary>
     private void UpdateRobot(bool down)
     {
         var pressed = down && !_waveWasDown;

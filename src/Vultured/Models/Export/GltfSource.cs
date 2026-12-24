@@ -110,6 +110,26 @@ internal abstract class GltfSource
         return data;
     }
 
+    /// <summary>The World canvas of a node, filled with its GUI, or null.</summary>
+    protected abstract WorldCanvas? CanvasOf(Node node);
+
+    /// <summary>The RGBA pixels of a texture that a canvas shows, or null when nobody has them.</summary>
+    protected abstract byte[]? PixelsOf(Texture texture);
+
+    /// <summary>The picture a World canvas shows now, and the rectangle it is on, which is null for the node's own mesh.</summary>
+    public (GltfSurface Surface, MeshData? Quad)? Canvas(Node node)
+    {
+        if (node.Components?.WorldCanvas is not { } settings || CanvasOf(node) is not { Valid: true } canvas) return null;
+        var picture = new GltfImage(canvas, $"{node.Name} canvas", () => GltfImages.Png(settings.PixelWidth, settings.PixelHeight, CanvasPicture.Draw(canvas, PixelsOf)));
+        var (emissive, blended) = (settings.Shading == WorldCanvasShading.Emissive, settings.Background.W < 1);
+        // As the canvas's own material: one that glows has no colour of its own, and its transparency is in the same picture.
+        return (new($"{node.Name} canvas", new()
+        {
+            BaseColor = emissive ? new(0, 0, 0, 1) : Vector4.One, EmissiveColor = emissive ? new(settings.Brightness) : Vector3.Zero, Roughness = settings.Roughness,
+            AlphaMode = blended ? AlphaMode.Blend : AlphaMode.Opaque,
+        }, new() { BaseColor = emissive && !blended ? null : picture, Emissive = emissive ? picture : null }, new(Wrap: TextureWrap.Clamp)), canvas.Quad?.Source);
+    }
+
     /// <summary>What a node is drawn with, or null when nothing gives it a material.</summary>
     public virtual GltfSurface? Surface(Node node)
     {

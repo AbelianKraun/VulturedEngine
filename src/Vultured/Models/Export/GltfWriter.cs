@@ -26,6 +26,20 @@ public static class GltfWriter
         return safe.Length == 0 ? fallback : safe.Length > 60 ? safe[..60] : safe;
     }
 
+    /// <summary>
+    /// What the names of the files beside <paramref name="file"/> start with: its own name, so that exports in one folder keep
+    /// apart. A name that a URI cannot hold as it is gets a number of its own.
+    /// </summary>
+    internal static string Stem(string file)
+    {
+        var name = Path.GetFileNameWithoutExtension(file);
+        var safe = FileName(name, "model");
+        if (safe == name) return safe;
+        var hash = 2166136261u;
+        foreach (var letter in name) hash = (hash ^ letter) * 16777619u;
+        return $"{safe}_{hash:x8}";
+    }
+
     private sealed class Document(ImportedModel model, GltfExportSettings settings)
     {
         private const int VertexTarget = 34962, IndexTarget = 34963;
@@ -34,7 +48,8 @@ public static class GltfWriter
         private readonly MemoryStream _buffer = new();
         private readonly JsonArray _views = [], _accessors = [], _textures = [], _samplers = [], _images = [];
         private readonly SortedSet<string> _extensions = new(StringComparer.Ordinal);
-        private readonly Dictionary<string, byte[]> _files = new(StringComparer.Ordinal);
+        // What follows the name of the model in the name of a file beside it, and who refers to it.
+        private readonly Dictionary<string, (JsonObject Owner, byte[] Bytes)> _files = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<object, int> _shared = new(ReferenceEqualityComparer.Instance);
         private readonly Dictionary<MeshData, JsonObject> _streams = new(ReferenceEqualityComparer.Instance);
         private readonly Dictionary<MeshData, int> _indices = new(ReferenceEqualityComparer.Instance);
@@ -44,14 +59,13 @@ public static class GltfWriter
 
         public GltfExport Finish()
         {
-            var name = FileName(settings.Container == GltfContainer.Gltf ? model.Name : "model", "model");
             var root = new JsonObject
             {
                 ["asset"] = new JsonObject { ["version"] = "2.0", ["generator"] = "Vultured" },
                 ["scene"] = 0,
                 ["scenes"] = new JsonArray(Scene()),
             };
-            WriteImages(name);
+            WriteImages();
             Put(root, "nodes", new JsonArray([.. model.Nodes.Select(Node)]));
             Put(root, "materials", new JsonArray([.. model.Materials.Select(Material)]));
             Put(root, "meshes", new JsonArray([.. model.Meshes.Select(Mesh)]));
@@ -77,19 +91,19 @@ public static class GltfWriter
             if (_buffer.Length > 0)
             {
                 var buffer = new JsonObject { ["byteLength"] = _buffer.Length };
-                if (!glb)
-                {
-                    var file = Unique(name, ".bin");
-                    buffer["uri"] = file;
-                    _files[file] = _buffer.ToArray();
-                }
+                if (!glb) Beside("", ".bin", buffer, _buffer.ToArray());
                 root["buffers"] = new JsonArray(buffer);
             }
-            var main = glb ? Glb(root) : Json(root, indented: true);
             var report = new GltfExportReport(model.Nodes.Count, model.Meshes.Count, _triangles, _vertices, model.Materials.Count, _images.Count,
                 model.Skins.Count, model.Animations.Count, model.Cameras.Count, model.Lights.Count,
-                main.LongLength + _files.Values.Sum(file => file.LongLength), model.Notes);
-            return new(main, _files, settings.Container, report);
+                0, model.Notes);
+            return new(Named, settings.Container, FileName(model.Name, "model"), report);
+
+            (byte[], Dictionary<string, byte[]>) Named(string stem)
+            {
+                foreach (var (rest, (owner, _)) in _files) owner["uri"] = stem + rest;
+                return (glb ? Glb(root) : Json(root, indented: true), _files.ToDictionary(file => stem + file.Key, file => file.Value.Bytes, StringComparer.Ordinal));
+            }
         }
 
         private static byte[] Json(JsonObject root, bool indented)
@@ -297,7 +311,7 @@ public static class GltfWriter
             return _views.Count - 1;
         }
 
-        private void WriteImages(string name)
+        private void WriteImages()
         {
             var colors = model.Materials.SelectMany(material => new[] { material.BaseColorImage, material.EmissiveImage, material.LayerMaps?.SheenColor ?? -1 }).ToHashSet();
             for (var index = 0; index < model.Images.Count; index++)
@@ -307,21 +321,16 @@ public static class GltfWriter
                 var (type, extension) = GltfImages.IsPng(bytes) ? ("image/png", ".png") : ("image/jpeg", ".jpg");
                 var json = new JsonObject { ["name"] = image.Name };
                 if (settings.Embeds) (json["bufferView"], json["mimeType"]) = (View(bytes), type);
-                else
-                {
-                    var file = Unique($"{name}_{FileName(Path.GetFileNameWithoutExtension(image.Name), "image")}", extension);
-                    _files[file] = bytes;
-                    json["uri"] = file;
-                }
+                else Beside($"_{FileName(Path.GetFileNameWithoutExtension(image.Name), "image")}", extension, json, bytes);
                 _images.Add((JsonNode)json);
             }
         }
 
-        private string Unique(string name, string extension)
+        private void Beside(string name, string extension, JsonObject owner, byte[] bytes)
         {
             var file = name + extension;
-            for (var number = 2; _files.Keys.Contains(file, StringComparer.OrdinalIgnoreCase); number++) file = $"{name}_{number}{extension}";
-            return file;
+            for (var number = 2; _files.ContainsKey(file); number++) file = $"{name}_{number}{extension}";
+            _files[file] = (owner, bytes);
         }
 
         private JsonObject? Texture(int image, TextureSampling? sampling, UvTransform uv, string? scaleName = null, float scale = 1)

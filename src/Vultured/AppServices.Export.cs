@@ -45,7 +45,11 @@ public sealed partial class AppServices
             return node.MeshRenderer?.Mesh?.Source ?? fromKey;
         }
 
+        protected override WorldCanvas? CanvasOf(Node node) => app.GetWorldCanvas(node);
+
 #if VULTURED_BROWSER
+        protected override byte[]? PixelsOf(Texture texture) => texture is DynamicTexture painted ? painted.Rgba.ToArray() : texture.Pixels;
+
         protected override byte[] ReadImage(string key) => Bytes(app._openTexture(key, BuildAssetKind.Color) ?? app._openTexture(key, BuildAssetKind.Linear)
             ?? app._openTexture(key, BuildAssetKind.Normal) ?? throw new FileNotFoundException("it is not in the game package."));
 
@@ -73,6 +77,13 @@ public sealed partial class AppServices
             return Bytes(texture.Open?.Invoke() ?? throw new InvalidOperationException("the browser keeps no pixels of it."));
         }
 #else
+        protected override byte[]? PixelsOf(Texture texture)
+        {
+            if (texture is DynamicTexture painted) return painted.Rgba.ToArray();
+            try { return texture.ReadPixels(); }
+            catch (Exception error) when (error is NotSupportedException or InvalidOperationException) { return null; }
+        }
+
         protected override byte[] ReadImage(string key)
         {
             // The file as it was imported is better than its compressed copy; a package may hold only the copy.
