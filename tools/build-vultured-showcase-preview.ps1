@@ -36,7 +36,7 @@ $noticeRoot = Join-Path $root 'licenses/portable'
 $notices = (Get-Content -LiteralPath (Join-Path $noticeRoot 'manifest.json') -Raw | ConvertFrom-Json -AsHashtable).licenses
 $playerFiles = @(
     'index.html', 'game.pack.json', 'player.json', 'LICENSE', 'THIRD_PARTY_NOTICES.md',
-    'vultured.js', 'vultured-runtime.js', 'media.js', 'storage.js', 'window.js', 'mesh.wgsl', 'webgpu.js', 'Inter-Regular.ttf', 'OFL-Inter.txt',
+    'vultured.js', 'vultured-runtime.js', 'media.js', 'audio.js', 'storage.js', 'window.js', 'input.js', 'page.js', 'mesh.wgsl', 'webgpu.js', 'Inter-Regular.ttf', 'OFL-Inter.txt',
     'licenses/dotnet/LICENSE.TXT', 'licenses/dotnet/THIRD-PARTY-NOTICES.TXT',
     '_framework/assemblies.txt', '_framework/dotnet.js', '_framework/dotnet.native.js',
     '_framework/dotnet.runtime.js', '_framework/vultured.wasm'
@@ -60,6 +60,8 @@ foreach ($name in 'Logo', 'Lighting') {
     }
     $parts = @((Get-Content -LiteralPath (Join-Path $export 'game.pack.json') -Raw | ConvertFrom-Json).parts.file)
     $files = $playerFiles + $parts + @($assemblies | ForEach-Object { "_framework/$_" })
+    $unlisted = @(Get-ChildItem -LiteralPath $export -Filter '*.js' -File | Where-Object { $_.Name -cnotin $files })
+    if ($unlisted) { throw "The player has scripts that `$playerFiles does not list: $($unlisted.Name -join ', ')." }
     foreach ($file in $files) {
         $source = Get-Item -LiteralPath (Join-Path $export $file)
         if ($source.PSIsContainer -or ($source.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
@@ -89,6 +91,8 @@ foreach ($name in 'Logo', 'Lighting') {
       body main { height: auto; grid-template-rows: auto auto; }
       body main canvas { height: auto; aspect-ratio: 16 / 10; }
     }
+    /* The player hides its bar on phones; the showcase's button is in it. */
+    .handheld body main footer { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
     #toggle-light { padding: .55rem .85rem; border: 0; background: #d3fa71; color: #141611; font-weight: 650; }
     /* ?embed: the site's hero shows only the canvas, without the loading panel and the footer. */
     .embed main { grid-template-rows: 1fr; }

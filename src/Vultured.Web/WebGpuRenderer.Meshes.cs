@@ -7,7 +7,8 @@ namespace Vultured.Web;
 /// Meshes scripts made (<c>App.CreateMesh</c>, <see cref="Mesh.Create"/>) in the browser. Each gets one pair of WebGPU
 /// buffers, shared by every scene that draws it, uploaded at its first draw. After an edit the first draw of the frame
 /// writes the new geometry into the buffers, which grow by doubling when it no longer fits, so a mesh edited every frame
-/// costs one upload a frame however many nodes draw it. At the end of each frame the player frees disposed meshes.
+/// costs one upload a frame however many nodes draw it. At the end of each frame the player frees disposed meshes, and those
+/// a component hosts, such as a cable's tube, once nothing drew them for a while: they have no owner to dispose them.
 /// </summary>
 internal sealed partial class WebGpuRenderer
 {
@@ -15,10 +16,13 @@ internal sealed partial class WebGpuRenderer
     {
         public int Id { get; } = id;
         public long Version { get; set; } = version;
+        /// <summary>Frames since something drew it.</summary>
+        public int Idle { get; set; }
     }
 
     private static readonly Dictionary<Mesh, GpuMesh> ScriptMeshes = new(ReferenceEqualityComparer.Instance);
     private static readonly List<Mesh> ReleasedMeshes = [];
+    private const int HostedIdleFrames = 60;
 
     /// <summary>The WebGPU mesh of a script's <paramref name="mesh"/>, with its latest edit uploaded.</summary>
     private static int ScriptMesh(Mesh mesh)
@@ -35,16 +39,17 @@ internal sealed partial class WebGpuRenderer
             gpu.Version = mesh.VertexVersion;
             mesh.Uploaded();
         }
+        gpu.Idle = 0;
         return gpu.Id;
     }
 
-    /// <summary>Once a frame, after every pass: frees the GPU copies of disposed meshes.</summary>
+    /// <summary>Once a frame, after every pass: frees the GPU copies of disposed meshes and of hosted ones that are gone.</summary>
     private static void ReleaseDisposedMeshes()
     {
-        foreach (var mesh in ScriptMeshes.Keys)
-            if (mesh.IsDisposed) ReleasedMeshes.Add(mesh);
+        foreach (var (mesh, gpu) in ScriptMeshes)
+            if (++gpu.Idle > HostedIdleFrames && mesh.IsHosted || mesh.IsDisposed) ReleasedMeshes.Add(mesh);
         foreach (var mesh in ReleasedMeshes)
-            if (ScriptMeshes.Remove(mesh, out var gpu)) ReleaseMesh(gpu.Id);
+            if (ScriptMeshes.Remove(mesh, out var released)) ReleaseMesh(released.Id);
         ReleasedMeshes.Clear();
     }
 

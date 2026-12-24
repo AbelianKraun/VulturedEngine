@@ -63,7 +63,11 @@ internal sealed partial class BrowserWindow : IWindowBackend
     public Thickness SafeArea
     {
         get;
-        internal set => _gui.SafeArea = field = value;
+        internal set
+        {
+            // The page measures it on every change of size. Only a new one takes the place of what a script gave the GUI.
+            if (value != field) _gui.SafeArea = field = value;
+        }
     }
     public bool IsHandheld { get; }
     public Display Display => _displays[0];

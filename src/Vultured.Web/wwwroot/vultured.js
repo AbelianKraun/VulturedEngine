@@ -23,6 +23,11 @@ function setStatus(text, state) {
     status.dataset.state = state;
 }
 
+// A page in fullscreen shows only the canvas, so its messages would stay hidden behind it.
+function showPage() {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => { });
+}
+
 // One Retry button answers every request that is waiting for it.
 function offerRetry() {
     return retrying ??= new Promise(resolve => {
@@ -40,6 +45,7 @@ function fail(error) {
     cancelAnimationFrame(animation);
     setStatus(error instanceof Error ? error.message : String(error), "error");
     console.error(error);
+    showPage();
     loading.hidden = false;
     progressBar.hidden = true;
     offerRetry().then(() => location.reload());
@@ -169,6 +175,7 @@ async function start() {
         restoring = true;
         cancelAnimationFrame(animation);
         setStatus("Restoring graphics device…", "recovering");
+        showPage();
         try {
             old.dispose();
             console.info("Vultured Web device lost", info.reason);
