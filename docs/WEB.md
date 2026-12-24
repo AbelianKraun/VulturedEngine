@@ -116,6 +116,7 @@ The web features match the existing inspectors for Lighting, Exposure, Surface, 
 - Rain, snow, wetness and ground snow use the desktop's occlusion map: 512 × 512 texels of depth seen from above, over 64 m around the camera. Opaque surfaces inside its view write to it, so the ground under a roof stays dry.
 - Exposed surfaces darken, turn glossy, form puddles with rain rings and gather snow, using the math of `weatherSurface` in `surface_lighting.glsl`.
 - Raindrops, snowflakes, splash rings and their four droplets are instanced quads around the camera, in the desktop's amounts (`WeatherRendering.PrecipitationCounts`). They are drawn after transparent surfaces, with the scene depth read-only: they vanish under roofs, fade where they touch geometry and take the sky's brightness and the fog, as in `precipitation.frag`. As on desktop, local lights do not light them.
+- [Weather profiles, schedules and Weather regions](WEATHER.md) work as on desktop. `mesh.wgsl` blends the eight regions nearest the camera into the rain, snow, wetness and snow cover of each surface, drop and water ripple, as `weatherAt` in `common.glsl` does; the sky, light, fog, wind and exposure take the weather where the camera is.
 - Not yet ported, not used by Vesper Lane (which uses rain): the visible lightning bolt in thunderstorms and the arcs of the `ElectricArc` component, which the desktop draws as ribbons with `electric.frag`. On the web the lightning lights the scene and the sky, but the bolt is not visible. WebGPU allows it.
 
 ### Sky and clouds
@@ -125,6 +126,7 @@ The web features match the existing inspectors for Lighting, Exposure, Surface, 
 - As on desktop, the march (24 steps) runs at half resolution where the scene shows the sky. A temporal filter blends it with the reprojected previous frame, shifted by the elapsed wind (`CloudHistory`, shared with `Renderer.Clouds.cs`). The sky then resamples it at full resolution, ignoring samples covered by geometry.
 - The two noise volumes (128³ for shape, 32³ for erosion) are computed once per device with a compute shader that uses the same hash as `CloudNoise`. Every voxel matches the desktop's within one 8-bit step.
 - Water reflects the sky with its clouds from the prefiltered cubemap, as on desktop.
+- With `CloudShadowStrength` above 0 the clouds shade surfaces, water and fog: one 512 × 512 `r16float` map a frame, marched through the same noise as the sky (`cloud_shadow_fragment`, the twin of `cloud_shadow.frag`).
 
 ### Ambient lighting
 

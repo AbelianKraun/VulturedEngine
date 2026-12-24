@@ -192,12 +192,12 @@ internal sealed partial class EditorApp
         EditVector("Ground color", light.GroundColor, (l, value) => l with { GroundColor = value }, true);
         EditNumber("Shadow distance (m)", light.ShadowDistance, (l, value) => l with { ShadowDistance = value }, 0.001f, 100000, 0.25f);
         EditNumber("Cloud coverage", light.CloudCoverage, (l, value) => l with { CloudCoverage = value }, 0, 1, 0.005f);
-        EditNumber("Cloud density", light.CloudDensity, (l, value) => l with { CloudDensity = value }, 0, 10, 0.025f);
+        EditNumber("Cloud density", light.CloudDensity, (l, value) => l with { CloudDensity = value }, 0, 100, 0.025f);
         EditNumber("Cloud altitude (m)", light.CloudAltitude, (l, value) => l with { CloudAltitude = value }, 0, 100000, 1);
         EditNumber("Cloud thickness (m)", light.CloudThickness, (l, value) => l with { CloudThickness = value }, 0.001f, 100000, 1);
         EditNumber("Cloud shadow strength", light.CloudShadowStrength, (l, value) => l with { CloudShadowStrength = value }, 0, 1, 0.005f);
         ImGui.SetItemTooltip("How dark the clouds overhead make the ground, water and fog below them. 0 draws no cloud shadows.");
-        EditNumber("Cloud shadow softness (m)", light.CloudShadowSoftness, (l, value) => l with { CloudShadowSoftness = value }, 0, 1000, 0.25f);
+        EditNumber("Cloud shadow blur (m)", light.CloudShadowSoftness, (l, value) => l with { CloudShadowSoftness = value }, 0, 1000, 0.25f);
         var cumulus = light.CumulusClouds;
         if (EditorWidgets.CheckProperty("Cumulus clouds", ref cumulus))
             Try(() => MutateSettings("Cloud shape", () => ScenePresentationEditing.SetEnvironment(
