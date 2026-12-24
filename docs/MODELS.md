@@ -1,0 +1,90 @@
+# Models
+
+glTF, GLB and OBJ files are imported with settings of their own, and a report says what a file holds before it enters the project. The **MODEL IMPORT** station of the `materials` scene (key **8**) shows one such file: vertex colors, a clear coat with two variants, sheen, colored glass, a lamp and a texture on the second UV set. `tools/gen-material-model.py` writes the file.
+
+## Import
+
+Drop a model on the window or choose **Import** in the **Assets** panel. The **Import model** dialog shows the report and the settings, and the report follows the settings while you change them. Later, select the asset to see both again; **Save import settings** imports that model anew and leaves the others alone. The settings live in the `.meta` file beside the model.
+
+| Setting | Meaning |
+| --- | --- |
+| **Scale**, **Unit** | Meters per unit of the file. glTF says meters, but many files are in centimeters |
+| **Up axis**, **Forward axis** | The axes of the file that become +Y and +Z |
+| **Hierarchy** | **Keep** makes a node per node of the file. **Merge** makes one node with a part per material; a skinned, animated or morphed model keeps its nodes and says so in its report |
+| **Normals**, **Smoothing angle** | **Calculate** replaces the file's normals and splits edges sharper than the angle. Calculated normals get calculated tangents |
+| **Tangents** | **Calculate** replaces the file's tangents |
+| **Weld vertices**, **Optimize order** | Joins equal vertices, and orders triangles and vertices for the GPU's caches |
+| **Lightmap UVs** | Unwraps the UV set the lightmap baker reads instead of taking the file's second set |
+| **Animations**, **Clips** | Whether to import animations, and which. A clip is a whole animation or a range of one, with a name, **Loop** and **Root motion** |
+| **Root bone** | The bone whose motion is the root motion. Empty takes the topmost joint |
+| **Materials**, **Replace materials** | **Import** takes the file's, **Use existing** a project material with the same name where there is one (the nearest folder wins), **None** the default. A replacement names a project material for one of the file's, and follows it when it moves |
+| **Colliders** | A static Body with a box, convex or mesh collider on every mesh node. A skinned mesh gets none |
+| **Cameras**, **Lights** | Adds components for the file's cameras and `KHR_lights_punctual` lights. The cameras are not the main camera |
+
+**Colliders**, **Cameras**, **Lights** and the root motion of the first clip are given when a model is added to a scene. Models already in a scene keep their components. **Loop** belongs to the clip: an Animator repeats a clip only when both loop.
+
+Scenes name the parts of a model by their position in it (`glb:<file>#<path>`), so a reimport keeps nodes, transforms and overrides. When a part goes away, for example after **Merge**, its nodes draw nothing, the scene still opens and plays, and the Problems list names them. Player and web exports stop at them.
+
+## Report
+
+The report gives triangles, vertices and cache misses per mesh, materials with their features, textures with their size, skeletons, clips, variants, the size in meters and the estimated video memory. Notes in yellow are warnings, which are also in the Problems list:
+
+- a file the model names is missing (the import stops at it)
+- a feature of the file that is not imported
+- a size that looks like a unit mistake: over 200 m or under 1 cm, or 20 m and 5 cm for a model with a skeleton. Setting **Scale** or **Unit** silences it
+
+## What glTF maps onto
+
+| In the file | In Vultured |
+| --- | --- |
+| `COLOR_0` | Vertex colors, linear, multiplied into the albedo and its alpha. They have 8 bits per channel, so values above 1 are cut. **Vertex colors** on a material turns them off (`Material.VertexColors`). OBJ files with `v x y z r g b` have them too |
+| `TEXCOORD_1` | The second UV set. A material draws with the set of its base color texture; other maps that ask for another set are reported. The set is also the lightmap's |
+| `KHR_texture_transform` | **UV tiling**, **UV offset** and **UV rotation**, shared by every map, with one more transform for the normal map |
+| Alpha mode, cutoff, double sided | **Alpha mode**, **Alpha cutoff**, **Double sided** |
+| `KHR_materials_emissive_strength` | Multiplies **Emissive color** |
+| `KHR_materials_clearcoat`, `sheen`, `anisotropy`, `iridescence`, `transmission`, `volume`, `ior` | The material layers of the same names, with their textures |
+| `KHR_materials_specular` | An index of refraction with the same reflectance. The hue of the color and the textures are not used, and a transmissive material ignores it, because its index also bends light |
+| `KHR_materials_diffuse_transmission` | Thin transmission, without its tint and textures |
+| `KHR_materials_unlit` | A black material that emits the color. Fog and bloom still reach it, and vertex colors do not |
+| `KHR_materials_variants` | Variants to choose from, see below |
+| `KHR_lights_punctual`, cameras | Light and Camera components. Candela and lux are the engine's units. A light without a range gets the one where it has faded to 0.01 lux, from 1 to 100 m |
+| `KHR_mesh_quantization` | Read as it is |
+| Morph targets | Kept in the model with their weights and animation. Nothing draws them yet |
+
+These are reported and left out: dispersion, volume scatter, diffuse roughness, specular-glossiness, GPU instancing, animation pointers, node visibility, Basis, WebP and DDS textures, points and lines, and scenes after the default one. A file that *requires* an extension the importer does not know, such as Draco or meshopt compression, stops with its name.
+
+Custom shaders, surface graphs that set the color, terrain and vegetation do not use vertex colors.
+
+## Variants
+
+Select a model in the scene and choose a **Material variant**. It is part of the material key of each Mesh Renderer (`glb:<file>#<path>~<variant>`), so scenes, prefabs and save games keep it. Parts that show another material stay as they are.
+
+## From a script
+
+```csharp
+public override void Start()
+{
+    var report = App.GetModelReport("Models/car.glb");
+    Log.Info($"{report.Triangles} triangles, {report.Size.Y:0.0} m tall");
+    foreach (var variant in App.GetModelVariants(Node)) Log.Info(variant);
+    App.SetModelVariant(Node, "Midnight");   // null goes back to the model's own materials
+}
+```
+
+`App.GetModelVariant` reads the current one. `Material.VertexColors` switches vertex colors on a material. For geometry of your own, set `Vertex.Color` in `App.CreateMesh`. A model taken with `App.Assets.AcquireImportedModel` has `Variants` and `SetVariant`. On desktop, `ModelReport.Read(path, settings)` reads the report of any file.
+
+## From the command line
+
+```powershell
+& $editor call $project asset_model_report '{"source":"D:/Assets/car.glb"}'
+& $editor call $project asset_import_file '{"source":"D:/Assets/car.glb","folder":"Models","settings":{"unit":"Centimeters","collider":"Convex"}}'
+& $editor call $project asset_model_report '{"asset":"Models/car.glb"}'
+& $editor call $project asset_model_configure '{"asset":"Models/car.glb","settings":{"weld":true,"clips":[{"name":"Idle","source":"Take 001","end":2.5}]}}'
+& $editor call $project model_variant '{"scene":"Main","nodeId":"<id>","variant":"Midnight"}'
+```
+
+`asset_model_configure` keeps the settings you leave out, and `null` restores a default. `settings` in `asset_model_report` tries values without saving them.
+
+## In the browser
+
+Models are imported when the game is exported, so every import setting applies. The browser draws vertex colors, both UV sets and their transform, alpha modes, emissive strength, clear coat and sheen without their textures, the index of refraction and variants, and the `App` methods above have the same names. It keeps but does not draw transmission, volume, anisotropy, iridescence and **Double sided**, so back faces are culled. `GetModelReport` lists the textures with the size they have in the export.
