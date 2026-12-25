@@ -975,9 +975,10 @@ internal sealed partial class EditorApp
     private void ExportPlayer(BuildSettings options)
     {
         var target = _buildPath.Trim();
+        _project.SaveBuildSettings(options);
+        // The scenes that are open beside the active one belong to this export, not to the project.
         var open = BuildChoices.Additive(options.Scenes!, AdditiveSceneFiles().Select(file => file.Name));
         if (open.Length > 0) options = options with { Additive = open };
-        _project.SaveBuildSettings(options);
         BeginJob(() => BuildExport.Build(_project, target, null, _shutdown.Token, options), _ =>
         {
             var directory = Path.GetFullPath(target, _project.PathOnDisk);
