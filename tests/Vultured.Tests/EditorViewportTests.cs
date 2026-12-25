@@ -184,6 +184,12 @@ public class EditorViewportTests
         Near(game.Forward, copy.Forward);
         Assert.Equal(0, copy.Right.Y, 6);
 
+        // The same along an axis.
+        node.Transform.Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.5f);
+        SceneViewPose.Read(game).Apply(copy);
+        Near(game.Forward, copy.Forward);
+        Near(Vector3.UnitY, copy.Up);
+
         // Straight down, yaw and pitch cannot say which way is up.
         SceneViewPose.Align(copy, Vector3.UnitY, Vector3.Zero);
         copy.ViewBasis = (-Vector3.UnitY, Vector3.UnitX);
@@ -203,6 +209,11 @@ public class EditorViewportTests
 
         Assert.Equal(-Vector3.UnitY, restored.Forward);
         Near(-Vector3.UnitZ, restored.Up);
+
+        // One that is a little off an axis is a view by yaw and pitch.
+        saved["axis"] = System.Text.Json.Nodes.JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(new Vector3(0, 0.8f, 0.6f), Workspace.Json));
+        System.Text.Json.JsonSerializer.Deserialize<SceneViewPose>(saved.ToJsonString(), Workspace.Json)!.Apply(restored);
+        Assert.Null(restored.ViewBasis);
     }
 
     [Theory]

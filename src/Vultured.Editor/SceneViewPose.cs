@@ -14,7 +14,8 @@ internal sealed record SceneViewPose(Vector3 Position, float Yaw, float Pitch,
         var basis = camera.ViewBasis;
         var axis = roll ? -basis?.Forward : basis is { } view ? AxisOf(-view.Forward) : null;
         return new(camera.Position, camera.Yaw, camera.Pitch,
-            camera.Projection, camera.OrthographicSize, camera.FieldOfView, camera.Near, camera.Far, axis, axis is null ? null : basis?.Up);
+            camera.Projection, camera.OrthographicSize, camera.FieldOfView, camera.Near, camera.Far, axis,
+            axis is { } along && (roll || along.Y != 0) ? basis?.Up : null);
     }
 
     private static Vector3? AxisOf(Vector3 direction)
@@ -33,7 +34,8 @@ internal sealed record SceneViewPose(Vector3 Position, float Yaw, float Pitch,
         camera.FieldOfView = FieldOfView;
         camera.Near = Near;
         camera.Far = Far;
-        camera.ViewBasis = Axis is { } axis ? (-axis, Up ?? AxisUp(axis)) : null;
+        // An axis that was saved a little off names no up direction, and yaw and pitch describe that view.
+        camera.ViewBasis = Axis is { } view && Up is { } up ? (-view, up) : Axis is { } saved && AxisOf(saved) is { } axis ? (-axis, AxisUp(axis)) : null;
     }
 
     public static void Align(Camera camera, Vector3 axis, Vector3 pivot)
