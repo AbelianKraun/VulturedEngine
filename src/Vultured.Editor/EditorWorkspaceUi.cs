@@ -20,6 +20,8 @@ internal sealed partial class EditorApp
     private readonly float[] _timingHistory = new float[180];
     private uint _inspectorDockId;
     private bool _preferencesOpen;
+    /// <summary>The file of the preferences holds what could not be read, so it stays as it is.</summary>
+    private bool _keepPreferences;
     private bool _resetDock;
     private int _historyStepLimit;
     private int _historyMemoryMiB;
@@ -34,7 +36,16 @@ internal sealed partial class EditorApp
 
     private void LoadEditorSettings()
     {
-        Try(() => _preferences = EditorPreferences.Read(PreferencesPath));
+        try
+        {
+            _preferences = EditorPreferences.Open(PreferencesPath, out var problem);
+            if (problem is not null) Report(problem, error: true);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            _keepPreferences = true;
+            Report($"Could not read the preferences, so changes to them are not saved: {error.Message}", error: true);
+        }
         _hierarchyOpen = _preferences.HierarchyOpen;
         _inspectorOpen = _preferences.InspectorOpen;
         _assetsOpen = _preferences.AssetsOpen;
@@ -69,7 +80,7 @@ internal sealed partial class EditorApp
 
     private void SaveEditorSettings()
     {
-        if (_automated) return;
+        if (_automated || _keepPreferences) return;
         _preferences.HierarchyOpen = _hierarchyOpen;
         _preferences.InspectorOpen = _inspectorOpen;
         _preferences.AssetsOpen = _assetsOpen;
@@ -92,7 +103,10 @@ internal sealed partial class EditorApp
 
     private void SaveDock()
     {
-        if (!_automated) Try(() => Workspace.Write(LayoutPath, ImGui.SaveIniSettingsToMemory(out _)));
+        if (_automated) return;
+        Try(() => Workspace.Write(LayoutPath, ImGui.SaveIniSettingsToMemory(out _)));
+        // They hold the version of the layout and the open panels, without which the layout is not used again.
+        SaveEditorSettings();
     }
 
     private void DrawDock()
@@ -141,6 +155,8 @@ internal sealed partial class EditorApp
     {
         _hierarchyOpen = _inspectorOpen = _assetsOpen = _viewportOpen = _historyOpen = _bakeOpen = _sourceControlOpen = true;
         _profilerOpen = _frameDebuggerOpen = _consoleOpen = _problemsOpen = _testsOpen = _sessionsOpen = _mixerOpen = _stringsOpen = _dialogueOpen = _logicOpen = false;
+        _guiLayoutOpen = _tilePaletteOpen = _placementOpen = _faceOpen = _animatorOpen = _slicerOpen = _rigOpen = false;
+        _shaderPanelOpen = true;
         _assetTreeWidth = 220;
         _resetDock = true;
     }

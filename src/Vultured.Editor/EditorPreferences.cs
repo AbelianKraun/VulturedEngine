@@ -36,6 +36,7 @@ internal readonly record struct EditorShortcut(ImGuiKey Key, bool Ctrl = false, 
 internal sealed class EditorPreferences
 {
     internal const string FileName = ".editor-preferences.json";
+    internal const string BackupExtension = ".bak";
     public EditorTheme Theme { get; set; } = EditorTheme.Vultured;
     public bool AutoCompile { get; set; } = true;
     public bool HierarchyOpen { get; set; } = true;
@@ -97,7 +98,34 @@ internal sealed class EditorPreferences
         return true;
     }
 
-    public static EditorPreferences Read(string path)
+    /// <summary>
+    /// Reads the preferences of a project for the editor, which saves over the file later. What cannot be read goes to a copy
+    /// beside it first.
+    /// </summary>
+    /// <param name="problem">What the user should know, or null.</param>
+    public static EditorPreferences Open(string path, out string? problem)
+    {
+        problem = null;
+        List<string> skipped = [];
+        EditorPreferences preferences;
+        try { preferences = Read(path, skipped); }
+        // JsonNode reports a key that is there twice as an argument.
+        catch (Exception error) when (error is JsonException or InvalidDataException or ArgumentException)
+        {
+            // The saved layout is another file, and most likely as good as before.
+            preferences = new() { LayoutVersion = EditorDock.LayoutVersion };
+            problem = $"The preferences could not be read and are back to their defaults ({error.Message})";
+        }
+        if (skipped.Count > 0) problem = $"Some preferences could not be read and are back to their defaults: {string.Join(", ", skipped)}.";
+        if (problem is null) return preferences;
+        File.Copy(path, path + BackupExtension, overwrite: true);
+        problem += $" The old file is {Path.GetFileName(path)}{BackupExtension}.";
+        return preferences;
+    }
+
+    /// <summary>Reads preferences, without the values that this version of the editor does not know.</summary>
+    /// <param name="skipped">Receives the names of those values.</param>
+    public static EditorPreferences Read(string path, List<string>? skipped = null)
     {
         if (!File.Exists(path)) return new();
         var json = JsonNode.Parse(Workspace.Read(path), new JsonNodeOptions { PropertyNameCaseInsensitive = true });
@@ -105,8 +133,12 @@ internal sealed class EditorPreferences
             value.TryGetValue<string>(out var theme) &&
             (theme.Equals("Light", StringComparison.OrdinalIgnoreCase) || theme.Equals("Classic", StringComparison.OrdinalIgnoreCase)))
             obj["theme"] = nameof(EditorTheme.Charcoal);
-        var preferences = json.Deserialize<EditorPreferences>(Workspace.Json)
-            ?? throw new InvalidDataException("Missing editor preferences.");
+        if (json is not JsonObject values) throw new InvalidDataException("Missing editor preferences.");
+        if (Parse(values) is not { } preferences)
+        {
+            DropUnreadable(values, skipped ?? []);
+            preferences = values.Deserialize<EditorPreferences>(Workspace.Json)!;
+        }
         if (!Enum.IsDefined(preferences.Theme)) preferences.Theme = EditorTheme.Charcoal;
         preferences.Shortcuts ??= [];
         if (json is JsonObject saved && !saved.ContainsKey("shortcutsVersion")) preferences.ShortcutsVersion = 0;
@@ -139,6 +171,31 @@ internal sealed class EditorPreferences
         preferences.SnapScale = Limit(preferences.SnapScale, 0.1f, 0.001f, 10);
         preferences.AssetZoom = AssetBrowserView.ClampZoom(preferences.AssetZoom);
         return preferences;
+    }
+
+    private static EditorPreferences? Parse(JsonObject values)
+    {
+        try { return values.Deserialize<EditorPreferences>(Workspace.Json); }
+        catch (JsonException) { return null; }
+    }
+
+    private static void DropUnreadable(JsonObject values, List<string> skipped)
+    {
+        foreach (var (name, value) in values.ToArray())
+        {
+            if (name.Equals(nameof(Shortcuts), StringComparison.OrdinalIgnoreCase) && value is JsonObject shortcuts)
+                foreach (var (command, shortcut) in shortcuts.ToArray())
+                {
+                    if (Parse(new() { [name] = new JsonObject { [command] = shortcut?.DeepClone() } }) is not null) continue;
+                    shortcuts.Remove(command);
+                    skipped.Add($"shortcut of {command}");
+                }
+            else if (Parse(new() { [name] = value?.DeepClone() }) is null)
+            {
+                values.Remove(name);
+                skipped.Add(name);
+            }
+        }
     }
 
     private static float Limit(float value, float fallback, float minimum, float maximum) =>

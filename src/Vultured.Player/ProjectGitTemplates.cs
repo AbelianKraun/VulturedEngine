@@ -15,6 +15,7 @@ internal static class ProjectGitTemplates
             /artifacts/
             /.editor-layout.ini
             /.editor-preferences.json
+            /.editor-preferences.json.bak
             /.editor-views/
             /.editor.lock
             """);

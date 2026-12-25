@@ -16,7 +16,7 @@ internal static class TemplateProject
     private static readonly HashSet<string> LocalFolders = new(StringComparer.OrdinalIgnoreCase)
         { "bin", "obj", ".git", ".vs", ".vscode", ".idea", ".cache", ".build-cache", "Library", "Build", "Builds", "artifacts", ".editor-views" };
     private static readonly HashSet<string> LocalFiles = new(StringComparer.OrdinalIgnoreCase)
-        { ".editor.lock", ".editor-layout.ini", ".editor-preferences.json", ProjectTemplates.ManifestFile };
+        { ".editor.lock", ".editor-layout.ini", ".editor-preferences.json", ".editor-preferences.json.bak", ProjectTemplates.ManifestFile };
     private static readonly JsonSerializerOptions Indented = new(Workspace.Json) { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     /// <summary>Creates a project called <paramref name="name"/> in <paramref name="destination"/>, which may hold unrelated files.</summary>
