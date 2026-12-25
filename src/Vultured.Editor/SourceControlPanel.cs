@@ -192,7 +192,7 @@ internal sealed partial class EditorApp
         }
         if (_gitRepository is not { } repo || _gitStatus is not { } status)
         {
-            if (_gitScan is not null || _gitOperation is not null) EditorWidgets.EmptyState("Checking repository...");
+            if (_gitScan is not null || _gitOperation is not null) EditorWidgets.EmptyState("Checking repository…");
             else
             {
                 EditorWidgets.EmptyState("This project is not in a Git repository. Create one to commit, compare and restore scenes and assets.");
@@ -288,7 +288,7 @@ internal sealed partial class EditorApp
                 if (EditorWidgets.Action("Stage")) RunGit("add", (token, log) => repo.Stage(change, token, log));
                 ImGui.SameLine();
                 ImGui.BeginDisabled(change.Conflict || !Editing || HasUnsavedScenes || _transformDrag is not null);
-                if (EditorWidgets.Action("Discard...", EditorTone.Danger))
+                if (EditorWidgets.Action("Discard…", EditorTone.Danger))
                 {
                     _gitDiscard = change;
                     ImGui.OpenPopup("Discard changes?");
@@ -299,7 +299,7 @@ internal sealed partial class EditorApp
         }
         DrawGitDiscard(repo);
         ImGui.Separator();
-        if (_gitDetails is not { } details || details.Selection != selection) ImGui.TextColored(Muted, "Loading...");
+        if (_gitDetails is not { } details || details.Selection != selection) ImGui.TextColored(Muted, "Loading…");
         else if (!_gitShowHistory)
         {
             ImGui.PushFont(EditorFonts.Mono);
