@@ -152,6 +152,16 @@ internal sealed class ComponentType
 
     public JsonObject Serialize(object settings) => JsonSerializer.SerializeToNode(settings, DataType, Workspace.Json)!.AsObject();
 
+    /// <summary>The settings with the switches and numbers that a scene file leaves out at their default written out, for the inspector to show.</summary>
+    public JsonObject Shown(object settings)
+    {
+        var values = Serialize(settings);
+        foreach (var field in Fields)
+            if (field.Type.IsValueType && Nullable.GetUnderlyingType(field.Type) is null && !values.ContainsKey(field.Name))
+                values[field.Name] = JsonSerializer.SerializeToNode(Activator.CreateInstance(field.Type), field.Type, Workspace.Json);
+        return values;
+    }
+
     /// <summary>
     /// The settings with unset material layers and overrides written out, so their fields compare one by one with those of another node.
     /// </summary>

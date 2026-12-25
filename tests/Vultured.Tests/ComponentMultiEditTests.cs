@@ -153,6 +153,19 @@ public sealed class ComponentMultiEditTests : IDisposable
     }
 
     [Fact]
+    public void A_card_has_a_value_for_every_switch_and_number_that_a_scene_file_leaves_out()
+    {
+        foreach (var type in ComponentEditing.Types)
+        {
+            var node = new Node("Node");
+            type.Assign(node, type.Default);
+            var shown = new ComponentCard([node.Id], type).Read([node])!;
+            Assert.All(type.Fields.Where(field => field.Type.IsValueType && Nullable.GetUnderlyingType(field.Type) is null),
+                field => Assert.True(shown[field.Name] is not null, $"{type.Name}.{field.Name}"));
+        }
+    }
+
+    [Fact]
     public void Transform_drags_are_relative_and_typed_numbers_are_absolute()
     {
         var first = new Node("A");

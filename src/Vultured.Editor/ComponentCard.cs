@@ -25,7 +25,7 @@ internal sealed class ComponentCard(IReadOnlyList<Guid> nodes, ComponentType typ
     public JsonObject? Read(IReadOnlyList<Node> nodes)
     {
         if (Type.Get(nodes[0]) is not { } settings) return null;
-        var current = Type.Serialize(settings);
+        var current = Type.Shown(settings);
         if (Rejected is { } rejected)
         {
             if (rejected.Basis == Basis(nodes)) current[rejected.Field] = rejected.Value?.DeepClone();
