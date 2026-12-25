@@ -22,13 +22,13 @@ internal sealed partial class EditorApp
                 if (nodes.Count == 1 && MissingBones(node) is > 0 and var missing)
                 {
                     ImGui.SameLine();
-                    if (EditorWidgets.Action(missing == 1 ? "Add 1 bone" : $"Add {missing} bones")) Mutate("Add bones of " + node.Name, () => node.Runtime.SpriteRig!.CreateBones());
-                    ImGui.SetItemTooltip("Makes nodes of the bones, to pose the character in the scene and to hang other objects from it. The game makes those that are not there.");
+                    BoneAction(missing == 1 ? "Add 1 bone" : $"Add {missing} bones", "Add bones of " + node.Name, () => node.Runtime.SpriteRig!.CreateBones(),
+                        "Makes nodes of the bones, to pose the character in the scene and to hang other objects from it. The game makes those that are not there.");
                 }
                 if (nodes.Count == 1 && node.Runtime.SpriteRig is { MovedBones: > 0 } posed)
                 {
-                    if (EditorWidgets.Action("Bones to rest")) Mutate("Bones to rest of " + node.Name, () => posed.ResetBones());
-                    ImGui.SetItemTooltip("Puts the bones where the rig has them. Bones in a scene keep their places when the rest pose of the rig changes.");
+                    BoneAction("Bones to rest", "Bones to rest of " + node.Name, () => posed.ResetBones(),
+                        "Puts the bones where the rig has them. Bones in a scene keep their places when the rest pose of the rig changes.");
                 }
                 return true;
             case "texture":
@@ -43,6 +43,16 @@ internal sealed partial class EditorApp
             default:
                 return false;
         }
+    }
+
+    /// <summary>A button that changes the nodes of the bones, which Play does not let the editor add or keep.</summary>
+    private void BoneAction(string label, string step, Action edit, string tooltip)
+    {
+        ImGui.BeginDisabled(_play is not null);
+        if (EditorWidgets.Action(label)) Try(() => Mutate(step, edit));
+        ImGui.EndDisabled();
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled | ImGuiHoveredFlags.DelayShort))
+            EditorWidgets.SetTooltip(_play is null ? tooltip : "Stop Play to change this.");
     }
 
     private static int MissingBones(Node node) => node.Runtime.SpriteRig is { Rig: { } rig }

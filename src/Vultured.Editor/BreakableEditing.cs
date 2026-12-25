@@ -279,10 +279,10 @@ internal sealed partial class EditorApp
         if (ImGui.IsMouseClicked(ImGuiMouseButton.Left)) _anchorStroke = (!settings.Anchors.Contains(over), []);
         if (_anchorStroke is not { } stroke) return false;
         if (stroke.Done.Add(over) && settings.Anchors.Contains(over) != stroke.Anchor)
-            MutateNode($"Anchor pieces of {node.Name}", node, () => node.Runtime.Breakable!.Settings = settings with
+            Try(() => MutateNode($"Anchor pieces of {node.Name}", node, () => node.Runtime.Breakable!.Settings = settings with
             {
                 Anchors = [.. (stroke.Anchor ? settings.Anchors.Append(over) : settings.Anchors.Where(piece => piece != over)).Order()],
-            }, mergeUndo: stroke.Done.Count > 1);
+            }, mergeUndo: stroke.Done.Count > 1));
         return true;
 
         void Outline(int piece, Vector4 color)
