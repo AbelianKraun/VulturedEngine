@@ -37,7 +37,7 @@ public sealed partial class AppServices
     public void RegisterLogic<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>() where T : LogicPart, new() =>
         Graphs.Register(typeof(T).FullName!, static () => new T());
 
-    /// <summary>One fixed step of the graphs. Costs nothing in a scene that has none.</summary>
+    /// <summary>One fixed step of the graphs. In a scene that has none it only looks through the nodes after one changed.</summary>
     internal void StepLogic(float seconds)
     {
         // A session that only runs scripts, as some tests make, has no scene.
@@ -68,7 +68,6 @@ public sealed partial class AppServices
         void Read(LogicRunner? runner, string key)
         {
             if (runner is null || state[key] is not System.Text.Json.Nodes.JsonObject saved) return;
-            Graphs.Settle(runner);
             runner.ReadState(saved);
         }
     }

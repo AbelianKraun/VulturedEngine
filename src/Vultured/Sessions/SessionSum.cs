@@ -12,10 +12,24 @@ internal sealed class SessionSum(IReadOnlyCollection<Guid> only)
     private readonly RecordWriter _state = new(new());
     private readonly List<Node> _nodes = [];
     private readonly HashSet<Node> _covered = [];
+    private readonly HashSet<Guid> _found = [];
     private readonly Dictionary<Node, Vector3> _last = [];
     private ulong _hash;
 
-    /// <summary>The nodes and what the behaviours with <see cref="IRecordable"/> write of theirs, and the input actions.</summary>
+    /// <summary>A node to check that the scenes did not have at the last <see cref="Sum"/>, or null.</summary>
+    public Guid? Missing
+    {
+        get
+        {
+            foreach (var id in _only) if (!_found.Contains(id)) return id;
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The nodes with the bodies of their ragdolls, the state machines and behaviour trees with their blackboards, what the
+    /// behaviours with <see cref="IRecordable"/> write of theirs, and the input actions.
+    /// </summary>
     public ushort Sum(IReadOnlyList<AppServices> scenes)
     {
         _hash = 14695981039346656037;
@@ -29,7 +43,13 @@ internal sealed class SessionSum(IReadOnlyCollection<Guid> only)
             Add(turn.W, size.X);
             Add(size.Y, size.Z);
             Add(node.Visible ? 1u : 0u);
+            node.Runtime.CharacterRagdoll?.AddTo(this);
         }
+        // Without this a replay that lacks a checked node would agree about nothing.
+        foreach (var id in _only) if (_found.Contains(id)) Add((ulong)(uint)id.GetHashCode());
+        foreach (var scene in scenes)
+            foreach (var graph in scene.RunningGraphs)
+                if (_only.Count == 0 || _covered.Contains(graph.Node)) graph.AddTo(this);
         foreach (var scene in scenes)
             foreach (var script in scene.RunningScripts)
             {
@@ -69,11 +89,16 @@ internal sealed class SessionSum(IReadOnlyCollection<Guid> only)
     {
         _nodes.Clear();
         _covered.Clear();
+        _found.Clear();
         foreach (var scene in scenes) Visit(scene.SceneRoot, _only.Count == 0);
 
         void Visit(Node node, bool covered)
         {
-            if (!covered && _only.Contains(node.Id)) covered = true;
+            if (_only.Count > 0 && _only.Contains(node.Id))
+            {
+                covered = true;
+                _found.Add(node.Id);
+            }
             if (covered)
             {
                 _nodes.Add(node);
@@ -85,9 +110,22 @@ internal sealed class SessionSum(IReadOnlyCollection<Guid> only)
         }
     }
 
-    private void Add(float first, float second) => Add(BitConverter.SingleToUInt32Bits(first) | (ulong)BitConverter.SingleToUInt32Bits(second) << 32);
+    /// <summary>The same number for the same text in every process, unlike its hash code.</summary>
+    public void Add(string? text)
+    {
+        Add((ulong)(text?.Length ?? -1));
+        foreach (var letter in text ?? "") Add((ulong)letter);
+    }
 
-    private void Add(ulong value)
+    public void Add(Vector3 place)
+    {
+        Add(place.X, place.Y);
+        Add(place.Z, 0);
+    }
+
+    public void Add(float first, float second) => Add(BitConverter.SingleToUInt32Bits(first) | (ulong)BitConverter.SingleToUInt32Bits(second) << 32);
+
+    public void Add(ulong value)
     {
         _hash = (_hash ^ value) * 1099511628211;
         _hash ^= _hash >> 29;

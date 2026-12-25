@@ -552,6 +552,131 @@ public sealed class LogicGraphTests
         Assert.Equal(1105, tree.Blackboard.Get<int>("count"));
     }
 
+    // ---- Beginnings ------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void AGraphSavedBeforeItsFirstStepBeginsAfterTheLoad()
+    {
+        using var stage = new Stage();
+        var runner = stage.Run(Tree(Do(Holds("x"))));
+        runner.Blackboard.Set("count", 7);
+        runner.Send("early");
+        stage.App.Saves.Save("slot");
+        stage.Step(3);
+        stage.App.Saves.Load("slot");
+        stage.Step(3);
+        runner = stage.App.GetBehaviourTree(runner.Node)!;
+        Assert.True(runner.IsRunning);
+        Assert.Equal((7, "x("), (runner.Blackboard.Get<int>("count"), Log(runner)));
+    }
+
+    [Fact]
+    public void ASaveOfAnotherGraphLeavesTheOneOfNowToBegin()
+    {
+        using var stage = new Stage();
+        var runner = stage.Run(Tree(Do(Holds("old"))));
+        stage.Step(3);
+        stage.App.Saves.Save("slot");
+        stage.App.RegisterGraph("newer", Tree(Do(Holds("new"))));
+        runner.Node.Components = runner.Node.Components! with { BehaviourTree = new() { Graph = "newer" } };
+        stage.App.Saves.Load("slot");
+        stage.Step(3);
+        runner = stage.App.GetBehaviourTree(runner.Node)!;
+        Assert.Equal("new(", Log(runner));
+        // A graph that runs goes on when a save of another comes.
+        stage.App.Saves.Load("slot");
+        stage.Step(3);
+        Assert.True(stage.App.GetBehaviourTree(runner.Node)!.IsRunning);
+    }
+
+    [Fact]
+    public void AnEventSentRightAfterTheComponentWasSetIsHeard()
+    {
+        using var stage = new Stage();
+        stage.App.RegisterGraph("door", new StateMachineGraph { Machine = new() { States = [new("Closed"), new("Open")], Transitions = [new("Closed", "Open") { Event = "open" }] } });
+        var door = stage.Add("Door");
+        door.Components = new() { StateMachine = new() { Graph = "door" } };
+        stage.App.GetStateMachine(door)!.Send("open");
+        stage.Step(3);
+        Assert.Equal("Open", stage.App.GetStateMachine(door)!.ActiveState);
+    }
+
+    /// <summary>Makes a node and asks for its own graph in every step.</summary>
+    [LogicNode("Spawner")]
+    private sealed class Spawner : LogicTask
+    {
+        public override LogicStatus Update(Time time)
+        {
+            App.Spawn(new Node("Bullet"));
+            App.GetBehaviourTree(Node)!.Blackboard.Set("count", Blackboard.Get<int>("count") + 1);
+            return LogicStatus.Running;
+        }
+    }
+
+    [Fact]
+    public void ATaskThatSpawnsAndLooksUpAGraphHoldsNoOtherUp()
+    {
+        using var stage = new Stage();
+        stage.App.RegisterLogic<Spawner>();
+        stage.App.RegisterGraph("spawner", Tree(Do(GraphPart.Of<Spawner>())));
+        var nodes = Enumerable.Range(0, 3).Select(index => stage.Add($"Guard {index}", new() { BehaviourTree = new() { Graph = "spawner" } })).ToArray();
+        stage.Step(20);
+        Assert.Single(nodes.Select(node => stage.App.GetBehaviourTree(node)!.Blackboard.Get<int>("count")).Distinct());
+        Assert.True(stage.App.GetBehaviourTree(nodes[2])!.Blackboard.Get<int>("count") > 10);
+    }
+
+    [LogicNode("Faulty")]
+    private sealed class Faulty : LogicTask
+    {
+        public override void Created() => throw new NullReferenceException("half made");
+        public override LogicStatus Update(Time time) => LogicStatus.Succeeded;
+    }
+
+    [LogicNode("Counted")]
+    private sealed class Counted : LogicTask
+    {
+        public static int Alive;
+        public override void Created() => Alive++;
+        public override void Released() => Alive--;
+        public override LogicStatus Update(Time time) => LogicStatus.Running;
+    }
+
+    [Fact]
+    public void ATaskThatCannotBeMadeStopsItsGraphOnly()
+    {
+        using var stage = new Stage();
+        stage.App.RegisterLogic<Faulty>();
+        stage.App.RegisterLogic<Counted>();
+        stage.App.RegisterGraph("faulty", Tree(Of(TreeNodeKind.Sequence, Do(GraphPart.Of<Counted>()), Do(GraphPart.Of<Faulty>()))));
+        var broken = stage.Add("Broken", new() { BehaviourTree = new() { Graph = "faulty" } });
+        var runner = stage.Run(Tree(Do(Holds("x"))));
+        stage.Step(3);
+        Assert.Contains("half made", stage.Problems);
+        Assert.False(stage.App.GetBehaviourTree(broken)!.IsRunning);
+        Assert.Equal((0, "x("), (Counted.Alive, Log(runner)));
+    }
+
+    [Fact]
+    public void ATaskStartsAConversationAndWaitsForItsEnd()
+    {
+        using var stage = new Stage();
+        stage.Files["talk.dialogue"] = "speaker guard \"Guard\"\n:: start\nguard: Halt!\n";
+        var runner = stage.Run(Tree(Of(TreeNodeKind.Sequence, Do(GraphPart.Of<StartDialogue>(talk => talk.Dialogue = "talk.dialogue")), Do(Holds("x")))));
+        stage.Step(2);
+        var conversation = stage.App.Dialogue.Current!;
+        Assert.Same(runner.Node, conversation.Owner);
+        Assert.Equal("", Log(runner));
+        conversation.Skip();
+        stage.Step(2);
+        Assert.Equal("x(", Log(runner));
+        // Broken off, it ends the conversation.
+        runner.Start();
+        stage.Step(2);
+        conversation = stage.App.Dialogue.Current!;
+        runner.Stop();
+        Assert.True(conversation.IsOver);
+    }
+
     // ---- Files -----------------------------------------------------------------------------------------------------
 
     [Fact]

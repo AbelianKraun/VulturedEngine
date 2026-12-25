@@ -3,16 +3,24 @@ namespace Vultured.Logic;
 /// <summary>The state machines and behaviour trees of one scene.</summary>
 internal sealed class SceneLogic(AppServices app, Scene scene, Func<ScriptSession?> scripts)
 {
-    private sealed record Entry(Node Node, bool IsTree, string? Graph, LogicRunner Runner)
+    private sealed class Entry(Node node, string? graph, LogicRunner runner)
     {
-        /// <summary>It began, or its component does not want it to.</summary>
-        public bool Settled { get; set; }
+        public Node Node { get; } = node;
+        public string? Graph { get; } = graph;
+        public LogicRunner Runner { get; } = runner;
+        /// <summary>The last look through the scene that found it.</summary>
+        public int Visit;
     }
 
     private readonly Dictionary<string, LogicGraph> _graphs = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Func<LogicPart>> _types = new(StringComparer.Ordinal);
+    private readonly Dictionary<(Node Node, bool Tree), Entry> _byNode = [];
     private List<Entry> _entries = [], _next = [];
+    // What a step goes through, whatever the tasks do to the scene meanwhile.
+    private readonly List<LogicRunner> _order = [];
     private long _edits = -1;
+    private int _visit;
+    private bool _following;
 
     public AppServices App { get; } = app;
     public Scene Scene { get; } = scene;
@@ -43,20 +51,27 @@ internal sealed class SceneLogic(AppServices app, Scene scene, Func<ScriptSessio
     {
         if ((tree ? (object?)node.Components?.BehaviourTree : node.Components?.StateMachine) is null) return null;
         Follow();
-        foreach (var entry in _entries) if (entry.Node == node && entry.IsTree == tree) return entry.Runner;
-        return null;
+        return _byNode.GetValueOrDefault((node, tree))?.Runner;
     }
 
     /// <summary>Makes runners for the components that came and drops those of the ones that went.</summary>
     private void Follow()
     {
-        if (_edits == Node.Edits) return;
+        // A task that is being made may ask for a runner; it gets those that are there by then.
+        if (_following || _edits == Node.Edits) return;
         _edits = Node.Edits;
+        _visit++;
         _next.Clear();
-        Visit(Scene.Root);
+        _following = true;
+        try { Visit(Scene.Root); }
+        finally { _following = false; }
         (_entries, _next) = (_next, _entries);
-        foreach (var entry in _next) if (!_entries.Contains(entry)) entry.Runner.Release();
+        // Releasing one ends its tasks, which may ask for a runner and so come back here.
+        LogicRunner[] gone = [.. _next.Where(entry => entry.Visit != _visit).Select(static entry => entry.Runner)];
+        foreach (var entry in _next)
+            if (entry.Visit != _visit && _byNode.GetValueOrDefault((entry.Node, entry.Runner.IsTree)) == entry) _byNode.Remove((entry.Node, entry.Runner.IsTree));
         _next.Clear();
+        foreach (var runner in gone) runner.Release();
     }
 
     private void Visit(Node node)
@@ -73,13 +88,10 @@ internal sealed class SceneLogic(AppServices app, Scene scene, Func<ScriptSessio
     private void Keep(Node node, bool tree, string? graph)
     {
         if (scripts() is { } session && session.Leaving.Contains(node)) return;
-        foreach (var entry in _entries)
-            if (entry.Node == node && entry.IsTree == tree && entry.Graph == graph)
-            {
-                _next.Add(entry);
-                return;
-            }
-        _next.Add(new(node, tree, graph, NewRunner(node, tree, graph)));
+        if (!_byNode.TryGetValue((node, tree), out var entry) || entry.Graph != graph)
+            _byNode[(node, tree)] = entry = new(node, graph, NewRunner(node, tree, graph));
+        entry.Visit = _visit;
+        _next.Add(entry);
     }
 
     private LogicRunner NewRunner(Node node, bool tree, string? graph)
@@ -94,30 +106,21 @@ internal sealed class SceneLogic(AppServices app, Scene scene, Func<ScriptSessio
     {
         Follow();
         // A task may destroy its node or add another, which the next step sees.
-        var entries = _entries;
-        for (var index = 0; index < entries.Count; index++)
+        _order.Clear();
+        foreach (var entry in _entries) _order.Add(entry.Runner);
+        for (var index = 0; index < _order.Count; index++)
         {
-            var entry = entries[index];
-            if (!entry.Settled)
-            {
-                entry.Settled = true;
-                if ((entry.IsTree ? (LogicSettings?)entry.Node.Components?.BehaviourTree : entry.Node.Components?.StateMachine) is { AutoStart: true } && !entry.Runner.IsRunning)
-                    entry.Runner.Start();
-            }
-            entry.Runner.Step(seconds);
+            _order[index].Begin();
+            _order[index].Step(seconds);
         }
-    }
-
-    /// <summary>Marks a runner as begun, for one that a save game put back.</summary>
-    public void Settle(LogicRunner runner)
-    {
-        foreach (var entry in _entries) if (entry.Runner == runner) entry.Settled = true;
     }
 
     public void Close()
     {
-        foreach (var entry in _entries) entry.Runner.Release();
+        LogicRunner[] all = [.. Runners];
         _entries.Clear();
+        _byNode.Clear();
+        foreach (var runner in all) runner.Release();
         _edits = -1;
     }
 }
@@ -133,6 +136,7 @@ internal static class LogicTypes
         [typeof(PlayAnimation).FullName!] = static () => new PlayAnimation(),
         [typeof(SetAnimatorParameter).FullName!] = static () => new SetAnimatorParameter(),
         [typeof(PlaySound).FullName!] = static () => new PlaySound(),
+        [typeof(StartDialogue).FullName!] = static () => new StartDialogue(),
         [typeof(SetValue).FullName!] = static () => new SetValue(),
         [typeof(SendEvent).FullName!] = static () => new SendEvent(),
         [typeof(RunGraph).FullName!] = static () => new RunGraph(),

@@ -18,6 +18,8 @@ public abstract partial class Application
     /// <summary>The frames of the games before the last start over, which the clock forgot.</summary>
     private long _earlierFrames;
     private (int Width, int Height) _fitted;
+    /// <summary>The window of the player while a replay has it at the size of the recording.</summary>
+    private WindowRequest? _ownWindow;
     private long FramesRun => _earlierFrames + Time.FrameCount;
 
     /// <summary>The frames of the application are those of the game. The editor has frames of its own.</summary>
@@ -42,10 +44,24 @@ public abstract partial class Application
     {
         if (!SessionFollowsFrames || Session.Stage is null) return delta;
         Session.Prepare();
+        GiveBack();
         var size = Window.Size;
         if (AdvanceSession(delta, size.X, size.Y) is { } recorded) return recorded;
-        if (_stepped) Time.FixedStep = _ownStep;
+        GiveBack();
         return delta;
+    }
+
+    /// <summary>Gives the player the step and the window from before a session that is over, whoever ended it.</summary>
+    private void GiveBack()
+    {
+        if (Session.Tape is SessionReader) return;
+        if (_ownWindow is { } window)
+        {
+            _desktopWindow.Request = window;
+            (_ownWindow, _fitted) = (null, default);
+        }
+        if (Session.Tape is not null || !_stepped) return;
+        (Time.FixedStep, _stepped) = (_ownStep, false);
     }
 
     /// <summary>Gives the interface the size it had in the recording, whatever the window has.</summary>
@@ -56,6 +72,7 @@ public abstract partial class Application
         // The picture follows when it can. Nothing in the game depends on it.
         if (_fitted == (tape.Width, tape.Height)) return;
         _fitted = (tape.Width, tape.Height);
+        _ownWindow ??= _desktopWindow.Request;
         _desktopWindow.Request = _desktopWindow.Request with { Mode = WindowMode.Windowed, Resolution = new(tape.Width, tape.Height) };
     }
 

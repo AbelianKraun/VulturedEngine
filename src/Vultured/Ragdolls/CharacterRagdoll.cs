@@ -406,6 +406,20 @@ public sealed partial class CharacterRagdoll
 
     internal bool HasBodies => _bodies is not null;
 
+    /// <summary>The bodies move bones and no nodes, so a session that looks for a difference has to ask for them.</summary>
+    internal void AddTo(SessionSum sum)
+    {
+        sum.Add((ulong)State);
+        if (_bodies is null || State == RagdollState.Animated) return;
+        for (var limb = 0; limb < _limbs.Length; limb++)
+        {
+            var (place, turn) = _bodies.Read(limb);
+            sum.Add(place);
+            sum.Add(turn.X, turn.Y);
+            sum.Add(turn.Z, turn.W);
+        }
+    }
+
     /// <summary>The clips stand still while the character lies.</summary>
     internal bool HoldsClips => State == RagdollState.Ragdoll;
     /// <summary>A clip that gets the character up has the base layer, so a state machine there waits for its end.</summary>

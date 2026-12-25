@@ -31,7 +31,7 @@ public static partial class BrowserPlayer
 
     private static void Begin()
     {
-        _session?.Dispose();
+        if (_session is { } before) _play.EndGame(before.Dispose);
         _session = null;
         _session = _create!();
     }

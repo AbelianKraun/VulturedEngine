@@ -39,7 +39,7 @@ public sealed class BugReport : Behaviour
 |---|---|
 | `Record(settings)` | Starts the scenes over at the next frame, with the state of this moment, and records |
 | `Stop()` | Ends the recording and returns it, or ends the replay. The game goes on with the player's input |
-| `Replay(recording, startAt)` | Starts over with the recording. The first `startAt` seconds run as fast as they can |
+| `Replay(recording, startAt)` | Starts over with the recording. The first `startAt` seconds run as fast as they can. The game can go on after the end, but a save fails there with a line in the log: the player's saves stay as they are |
 | `Mark(text)` | Names this moment in the recording |
 | `State`, `Seconds`, `Frame` | What runs now, and how far it is |
 | `Last`, `Result`, `Divergence` | The last recording, how the last replay ended and the first frame that went another way |
@@ -52,8 +52,8 @@ Recording and replay both start the scenes over, and your behaviours with them. 
 `SessionSettings` has these options:
 
 - `FromStart` starts the scene as the game begins it, without the state of this moment.
-- `File` names a file on the disk. Every frame goes there before the game runs it, so a recording survives a crash up to the frame that crashed. Without it the recording stays in memory and ends at `MaxBytes`, 64 MB by default.
-- `CheckInterval` and `Check` choose how often the game is compared, and which nodes with everything below them. By default that is every frame and every node.
+- `File` names a file on the disk. Every frame goes there before the game runs it, so a recording survives a crash up to the frame that crashed. `Record` throws when the file cannot be written; when the disk is full later, the recording ends and the game goes on. Without a file the recording stays in memory and ends at `MaxBytes`, 64 MB by default.
+- `CheckInterval` and `Check` choose how often the game is compared, and which nodes with everything below them. By default that is every frame and every node. A replay finds the nodes of `Check` by their `Id`, so give a node that a script makes a fixed `Id` of your own. The log names a node that is missing.
 
 A frame takes about 10 bytes, and more while the mouse moves.
 
@@ -107,7 +107,7 @@ The file is yours to change. Run it like every other [test](TESTING.md#run-tests
 
 ## When a replay goes another way
 
-The recording has a checksum of the nodes for every frame: their transforms and whether they are visible, what [`IRecordable`](REWIND.md) behaviours write, and the input actions. About once a second it also has the positions of the nodes that moved. A replay compares both, reports the first frame that differs and names a node that stands elsewhere:
+The recording has a checksum of the nodes for every frame: their transforms and whether they are visible, the bodies of ragdolls, the states and blackboards of [state machines and behaviour trees](LOGIC_GRAPHS.md), what [`IRecordable`](REWIND.md) behaviours write, and the input actions. About once a second it also has the positions of the nodes that moved. A replay compares both, reports the first frame that differs and names a node that stands elsewhere:
 
 ```text
 The replay goes another way than the recording from frame 31 (0.517 s), node 'Main Camera' at <0, 1.65, 8.9> instead of <0, 1.65, 8.8>.

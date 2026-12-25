@@ -7,14 +7,18 @@ public sealed record SessionSettings
 {
     /// <summary>
     /// A file on the disk that gets every frame before the game runs it, so a crash leaves a recording up to the crash. Without
-    /// one the recording stays in memory. The browser has no files and ignores it.
+    /// one the recording stays in memory. The browser has no files and ignores it. When the disk is full, the recording ends and
+    /// the game goes on.
     /// </summary>
     public string? File { get; init; }
     /// <summary>Starts the scene over as the game begins it, instead of with the state of this moment.</summary>
     public bool FromStart { get; init; }
     /// <summary>Frames between two checksums. 1 finds the exact frame in which a replay goes another way; a larger number costs less.</summary>
     public int CheckInterval { get; init; } = 1;
-    /// <summary>The nodes the checksums cover, with everything below them. Empty for all nodes of the running scenes.</summary>
+    /// <summary>
+    /// The nodes the checksums cover, with everything below them. Empty for all nodes of the running scenes. The replay finds them
+    /// by their <see cref="Node.Id"/>, so a node that a script makes needs one that is the same each time.
+    /// </summary>
     public IReadOnlyList<Node> Check { get; init; } = [];
     /// <summary>The most memory a recording without a file takes. It ends there.</summary>
     public int MaxBytes { get; init; } = 64 << 20;
@@ -89,6 +93,8 @@ public sealed class PlaySession
     /// <summary>What is left of an older recording, which plays this one in place of a player.</summary>
     private SessionReader? _source;
     private bool _resumed;
+    /// <summary>The scripts of the game before this one hear that they end.</summary>
+    private bool _ending;
 
     internal PlaySession() { }
 
@@ -138,11 +144,15 @@ public sealed class PlaySession
     /// runs already ends.
     /// </summary>
     /// <exception cref="InvalidOperationException">Nothing here can start the game over.</exception>
+    /// <exception cref="IOException"><see cref="SessionSettings.File"/> cannot be written.</exception>
+    /// <exception cref="UnauthorizedAccessException"><see cref="SessionSettings.File"/> cannot be written.</exception>
     public void Record(SessionSettings? settings = null)
     {
         settings ??= new();
         settings.Validate();
         var stage = Host;
+        if (_ending) return;
+        if (settings.File is { } file && !OperatingSystem.IsBrowser()) Probe(file);
         _pending = () =>
         {
             var state = settings.FromStart ? null : stage.CaptureState();
@@ -156,9 +166,21 @@ public sealed class PlaySession
         };
     }
 
+    /// <summary>Tells the caller now, and not the frame that starts over, when a file cannot be written.</summary>
+    private void Probe(string file)
+    {
+        file = Path.GetFullPath(file);
+        // The recording that runs into this file ends before the next one begins.
+        if (string.Equals(_file?.Name, file, StringComparison.OrdinalIgnoreCase)) return;
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        var isNew = !File.Exists(file);
+        using (new FileStream(file, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read)) { }
+        if (isNew) File.Delete(file);
+    }
+
     /// <summary>
     /// Plays a recording from its start. The game reads the recorded input and saves until the end, and the player's again
-    /// after it. The player's own save files stay as they are.
+    /// after it. The player's own save files stay as they are, also after the end: a save fails there until the game starts over.
     /// </summary>
     /// <param name="startAt">Runs through the first seconds as fast as the computer can.</param>
     /// <exception cref="InvalidOperationException">Nothing here can start the game over.</exception>
@@ -167,6 +189,7 @@ public sealed class PlaySession
         ArgumentNullException.ThrowIfNull(recording);
         ArgumentOutOfRangeException.ThrowIfNegative(startAt);
         var stage = Host;
+        if (_ending) return;
         _pending = () =>
         {
             Stop();
@@ -178,6 +201,7 @@ public sealed class PlaySession
     /// <summary>Ends the recording, and returns it, or the replay, which returns null. The game goes on with the player's input.</summary>
     public SessionRecording? Stop()
     {
+        if (_ending) return null;
         _pending = null;
         switch (Tape)
         {
@@ -185,9 +209,10 @@ public sealed class PlaySession
                 writer.Dispose();
                 Tape = null;
                 _source = null;
-                Last = Take();
-                Log.Info(FormattableString.Invariant($"Session recorded: {Last.Duration:0.00} s, {Last.Frames} frames, {Last.Bytes / 1024.0:0.0} KB"));
                 AttachPlayer();
+                if (Take() is not { } recording) return null;
+                Last = recording;
+                Log.Info(FormattableString.Invariant($"Session recorded: {Last.Duration:0.00} s, {Last.Frames} frames, {Last.Bytes / 1024.0:0.0} KB"));
                 Recorded?.Invoke(Last);
                 return Last;
             case SessionReader:
@@ -201,12 +226,25 @@ public sealed class PlaySession
     public void Mark(string text)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        (Tape as SessionWriter)?.Mark(text);
+        if (!_ending) (Tape as SessionWriter)?.Mark(text);
     }
 
     private ISessionStage Host => Stage ?? throw new InvalidOperationException("Sessions need a player that can start the game over.");
 
     // For the host
+
+    /// <summary>
+    /// Ends the game that ran before a session, in <see cref="ISessionStage.Restart"/>. What its scripts ask of the session on their
+    /// way out would change the one that begins, and does nothing.
+    /// </summary>
+    internal void EndGame(Action end)
+    {
+        _ending = true;
+        try { end(); }
+        finally { _ending = false; }
+        // Its last random numbers are not those of the new game.
+        _random = null;
+    }
 
     /// <summary>Whether the replay still runs to where the viewer wants to start.</summary>
     internal bool Skipping => Tape is SessionReader && Seconds < (_branch?.At ?? StartAt);
@@ -359,11 +397,10 @@ public sealed class PlaySession
                 _mirror?.Flush();
                 delta = writer.BeginFrame(delta, blocks, width, height, _resumed);
                 (Resumed, _resumed) = (_resumed, false);
-                if (writer.Full)
-                {
-                    Log.Warning("The session recording has reached its size limit and ends here. Record into a file for a longer one.");
-                    Stop();
-                }
+                if (writer.Error is { } error) Log.Error($"The session recording ends here, because its file cannot be written. {error}");
+                else if (writer.Full) Log.Warning("The session recording has reached its size limit and ends here. Record into a file for a longer one.");
+                else return delta;
+                Stop();
                 return delta;
             default:
                 _mirror?.Flush();
@@ -388,6 +425,7 @@ public sealed class PlaySession
     {
         var reader = (SessionReader)Tape!;
         Tape = null;
+        reader.Storage.Close();
         _branch = null;
         Divergence = reader.Divergence;
         Result = new(finished, reader.Seconds, reader.Frame, Divergence);
@@ -404,14 +442,21 @@ public sealed class PlaySession
         _ended.Raise(Result);
     }
 
-    private SessionRecording Take()
+    /// <summary>What was recorded, or null when the disk gave up before a recording could be read back.</summary>
+    private SessionRecording? Take()
     {
-        var stream = (Stream?)_file ?? _memory!;
-        stream.Position = 0;
-        var recording = SessionRecording.Load(stream);
-        stream.Dispose();
+        using var stream = (Stream?)_file ?? _memory!;
         (_file, _memory) = (null, null);
-        return recording;
+        try
+        {
+            stream.Position = 0;
+            return SessionRecording.Load(stream);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException)
+        {
+            Log.Error($"The session recording cannot be read back. {error.Message}");
+            return null;
+        }
     }
 
     /// <summary>The running game threw <paramref name="error"/> and ends.</summary>

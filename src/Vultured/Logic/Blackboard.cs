@@ -173,6 +173,18 @@ public sealed class Blackboard
         if (entry.Default is not null) Write(entry.Name, entry.Default);
     }
 
+    /// <summary>The values, and of a node only whether there is one: a spawned node has another Id in each run.</summary>
+    internal void AddTo(SessionSum sum)
+    {
+        for (var index = 0; index < _count; index++)
+        {
+            ref var slot = ref _slots[index];
+            sum.Add((ulong)(uint)slot.Whole << 1 | (slot.Set ? 1u : 0u));
+            sum.Add(slot.Vector);
+            if (slot.Reference is string text) sum.Add(text);
+        }
+    }
+
     /// <summary>Puts back what the graph starts with.</summary>
     internal void Reset()
     {

@@ -180,6 +180,46 @@ public sealed class PlaySound : LogicTask
     public override void Released() => _source?.Dispose();
 }
 
+/// <summary>Starts a conversation of <see cref="AppServices.Dialogue"/> with the node as the one who talks. Another one that goes on ends.</summary>
+[LogicNode("Start dialogue", "Story", Description = "Starts a conversation with this node, and waits for its end if you want.")]
+public sealed class StartDialogue : LogicTask
+{
+    [Asset(AssetKind.Dialogue), Tooltip("Empty starts the one of the node's Dialogue component.")]
+    public string Dialogue = "";
+    [Tooltip("The node of the dialogue to begin at. Empty begins at its start.")]
+    public string At = "";
+    [Tooltip("Ends with the conversation, and ends it when the task is broken off. Otherwise the task succeeds at once.")]
+    public bool WaitForEnd = true;
+
+    private Conversation? _talk;
+
+    public override void Enter()
+    {
+        _talk = null;
+        try
+        {
+            _talk = Dialogue.Length == 0 && At.Length == 0 ? App.Dialogue.Start(Node)
+                : App.Dialogue.Start(Dialogue.Length > 0 ? Dialogue : Node.Components?.Dialogue?.Asset ?? "", At.Length > 0 ? At : null, Node, Node.Components?.Dialogue);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or KeyNotFoundException or UnauthorizedAccessException)
+        {
+            App.Problems.Report($"{Runner.Graph}: Start dialogue cannot start '{Dialogue}'. {error.Message}", Node);
+        }
+    }
+
+    public override LogicStatus Update(Time time) =>
+        _talk is null ? LogicStatus.Failed : WaitForEnd && !_talk.IsOver ? LogicStatus.Running : LogicStatus.Succeeded;
+
+    public override void Exit()
+    {
+        if (WaitForEnd && _talk is { IsOver: false } talk) talk.Stop();
+        _talk = null;
+    }
+
+    // A save keeps the variables of a conversation and not its line, so it begins again.
+    public override void Load(SaveSection state) => Enter();
+}
+
 /// <summary>What a <see cref="SetValue"/> task writes.</summary>
 public enum ValueSource
 {

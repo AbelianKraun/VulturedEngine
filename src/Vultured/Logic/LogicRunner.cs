@@ -44,6 +44,9 @@ public sealed class LogicRunner
     private bool _stepping;
     private bool _again;
     private bool _released;
+    // A start from the beginning keeps the blackboard until the first one.
+    private bool _begun;
+    private readonly List<LogicPart> _made = [];
 
     internal LogicRunner(SceneLogic logic, Node node, bool isTree)
     {
@@ -68,6 +71,10 @@ public sealed class LogicRunner
     public LogicStatus Status { get; private set; }
     /// <summary>Seconds of game time since the graph started.</summary>
     public double Seconds { get; private set; }
+    /// <summary>It began, or its component does not want it to.</summary>
+    internal bool Settled { get; set; }
+    private bool Waits => !Settled && _root is not null && Component is { AutoStart: true };
+    private LogicSettings? Component => IsTree ? Node.Components?.BehaviourTree : Node.Components?.StateMachine;
     /// <summary>Grows with every <see cref="Start"/>, which takes cooldowns back.</summary>
     internal int Runs { get; private set; }
 
@@ -116,13 +123,14 @@ public sealed class LogicRunner
         }
         End();
         if (_root is null) return;
-        if (Runs > 0)
+        if (_begun)
         {
             Blackboard.Reset();
             ApplyValues();
         }
-        _pending.Clear();
+        // What was sent while the graph waited to begin stays for its first step.
         _events.Clear();
+        (_begun, Settled) = (true, true);
         (IsRunning, Status, Seconds, _again) = (true, LogicStatus.Running, 0, false);
         Runs++;
         Guarded(static runner => runner._root!.Start());
@@ -135,11 +143,14 @@ public sealed class LogicRunner
         else End();
     }
 
-    /// <summary>Tells the graph that something happened. Transitions and conditions see the event in the next step, once.</summary>
+    /// <summary>
+    /// Tells the graph that something happened. Transitions and conditions see the event in the next step, once. A graph that
+    /// starts by itself hears in its first step what was sent before; one that is stopped hears nothing.
+    /// </summary>
     public void Send(string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        if (IsRunning || _stepping) _pending.Add(name);
+        if (IsRunning || _stepping || Waits) _pending.Add(name);
     }
 
     /// <summary>Whether <paramref name="name"/> was sent since the last step, for conditions of one's own.</summary>
@@ -149,6 +160,15 @@ public sealed class LogicRunner
 
     /// <summary>Every graph at work: the one of the component, then those its tasks run.</summary>
     internal IEnumerable<LogicExecutor> Executors => _root?.WithInner() ?? [];
+
+    /// <summary>Starts the graph if its component wants that, the first time the scene steps it.</summary>
+    internal void Begin()
+    {
+        if (Settled) return;
+        var start = Waits && !IsRunning;
+        Settled = true;
+        if (start) Start();
+    }
 
     // ---- What the scene does with it -----------------------------------------------------------------------------
 
@@ -161,11 +181,16 @@ public sealed class LogicRunner
         Blackboard = new(Node);
         if (graph is not { Length: > 0 }) return;
         try { _root = Make(graph, 0); }
-        catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or KeyNotFoundException or UnauthorizedAccessException)
+        catch (Exception error) when (error is not OutOfMemoryException)
         {
+            // Tasks of the project run code of their own in Created, so anything can come out of it.
+            if (error is not (IOException or InvalidDataException or ArgumentException or KeyNotFoundException or UnauthorizedAccessException)) Log.Failure(error);
             App.Problems.Report($"The graph '{graph}' cannot run. {error.Message}", Node, LogLevel.Error);
+            // The parts of an inner graph are in the list themselves.
+            foreach (var part in _made) if (part is not RunGraph) LogicExecutor.Release(part);
             return;
         }
+        finally { _made.Clear(); }
         ApplyValues();
     }
 
@@ -200,6 +225,7 @@ public sealed class LogicRunner
         else if (settings.Fields is { } fields) SetFields(part, fields);
         part.Runner = this;
         if (part is RunGraph inner) inner.Depth = depth;
+        _made.Add(part);
         part.Created();
         return (T)part;
     }
@@ -208,8 +234,7 @@ public sealed class LogicRunner
 
     private void ApplyValues()
     {
-        var settings = IsTree ? (LogicSettings?)Node.Components?.BehaviourTree : Node.Components?.StateMachine;
-        if (settings?.Values is not { } values) return;
+        if (Component?.Values is not { } values) return;
         foreach (var (name, value) in values)
         {
             try { Blackboard.Write(name, value); }
@@ -240,6 +265,7 @@ public sealed class LogicRunner
                 return;
             }
             (runner.IsRunning, runner.Status) = (false, status);
+            runner._pending.Clear();
         });
         _events.Clear();
     }
@@ -301,6 +327,15 @@ public sealed class LogicRunner
         Changed?.Invoke(change);
     }
 
+    /// <summary>Where the graph is and what its blackboard holds, for a session that looks for a difference.</summary>
+    internal void AddTo(SessionSum sum)
+    {
+        sum.Add((IsRunning ? 1ul : 0) | (ulong)Status << 1);
+        sum.Add((ulong)_changes);
+        sum.Add(ActiveState);
+        Blackboard.AddTo(sum);
+    }
+
     // ---- Save games ----------------------------------------------------------------------------------------------
 
     internal JsonObject WriteState()
@@ -309,6 +344,7 @@ public sealed class LogicRunner
         foreach (var name in Blackboard.Names) values[name] = Blackboard.Read(name);
         var state = new JsonObject { ["graph"] = Graph, ["running"] = IsRunning, ["paused"] = IsPaused, ["status"] = Status.ToString(), ["seconds"] = Seconds, ["values"] = values };
         if (_again) state["again"] = true;
+        if (Waits) state["waiting"] = true;
         if (_pending.Count > 0) state["events"] = new JsonArray([.. _pending.Select(name => (JsonNode)name)]);
         if (IsRunning && !_again && _root is { } root) state["at"] = root.Write();
         return state;
@@ -317,13 +353,16 @@ public sealed class LogicRunner
     /// <summary>Goes on where <see cref="WriteState"/> was. One that no longer fits the graph begins from the start with the saved values.</summary>
     internal void ReadState(JsonObject state)
     {
-        End();
         if (_root is null) return;
         if ((string?)state["graph"] != Graph)
         {
             Log.Warning($"Node '{Node.Name}': the saved state of the graph '{state["graph"]}' is ignored because the node runs '{Graph}'.");
             return;
         }
+        End();
+        // It was saved before its first step, so it still begins by itself, with the values it had.
+        Settled = (bool?)state["waiting"] != true;
+        _begun = Settled;
         Blackboard.Reset();
         if (state["values"] is JsonObject values)
             foreach (var (name, value) in values)
@@ -403,11 +442,13 @@ internal abstract class LogicExecutor(LogicRunner runner, string key, int depth,
 
     public void Release()
     {
-        foreach (var part in Parts)
-        {
-            try { part.Released(); }
-            catch (Exception error) when (error is not OutOfMemoryException) { Log.Failure(error); }
-        }
+        foreach (var part in Parts) Release(part);
+    }
+
+    internal static void Release(LogicPart part)
+    {
+        try { part.Released(); }
+        catch (Exception error) when (error is not OutOfMemoryException) { Log.Failure(error); }
     }
 
     public IEnumerable<LogicExecutor> WithInner() =>

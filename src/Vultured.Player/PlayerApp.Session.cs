@@ -28,7 +28,7 @@ internal partial class PlayerApp
     void ISessionStage.Restart(SessionStart start)
     {
         _startupLoad = null;
-        _player.Dispose();
+        Session.EndGame(_player.Dispose);
         EnterSession();
         _player = _createPlayer();
         _player.Start(start);

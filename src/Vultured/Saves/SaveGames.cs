@@ -39,7 +39,7 @@ internal sealed record SaveHost(SaveGames Games, string? Scene = null, bool Addi
 public sealed class SaveGames
 {
     internal const string Folder = "saves/";
-    private const string SettingsName = "settings";
+    internal const string SettingsName = "settings";
     /// <summary>Changed settings wait this long, so dragging a volume slider does not write a file every frame.</summary>
     private const double SettingsDelay = 0.5;
 

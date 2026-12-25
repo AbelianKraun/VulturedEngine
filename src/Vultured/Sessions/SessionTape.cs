@@ -66,7 +66,7 @@ internal sealed class SessionWriter : SessionTape
     {
         (_to, _limit) = (to, limit);
         Storage = saves(Add);
-        to.Write(SessionRecording.WriteStart(start));
+        Put(SessionRecording.WriteStart(start));
         foreach (var step in input.Held()) _steps.Add(new SessionRecord.Input(step));
         input.Stepped = step => _steps.Add(new SessionRecord.Input(step));
     }
@@ -74,6 +74,8 @@ internal sealed class SessionWriter : SessionTape
     public override SessionStorage Storage { get; }
     /// <summary>The recording has reached its limit.</summary>
     public bool Full { get; private set; }
+    /// <summary>Why the recording cannot be written any more, or null.</summary>
+    public string? Error { get; private set; }
 
     /// <summary>Begins a frame and returns its length as the recording has it, which the game must use.</summary>
     public double BeginFrame(double delta, SessionBlocks blocks, int width, int height, bool resumed)
@@ -123,15 +125,26 @@ internal sealed class SessionWriter : SessionTape
 
     private void Flush()
     {
-        if (_closed) return;
+        if (_closed || Error is not null) return;
         if (_limit > 0 && _to.Position + _buffer.Count > _limit)
         {
             Full = true;
             return;
         }
-        _to.Write(_buffer.Bytes);
-        _to.Flush();
+        Put(_buffer.Bytes);
         _buffer.Clear();
+    }
+
+    /// <summary>A full disk must not end the game that is recorded.</summary>
+    private void Put(ReadOnlySpan<byte> bytes)
+    {
+        if (Error is not null) return;
+        try
+        {
+            _to.Write(bytes);
+            _to.Flush();
+        }
+        catch (IOException error) { Error = error.Message; }
     }
 
     public override void Dispose()
@@ -140,8 +153,7 @@ internal sealed class SessionWriter : SessionTape
         Input.Stepped = null;
         if (Full) _buffer.Clear();
         Add(new SessionRecord.End());
-        _to.Write(_buffer.Bytes);
-        _to.Flush();
+        Put(_buffer.Bytes);
         _closed = true;
     }
 }
@@ -151,6 +163,8 @@ internal sealed class SessionReader : SessionTape
 {
     private readonly SessionCursor _entries;
     private readonly Action<SessionDivergence> _diverged;
+    /// <summary>A checked node that is missing was named.</summary>
+    private bool _named;
 
     public SessionReader(SessionRecording recording, ScriptedInput input, Action<SessionDivergence> diverged) : base(recording.Start, input)
     {
@@ -211,6 +225,11 @@ internal sealed class SessionReader : SessionTape
         if (_entries.Peek() is not SessionRecord.Check check) return;
         _entries.Next();
         var sum = State.Sum(scenes);
+        if (!_named && State.Missing is { } missing)
+        {
+            _named = true;
+            Log.Warning($"The recording checks the node {missing}, which is not here. A node that a script makes needs an Id of its own that is the same each time.");
+        }
         if (Divergence is null && sum != check.Sum)
         {
             Divergence = new(Frame, Seconds, check.Sum, sum);

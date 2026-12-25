@@ -328,6 +328,22 @@ public sealed class CharacterRagdollTests : IDisposable
         }
     }
 
+    /// <summary>A ragdoll moves the bones of its model, which a scene does not count among its nodes.</summary>
+    [PhysXFact]
+    public void The_checksum_of_a_session_knows_where_its_bodies_are()
+    {
+        var node = Character();
+        Run(3);
+        App.GetCharacterRagdoll(node)!.Fall();
+        Run(2);
+        var sums = new SessionSum([]);
+        var before = sums.Sum([App]);
+        Assert.Equal(before, sums.Sum([App]));
+        var hand = App.GetCharacterRagdoll(node)!.GetBody("LowerArm.L")!;
+        hand.SetPose(hand.Position + new Vector3(0, 1e-3f, 0), hand.Rotation);
+        Assert.NotEqual(before, sums.Sum([App]));
+    }
+
     [PhysXFact]
     public void An_explosion_knocks_it_over_and_throws_it_as_one()
     {

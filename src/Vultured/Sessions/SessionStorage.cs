@@ -3,12 +3,14 @@ namespace Vultured;
 /// <summary>
 /// The save files of a recorded or replayed session. What the game reads comes from memory after the first time, so a write
 /// that is still on its way to the disk changes nothing. A recording keeps those first readings, and its replay has no
-/// other files: it neither sees nor touches the saves of whoever plays it.
+/// other files: it neither sees nor touches the saves of whoever plays it. The game can go on after a replay, from a state
+/// that is not the player's, and a save fails there instead of vanishing with the memory.
 /// </summary>
 internal sealed class SessionStorage : ISaveStorage
 {
     private readonly ISaveStorage? _files;
     private readonly Action<SessionRecord>? _record;
+    private bool _closed;
     private readonly Dictionary<string, string?> _texts = new(StringComparer.Ordinal);
     private readonly Dictionary<string, HashSet<string>> _folders = new(StringComparer.Ordinal);
 #if !VULTURED_BROWSER
@@ -31,6 +33,16 @@ internal sealed class SessionStorage : ISaveStorage
     {
         _record = record;
         _files = new Snapshot(other);
+    }
+
+    /// <summary>The replay is over.</summary>
+    public void Close() => _closed = true;
+
+    private void CheckOpen(string name)
+    {
+        // The settings of the replayed game are written a moment after they change, which can be after the end. Nobody asked for that.
+        if (_closed && name != SaveGames.SettingsName)
+            throw new IOException("The game goes on after a replay, which leaves the player's saves alone. Start the game over to save.");
     }
 
     public string Location => _files?.Location ?? "the session recording";
@@ -61,6 +73,7 @@ internal sealed class SessionStorage : ISaveStorage
 
     public void Write(string name, string text)
     {
+        CheckOpen(name);
         _texts[name] = text;
         if (FolderOf(name) is { } folder && _folders.TryGetValue(folder, out var names)) names.Add(name[folder.Length..]);
         Later(() => _files!.Write(name, text), name);
@@ -68,6 +81,7 @@ internal sealed class SessionStorage : ISaveStorage
 
     public bool Delete(string name)
     {
+        CheckOpen(name);
         var existed = FolderOf(name) is { } folder ? Folder(folder).Remove(name[folder.Length..]) : Read(name) is not null;
         _texts[name] = null;
         Later(() => _files!.Delete(name), name);

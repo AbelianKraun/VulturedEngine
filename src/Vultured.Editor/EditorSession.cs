@@ -20,7 +20,8 @@ internal sealed partial class EditorApp : ISessionStage
     private double? _pauseAt;
 
     /// <summary>A file for the first recording of this run, given on the command line.</summary>
-    public string? SessionFile { get; init => _recordPlay = (field = value) is not null; }
+    public string? SessionFile { init => _recordPlay = (_sessionFile = value) is not null; }
+    private string? _sessionFile;
 
     internal override bool SessionFollowsFrames => false;
 
@@ -51,7 +52,7 @@ internal sealed partial class EditorApp : ISessionStage
         CommitTransformDrag();
         var before = _play!;
         _play = null;
-        before.Dispose();
+        Session.EndGame(before.Dispose);
         EnterSession();
         _playClock = new PlayClock(start.FixedStep);
         _play = _playedGame!.Create();
@@ -75,8 +76,16 @@ internal sealed partial class EditorApp : ISessionStage
             _pauseAt = next.At > 0 ? next.At : null;
             _playClock = new PlayClock(next.Recording.Start.FixedStep);
         }
-        else if (_recordPlay) Session.BeginRecording(((ISessionStage)this).Describe(), SessionFile ?? SessionFiles.New(_project, _sceneName));
+        else if (_recordPlay) Session.BeginRecording(((ISessionStage)this).Describe(), TakeSessionFile() ?? SessionFiles.New(_project, _sceneName));
         EnterSession();
+    }
+
+    /// <summary>The file of <c>--record</c>, which holds the first Play and not the last.</summary>
+    private string? TakeSessionFile()
+    {
+        var file = _sessionFile;
+        _sessionFile = null;
+        return file;
     }
 
     /// <summary>Before the game of Play goes.</summary>
@@ -126,6 +135,8 @@ internal sealed partial class EditorApp : ISessionStage
         if (Session.State == PlaySessionState.Idle)
         {
             AdvanceSession(Time.Delta, width, height);
+            // Also after a session that a script or the panel ended early.
+            clock.Time.FixedStep = Time.FixedStep;
             return clock.Advance(Time.Delta);
         }
         if (clock.Advance(Time.Delta, seconds => AdvanceSession(seconds, width, height))) return true;

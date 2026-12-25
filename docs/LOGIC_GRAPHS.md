@@ -78,6 +78,7 @@ The tree starts again in the next step after it ends. Turn **Loop** off on the c
 | **Play animation** | Plays a clip or a blend space of the Animator |
 | **Set animator parameter** | Sets a number, a bool or a trigger of an [animator controller](ANIMATOR_CONTROLLER.md) |
 | **Play sound** | Plays a sound at the node or without a place |
+| **Start dialogue** | Starts a [dialogue](DIALOGUE.md) with the node, or the one of its **Dialogue** component, and can wait for its end |
 | **Set value** | Writes, counts, copies or empties a value of the blackboard |
 | **Send event** | Sends an event to the graphs and scripts of this node or another |
 | **Run graph** | Runs another state machine or behaviour tree as a part of this one |
@@ -148,7 +149,7 @@ public sealed class Alarm : Behaviour
 `App.GetStateMachine(node)` and `App.GetBehaviourTree(node)` return the `LogicRunner` of the component:
 
 - `Start()`, `Stop()` and `IsPaused`. `Start` begins from the start, with the blackboard as the component gives it.
-- `Send(name)`. The graph sees the event in the next step, once.
+- `Send(name)`. The graph sees the event in the next step, once. A graph that starts by itself hears in its first step what was sent before. A stopped graph hears nothing.
 - `Blackboard.Get<T>`, `Set`, `Clear`, `IsSet` and `Changed`
 - `ActiveState` and `StateSeconds` of a state machine, `RunningNodes` of a tree, and `IsIn(name)` for both
 - `Status`, `Seconds`, `History` with the last 32 changes, and the event `Changed`

@@ -13,6 +13,10 @@ public sealed class PlaySessionTests : IDisposable
     {
         public int Kicks;
         public static Func<float> Extra = () => 0;
+        public static Action<Kicker>? EveryFrame;
+        public static Action<Kicker>? Ending;
+
+        public override void Stop() => Ending?.Invoke(this);
 
         public override void FixedUpdate(Time time)
         {
@@ -21,6 +25,7 @@ public sealed class PlaySessionTests : IDisposable
 
         public override void Update(Time time)
         {
+            EveryFrame?.Invoke(this);
             if (!App.Input.Action("Kick").Pressed) return;
             Kicks++;
             App.GetBody(Node)!.ApplyImpulse(new(App.Random.NextSingle() * 4 - 2 + Extra(), 6, App.Random.NextSingle()));
@@ -78,7 +83,11 @@ public sealed class PlaySessionTests : IDisposable
             _actions = new(Session.Input ?? Live, map);
             _runtime = new(null!, scene, null, new() { Saves = new(_games), Input = _actions, AssetPath = key => Path.Combine(_folder, key) }, isolatedWidgets: true, sharedScripts: _scripts);
             App.Session = Session;
+            Arrange?.Invoke(App);
         }
+
+        /// <summary>What every game of this session gets before its first frame.</summary>
+        public Action<AppServices>? Arrange { get; set; }
 
         private static Node Body(string name, Vector3 position, BodySettings body, int id, params string[] scripts)
         {
@@ -96,7 +105,7 @@ public sealed class PlaySessionTests : IDisposable
 
         void ISessionStage.Restart(SessionStart start)
         {
-            End();
+            Session.EndGame(End);
             Create();
             if (start.State is not { } state) return;
             _actions.GoOn();
@@ -152,7 +161,7 @@ public sealed class PlaySessionTests : IDisposable
 
     public PlaySessionTests()
     {
-        Kicker.Extra = () => 0;
+        (Kicker.Extra, Kicker.EveryFrame, Kicker.Ending) = (() => 0, null, null);
         _game = new(_folder);
     }
 
@@ -312,6 +321,144 @@ public sealed class PlaySessionTests : IDisposable
         _game.Frames(90);
         SessionStorage.Flush();
         Assert.Contains("42", _game.Files.Read("settings"));
+        // What the replayed game has is not the player's progress, and a save says so instead of being lost.
+        Assert.ThrowsAny<IOException>(() => _game.App.Saves.Save("one").GetAwaiter().GetResult());
+        Assert.Empty(_game.Files.List("saves/"));
+        _game.Session.Record(new() { FromStart = true });
+        _game.Frames(2);
+        _game.App.Saves.Save("one").GetAwaiter().GetResult();
+        _game.Session.Stop();
+        SessionStorage.Flush();
+        Assert.NotEmpty(_game.Files.List("saves/"));
+    }
+
+    [PhysXFact]
+    public void What_the_scripts_do_when_their_game_ends_leaves_the_next_session_alone()
+    {
+        Kicker.Ending = kicker =>
+        {
+            kicker.App.Session.Mark("the end");
+            kicker.App.Random.Next();
+            kicker.App.Session.Stop();
+            kicker.App.Session.Record();
+        };
+        var numbers = new List<int>();
+        Kicker.EveryFrame = kicker => numbers.Add(kicker.App.Random.Next());
+        var recording = Record();
+        Assert.Empty(recording.Marks);
+        Assert.True(recording.Frames > 200, $"{recording.Frames} frames");
+        int[] drawn = [.. numbers.TakeLast((int)recording.Frames)];
+        numbers.Clear();
+        _game.Session.Replay(recording);
+        Assert.True(_game.Finish().Matches);
+        Assert.Equal(drawn, numbers.Take(drawn.Length));
+        Kicker.Ending = null;
+    }
+
+    [PhysXFact]
+    public void A_file_that_cannot_be_written_is_the_callers_problem_and_a_full_disk_ends_the_recording_and_not_the_game()
+    {
+        var taken = Directory.CreateDirectory(Path.Combine(_folder, "taken.session")).FullName;
+        Assert.ThrowsAny<Exception>(() => _game.Session.Record(new() { File = taken }));
+        _game.Frames(2);
+        Assert.Equal(PlaySessionState.Idle, _game.Session.State);
+
+        using var input = new ScriptedInput("", null, reportGamepad: false);
+        using var disk = new FullDisk(600);
+        using var writer = new SessionWriter(new() { Game = "Test", Scene = "Yard" }, input, disk, 0, add => new(_game.Files, add));
+        for (var frame = 0; frame < 500; frame++) writer.BeginFrame(0.016, SessionBlocks.None, 640, 360, false);
+        Assert.Contains("full", writer.Error);
+        writer.Dispose();
+    }
+
+    private sealed class FullDisk(int size) : MemoryStream
+    {
+        public override void Write(ReadOnlySpan<byte> bytes)
+        {
+            if (Position + bytes.Length > size) throw new IOException("The disk is full.");
+            base.Write(bytes);
+        }
+    }
+
+    [PhysXFact]
+    public void A_checked_node_that_the_replay_lacks_is_a_divergence()
+    {
+        Node? made = null;
+        var id = Guid.NewGuid();
+        _game.Arrange = app => app.Spawn(made = new Node("Made") { Id = id });
+        _game.Frames(1);
+        _game.Session.Record(new() { FromStart = true });
+        _game.Frame();
+        _game.Session.Record(new() { FromStart = true, Check = [made!] });
+        _game.Frames(20);
+        var recording = _game.Session.Stop()!;
+        _game.Session.Replay(recording);
+        Assert.True(_game.Finish().Matches);
+        id = Guid.NewGuid();
+        _game.Session.Replay(recording);
+        Assert.Equal(1, _game.Finish().Divergence!.Frame);
+    }
+
+    [PhysXFact]
+    public void A_replay_compares_the_blackboards_and_states_of_graphs()
+    {
+        var luck = 0;
+        _game.Arrange = app =>
+        {
+            app.RegisterGraph("mood", new Vultured.Logic.StateMachineGraph
+            {
+                Blackboard = [new("luck", Vultured.Logic.BlackboardType.Float), new("word", Vultured.Logic.BlackboardType.Text)],
+                Machine = new() { States = [new("Calm"), new("Angry")], Transitions = [new("Calm", "Angry") { Event = "kick" }] },
+            });
+            var ball = app.SceneRoot.Children.First(node => node.Name == "Ball");
+            ball.Components = ball.Components! with { StateMachine = new() { Graph = "mood" } };
+        };
+        Kicker.EveryFrame = kicker =>
+        {
+            var graph = kicker.App.GetStateMachine(kicker.Node)!;
+            graph.Blackboard.Set("luck", kicker.App.Random.NextSingle());
+            graph.Blackboard.Set("word", $"kick {kicker.Kicks}");
+            if (kicker.Kicks > luck) graph.Send("kick");
+        };
+        var recording = Record();
+        Assert.Equal("Angry", _game.App.GetStateMachine(_game.Ball)!.ActiveState);
+        _game.Session.Replay(recording);
+        Assert.True(_game.Finish().Matches);
+
+        // No node moves otherwise, only the state changes a kick later.
+        luck = 1;
+        _game.Session.Replay(recording);
+        Assert.False(_game.Finish().Matches);
+        luck = 0;
+        var update = Kicker.EveryFrame;
+        Kicker.EveryFrame = kicker =>
+        {
+            update(kicker);
+            kicker.App.GetStateMachine(kicker.Node)!.Blackboard.Set("word", "other");
+        };
+        _game.Session.Replay(recording);
+        Assert.False(_game.Finish().Matches);
+    }
+
+    [Fact]
+    public void The_window_is_the_players_again_after_a_replay()
+    {
+        var session = _game.Session;
+        var window = new DetachedWindow { Request = new() { Mode = WindowMode.Borderless, Resolution = new(1920, 1080) } };
+        using var input = new ScriptedInput("", null, reportGamepad: false);
+        using var file = new MemoryStream();
+        var start = new SessionStart { Game = "Test", Scene = "Yard", Width = 640, Height = 360, Platform = PlaySession.Platform };
+        using (var writer = new SessionWriter(start, input, file, 0, add => new(_game.Files, add))) writer.BeginFrame(0.016, SessionBlocks.None, 640, 360, false);
+        file.Position = 0;
+        session.BeginReplay(SessionRecording.Load(file));
+        var seen = new SessionWindow(session, window);
+        Assert.Equal(new Vector2(640, 360), seen.Size);
+        seen.Request = seen.Request with { Mode = WindowMode.Windowed, Resolution = new(320, 180) };
+        Assert.Equal(WindowMode.Borderless, window.Request.Mode);
+        session.Stop();
+        Assert.Equal((new Vector2(1920, 1080), WindowMode.Borderless), (seen.Size, seen.Mode));
+        seen.Request = seen.Request with { Mode = WindowMode.Windowed };
+        Assert.Equal(WindowMode.Windowed, window.Request.Mode);
     }
 
     [PhysXFact]
