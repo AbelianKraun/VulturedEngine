@@ -39,17 +39,16 @@ internal sealed partial class EditorApp
         }
     }
 
-    private (string Key, DateTime Written, DialogueAsset? Dialogue, IReadOnlyList<DialogueProblem> Problems, SubtitleTrack? Track)? _story;
+    private readonly Dictionary<string, (string Key, DateTime Written, DialogueAsset? Dialogue, IReadOnlyList<DialogueProblem> Problems, SubtitleTrack? Track)> _stories = [];
 
-    /// <summary>The dialogue or the subtitles in a file, read again only when the file was written or another is asked for.</summary>
+    /// <summary>The dialogue or the subtitles in a file, read again only when the file was written.</summary>
     private (string Key, DateTime Written, DialogueAsset? Dialogue, IReadOnlyList<DialogueProblem> Problems, SubtitleTrack? Track) ReadStory(string key)
     {
         var written = File.GetLastWriteTimeUtc(_assets.TextureFile(key));
-        if (_story is { } known && known.Key == key && known.Written == written) return known;
+        if (_stories.TryGetValue(key, out var known) && known.Written == written) return known;
         var story = ProjectAssets.IsDialogue(key) ? (key, written, _assets.ReadDialogue(key, out var problems), problems, null)
             : (key, written, (DialogueAsset?)null, (IReadOnlyList<DialogueProblem>)[], (SubtitleTrack?)_assets.ReadSubtitles(key));
-        _story = story;
-        return story;
+        return _stories[key] = story;
     }
 
     private bool PickDialogueNode(string label, string? asset, ref string? value)

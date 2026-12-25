@@ -44,6 +44,8 @@ internal sealed partial class EditorApp
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             _keepPreferences = true;
+            // The layout has a file of its own, which must not be reset for this.
+            _preferences = new() { LayoutVersion = EditorDock.LayoutVersion };
             Report($"Could not read the preferences, so changes to them are not saved: {error.Message}", error: true);
         }
         _hierarchyOpen = _preferences.HierarchyOpen;

@@ -10,7 +10,7 @@ internal sealed partial class EditorApp
     private Vector2 _guiPreviewSize = new(1280, 720);
     private readonly SceneNodeList _widgetNodes = new(node => node.Components?.Widget is not null);
     private (Vector2 Size, bool Light, int Texts) _guiPreviewLook;
-    private (Node Node, UiWidgetSettings Settings, string Name, bool Visible, Texture? Image, Texture? Skin)[] _guiPreviewParts = [];
+    private (Node Node, Node? Holder, UiWidgetSettings Settings, string Name, bool Visible, Texture? Image, Texture? Skin)[] _guiPreviewParts = [];
     private Dictionary<Node, Widget> _guiPreview = [];
 
     private void DrawGuiLayout()
@@ -22,24 +22,31 @@ internal sealed partial class EditorApp
         finally { EditorWidgets.EndPanel(); }
     }
 
-    /// <summary>The widgets of the scene laid out at the preview size, made again when one of them, the size, the theme or the texts change.</summary>
+    /// <summary>The widgets of the scene laid out at the preview size, made again when one of them, what holds it, the size, the theme or the texts change.</summary>
     private Dictionary<Node, Widget> PreviewWidgets()
     {
         var look = (_guiPreviewSize, _editScene.LightUiTheme, _previewTextsVersion);
         var parts = _widgetNodes.Of(_editScene, SceneVersion).Select(node =>
         {
             var settings = node.Components!.Widget!;
-            return (node, settings, node.Name, node.VisibleInHierarchy, Resolve(settings.Image), Resolve(settings.Skin));
+            return (node, HolderOf(node), settings, node.Name, node.VisibleInHierarchy, Resolve(settings.Image), Resolve(settings.Skin));
         }).ToArray();
         if (look == _guiPreviewLook && parts.SequenceEqual(_guiPreviewParts)) return _guiPreview;
         (_guiPreviewLook, _guiPreviewParts, _guiPreview) = (look, parts, []);
         var preview = new Gui(Gui.Font, _editScene.LightUiTheme ? Theme.Light() : Theme.Dark());
-        foreach (var (node, settings, _, _, _, _) in parts)
+        foreach (var (node, _, settings, _, _, _, _) in parts)
             SceneWidgets.Attach(node, SceneWidgets.Create(node, settings, Resolve, texts: _previewTexts), preview.Root, _guiPreview);
         preview.Update(new GuiInput(), _guiPreviewSize, 0);
         return _guiPreview;
 
         Texture? Resolve(string? key) => key is null ? null : _graphics.ResolveTexture(key);
+
+        static Node? HolderOf(Node node)
+        {
+            var holder = node.Parent;
+            while (holder is not null && holder.Components?.Widget is null) holder = holder.Parent;
+            return holder;
+        }
     }
 
     private void DrawGuiLayoutContent()
