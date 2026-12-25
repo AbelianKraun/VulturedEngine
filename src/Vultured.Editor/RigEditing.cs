@@ -317,14 +317,16 @@ internal static class RigEditing
         };
     }
 
-    /// <summary>Moves a part by places in the list, which is the drawing order from back to front.</summary>
+    /// <summary>Moves a part by places in the list, which is the drawing order from back to front. Returns the same rig at the end of the list.</summary>
     public static SpriteRigAsset MovePart(SpriteRigAsset rig, string name, int places)
     {
         var from = PartIndex(rig, name);
+        var to = Math.Clamp(from + places, 0, rig.Parts.Length - 1);
+        if (to == from) return rig;
         var parts = rig.Parts.ToList();
         var part = parts[from];
         parts.RemoveAt(from);
-        parts.Insert(Math.Clamp(from + places, 0, parts.Count), part);
+        parts.Insert(to, part);
         return rig with { Parts = [.. parts] };
     }
 
@@ -545,6 +547,33 @@ internal static class RigEditing
         });
     }
 
+    /// <summary>
+    /// Stores posed bones at a time of a clip, as one change: the tracks given, or for none the whole pose of each bone, with its
+    /// scale only where the pose changes it.
+    /// </summary>
+    /// <param name="moved">The loose values of bones, over what the clip shows.</param>
+    public static SpriteRigAsset KeyPose(SpriteRigAsset rig, string clip, float time, IReadOnlyDictionary<string, BoneValues> moved, IEnumerable<string> bones, params ReadOnlySpan<RigTrack> tracks)
+    {
+        var (pose, before) = (Pose(rig, clip, time, moved), Pose(rig, clip, time));
+        foreach (var bone in bones)
+        {
+            var index = BoneIndex(rig, bone);
+            var values = Values(pose, index);
+            RigTrack[] whole = Same(values.Scale, Values(before, index).Scale) ? [RigTrack.Rotation, RigTrack.Position] : [RigTrack.Rotation, RigTrack.Position, RigTrack.Scale];
+            rig = KeyBone(rig, clip, time, bone, values, tracks.Length == 0 ? whole : tracks);
+        }
+        return rig;
+    }
+
+    /// <summary>Whether a clip shows a bone with these values at a time, so that they need no key.</summary>
+    public static bool Shows(SpriteRigAsset rig, string clip, float time, string bone, BoneValues values)
+    {
+        var shown = Values(Pose(rig, clip, time), BoneIndex(rig, bone));
+        return Same(shown.Position, values.Position) && Same(shown.Scale, values.Scale) && MathF.Abs(MathF.IEEERemainder(shown.Angle - values.Angle, 360)) < 0.01f;
+    }
+
+    private static bool Same(Vector2 a, Vector2 b) => Vector2.Distance(a, b) < 1e-4f;
+
     /// <summary>Stores the sprite or the order of a part from a time of a clip on.</summary>
     public static SpriteRigAsset KeyPart(SpriteRigAsset rig, string clip, float time, string part, Func<RigPartTrack2D, RigPartTrack2D> put)
     {
@@ -601,11 +630,12 @@ internal static class RigEditing
         if (clip.Events.Length > 0) yield return (new(RigTrack.Event, ""), [.. clip.Events.Select(marker => marker.Time)]);
     }
 
-    /// <summary>Moves keys by <paramref name="shift"/> seconds, or removes them for null. They replace the keys they land on, and stop at 0 together.</summary>
+    /// <summary>Moves keys by <paramref name="shift"/> seconds, or removes them for null. They replace the keys they land on, and stop at 0 together. Returns the same rig when nothing changes.</summary>
     public static SpriteRigAsset EditKeys(SpriteRigAsset rig, string clip, IReadOnlyCollection<(RigRow Row, float Time)> keys, float? shift)
     {
         if (keys.Count == 0) return rig;
         if (shift is { } wanted) shift = MathF.Max(wanted, -keys.Min(key => key.Time));
+        if (shift == 0 || !Rows(rig, rig.Clips[ClipIndex(rig, clip)]).Any(row => row.Times.Any(time => Chosen(row.Row, time)))) return rig;
         return SetClip(rig, clip, found => found with
         {
             Bones = [.. found.Bones.Select(track => track with

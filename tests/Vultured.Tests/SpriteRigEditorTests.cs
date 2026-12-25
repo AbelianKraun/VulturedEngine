@@ -136,6 +136,39 @@ public sealed class SpriteRigEditorTests : IDisposable
     }
 
     [Fact]
+    public void Keying_a_pose_stores_all_that_it_changes_and_says_what_is_still_loose()
+    {
+        var rig = Arm();
+        BoneValues Rest(string bone) => RigEditing.Values(RigEditing.Pose(rig, "Wave", 0.5f), RigEditing.BoneIndex(rig, bone));
+        var moved = new Dictionary<string, BoneValues>
+        {
+            ["Lower"] = Rest("Lower") with { Angle = 20, Scale = new(2, 2) }, ["Hand"] = Rest("Hand") with { Position = new(3, 1) },
+        };
+
+        var turned = RigEditing.KeyPose(rig, "Wave", 0.5f, moved, ["Lower"], RigTrack.Rotation);
+        Assert.False(RigEditing.Shows(turned, "Wave", 0.5f, "Lower", moved["Lower"]));
+
+        var keyed = RigEditing.KeyPose(rig, "Wave", 0.5f, moved, moved.Keys);
+        Assert.All(moved, bone => Assert.True(RigEditing.Shows(keyed, "Wave", 0.5f, bone.Key, bone.Value)));
+        Assert.Equal([1, 0], keyed.Clips[0].Bones.Select(track => track.Scale.Length));
+        keyed.Validate();
+    }
+
+    [Fact]
+    public void Edits_that_change_nothing_return_the_same_rig()
+    {
+        var rig = Arm();
+        (RigRow, float)[] keys = [(new(RigTrack.Rotation, "Lower"), 0f)];
+        Assert.Same(rig, RigEditing.MovePart(rig, "Fist", 1));
+        Assert.Same(rig, RigEditing.MovePart(rig, "Arm", -1));
+        Assert.Same(rig, RigEditing.EditKeys(rig, "Wave", keys, 0));
+        // Keys stop at 0, so this one cannot go.
+        Assert.Same(rig, RigEditing.EditKeys(rig, "Wave", keys, -1));
+        Assert.Same(rig, RigEditing.EditKeys(rig, "Wave", [(new(RigTrack.Scale, "Hand"), 0.5f)], null));
+        Assert.Equal(["Fist", "Arm"], RigEditing.MovePart(rig, "Fist", -1).Parts.Select(part => part.Name));
+    }
+
+    [Fact]
     public void A_mesh_for_a_part_that_shows_nothing_needs_the_name_of_an_image()
     {
         var rig = RigEditing.SetPart(Arm(), "Arm", part => part with { Sprite = null });
