@@ -392,6 +392,7 @@ internal static partial class EditorWidgets
 
     private static void OutlineActiveField()
     {
+        NoteBegun();
         if (ImGui.IsItemActive())
             ImGui.GetWindowDrawList().AddRect(ImGui.GetItemRectMin(), ImGui.GetItemRectMax(),
                 ImGui.GetColorU32(ImGuiCol.NavCursor), ImGui.GetStyle().FrameRounding, ImDrawFlags.None, Scale);

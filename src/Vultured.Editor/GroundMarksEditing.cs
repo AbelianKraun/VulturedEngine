@@ -30,7 +30,7 @@ internal sealed partial class EditorApp
         ImGui.SeparatorText("Snow of the weather");
         var snow = DrawSurfaceMarks(settings.Snow);
         // Dragging one field is one step of undo.
-        if (snow != settings.Snow) Try(() => MutateSettings("Change ground marks", () => Set(settings with { Snow = snow }), mergeUndo: ImGui.IsAnyItemActive()));
+        if (snow != settings.Snow) Try(() => MutateSettings("Change ground marks", () => Set(settings with { Snow = snow }), mergeUndo: EditorWidgets.ContinuesEdit()));
 
         void Set(GroundMarkSettings changed) => _editScene.GroundMarks.Settings = changed;
         void Check(string label, bool value, Func<bool, GroundMarkSettings> change)

@@ -71,7 +71,7 @@ internal sealed partial class EditorApp
 
         // Dragging one field is one step of undo.
         void Set(WeatherSchedule? changed) =>
-            Try(() => MutateSettings("Change weather schedule", () => _editScene.Weather!.Schedule = changed, mergeUndo: ImGui.IsAnyItemActive()));
+            Try(() => MutateSettings("Change weather schedule", () => _editScene.Weather!.Schedule = changed, mergeUndo: EditorWidgets.ContinuesEdit()));
 
         static string ModeName(WeatherScheduleMode mode) => mode switch
         {

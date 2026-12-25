@@ -220,7 +220,7 @@ internal sealed partial class EditorApp
             {
                 revised.Validate();
                 _editScene.Landscape = current with { Scatter = revised };
-            }, mergeUndo: ImGui.IsAnyItemActive()));
+            }, mergeUndo: EditorWidgets.ContinuesEdit()));
             ImGui.TextWrapped("Paint with left mouse. Hold Ctrl to erase this source.");
         }
         if (EditorWidgets.Toolbar(EditorIcon.Trash2, "Remove terrain", EditorTone.Danger))

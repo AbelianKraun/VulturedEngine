@@ -4,14 +4,21 @@ namespace Vultured.Editor;
 
 internal static partial class EditorWidgets
 {
-    internal static bool SliderInt(string label, ref int value, int min, int max) =>
-        ImGui.SliderInt(FieldId(label), ref value, min, max, "%d", ImGuiSliderFlags.AlwaysClamp);
+    internal static bool SliderInt(string label, ref int value, int min, int max)
+    {
+        var changed = ImGui.SliderInt(FieldId(label), ref value, min, max, "%d", ImGuiSliderFlags.AlwaysClamp);
+        NoteBegun();
+        return changed;
+    }
 
     internal static unsafe bool SliderDouble(string label, ref double value, double min, double max)
     {
         var id = FieldId(label);
+        bool changed;
         fixed (double* data = &value)
-            return ImGui.SliderScalar(id, ImGuiDataType.Double, (nint)data, (nint)(&min), (nint)(&max), "%.4g", ImGuiSliderFlags.AlwaysClamp);
+            changed = ImGui.SliderScalar(id, ImGuiDataType.Double, (nint)data, (nint)(&min), (nint)(&max), "%.4g", ImGuiSliderFlags.AlwaysClamp);
+        NoteBegun();
+        return changed;
     }
 
     /// <summary>A drag field that keeps the full precision of a double.</summary>

@@ -159,8 +159,12 @@ internal static partial class EditorWidgets
         return changed;
     }
 
-    internal static bool SliderFloat(string label, ref float value, float min, float max) =>
-        ImGui.SliderFloat(FieldId(label), ref value, min, max);
+    internal static bool SliderFloat(string label, ref float value, float min, float max)
+    {
+        var changed = ImGui.SliderFloat(FieldId(label), ref value, min, max);
+        NoteBegun();
+        return changed;
+    }
 
     internal static bool ColorEdit3(string label, ref Vector3 value, ImGuiColorEditFlags flags = ImGuiColorEditFlags.None)
     {
@@ -183,6 +187,7 @@ internal static partial class EditorWidgets
         OutlineActiveField();
         if (!BeginPopup(id + "Picker")) return false;
         var changed = ImGui.ColorPicker4("##picker", ref value, flags | ImGuiColorEditFlags.AlphaBar);
+        NoteBegun();
         ImGui.EndPopup();
         return changed;
     }

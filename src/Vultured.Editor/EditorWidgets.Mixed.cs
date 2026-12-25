@@ -11,6 +11,27 @@ internal static partial class EditorWidgets
     /// </summary>
     internal static bool RowPicked { get; set; }
 
+    /// <summary>Counts the fields the user has begun to drag or type in.</summary>
+    private static int _begunFields;
+    private static int _editedField;
+
+    /// <summary>Call it after drawing a field.</summary>
+    private static void NoteBegun()
+    {
+        if (ImGui.IsItemActivated()) _begunFields++;
+    }
+
+    /// <summary>
+    /// Whether the change being written goes on with the drag or typing of the last one, so that both are one undo step. For an
+    /// editor that writes a whole value from many fields; a field with a step of its own does not need it.
+    /// </summary>
+    internal static bool ContinuesEdit()
+    {
+        var same = ImGui.IsAnyItemActive() && _editedField == _begunFields;
+        _editedField = _begunFields;
+        return same;
+    }
+
     /// <summary>
     /// Draws a dash over the parts of the last field whose value differs between the selected objects: bit n of
     /// <paramref name="mask"/> for part n of <paramref name="parts"/>. A field being edited shows its own value.
