@@ -90,8 +90,10 @@ internal sealed partial class EditorApp
             && DrawCableHandles(single, draw, min, size, localMouse, canStart);
         var splineCaptured = Editing && single?.Components?.Path is not null && _transformDrag is null && !colliderCaptured && !cableCaptured
             && DrawSplineHandles(single, draw, min, size, localMouse, canGrab);
-        if (active is not null && !cableCaptured && !splineCaptured && !colliderMode && !hitboxMode && !ragdollMode && !anchorMode && !outlineMode && _transformTool != TransformTool.View)
-            DrawTransformGizmo(selected, active, min, size, canGrab, draw, iconHit);
+        // Under the pointer a handle of a cable or a spline comes before the gizmo; held, it stands alone.
+        var holding = cableCaptured && _cableDrag is not null || splineCaptured && _splineDrag is not null;
+        if (active is not null && !holding && !colliderMode && !hitboxMode && !ragdollMode && !anchorMode && !outlineMode && _transformTool != TransformTool.View)
+            DrawTransformGizmo(selected, active, min, size, canGrab && !cableCaptured && !splineCaptured, draw, iconHit);
 
         if (CanInspect && !painting && !colliderCaptured && !outlineCaptured && !cableCaptured && !splineCaptured && _transformDrag is null)
             UpdateViewportSelection(draw, min, max, size, mouse, overView, iconHit);
