@@ -2,6 +2,83 @@
 
 Notable changes to Vultured, newest first. Each release on GitHub carries its section of this file as its notes. Add new entries under **Unreleased**; when you tag a version, rename that heading to the version and its date.
 
+## Unreleased
+
+### Frame Debugger
+- **View > Frame Debugger** captures a frame and lists its passes and draw calls in order, with GPU times, triangles and instances. Step through the draws to see the target as it was after each one. See [Frame Debugger](docs/FRAME_DEBUGGER.md).
+- It shows any image of the frame, such as depth, normals, shadow maps, reflections and bloom levels, or a texture bound for a draw, by channel and range of values, and says how many mip levels a streamed texture lacked.
+- The details of a draw give its pipeline, state, mesh, material and textures, why it was not batched with the one before, and the nodes it drew. Click a node to select it.
+- Scripts call `App.CaptureFrame()` for the passes, draw calls and timings of a frame. In the browser it gives the passes and draws, without GPU times, nodes or materials.
+- The CLI and MCP gain `frame_capture`, which returns a frame as JSON and saves any of its images as a PNG.
+- In the Sandbox `scripting` scene, **F1** prints the frame.
+
+### Humanoid characters and shared clips
+- A clip made for one person plays on another with other bone names, proportions and resting pose. Name it by its model, such as `Models/Walks.glb#Walk`, in an Animator, a layer, a blend space, an animator controller, a cutscene, a graph or a script. See [Humanoid characters](docs/HUMANOID.md).
+- A ragdoll can get up with such a clip, too.
+- Hips and root motion follow the length of the legs, and **Plant feet** keeps the feet where they stand. A clip is worked out once for each skeleton, so playing it costs the same as the model's own.
+- The bones are found from their names. An `.avatar` file corrects them and the reference pose: **Create avatar** in the inspector of a model makes one, **Enforce T-pose** straightens it, and a character in the scene shows the pose or any clip before you save.
+- **Problems** lists avatars that lack a required bone, have left and right swapped or do not fit their model.
+- **Bake for this model** writes the transferred clip to a `.glb` file.
+- Scripts use `App.AnimationLibrary`, `Animator.Avatar`, `Animator.AddClip`, `HumanoidAvatar` and `HumanoidClip`. The Animator component has a **Clip** to start with.
+- The CLI and MCP gain `avatar_create`, `avatar_read`, `avatar_set`, `animation_library` and `animation_bake`.
+- Shared clips work the same in the browser. In the Sandbox `animation` scene, press **C** six times, then **U** and **L**.
+
+### Terrain edit layers, roads and rivers
+- **Scene > Terrain > Edit layers** keeps each change of the ground apart: sculpting and painting, noise, a stamp, a road or a river. A layer can be turned off, weakened, blended in four ways, moved and removed at any time. Terrains saved before are the base and stay as they were. See [Edit layers](docs/TERRAIN.md#edit-layers).
+- A road levels the ground along a spline, ramps between its points, paints it, clears grass, trees and scattered objects, and has a mesh with collision. A river carves its bed and banks, and its water flows along the bends. See [Roads and rivers](docs/TERRAIN.md#roads-and-rivers).
+- The points of a **Spline path** have handles in the scene view for place, width, roll and tangents, and Ctrl+click adds one. **Level** keeps a path upright.
+- Scattered objects follow the ground when a layer or a road changes.
+- Moving a point composes only the ground beside it. Collision, navigation, layers, plants and ground marks follow.
+- Scripts use `App.Terrain.AddEditLayer`, `SetEditLayer`, `ActiveEditLayer`, `CreateRoad` and `CreateRiver`, and `App.GetSpline(node)` or `Scene.CreateSpline` to move and sample a spline. All of it works in the browser too.
+- Water on a mesh has **Flow along**: its ripples, foam and current follow the mesh.
+- The CLI and MCP gain `terrain_edit_layers`, `terrain_edit_layer_add`, `terrain_edit_layer_set`, `terrain_edit_layer_move`, `terrain_edit_layer_remove`, `terrain_road_create`, `terrain_river_create`, `spline_point_set`, `spline_point_add` and `spline_point_remove`.
+- The browser no longer draws water on a mesh a second time with the default material.
+- In the Sandbox `terrain` scene, **4** opens the road station, **P** moves the road, and **R** and **X** turn the road and the river off and on.
+
+### State machines and behaviour trees
+- Two new assets decide what characters and machines do: a **state machine** with nested machines, history states and transitions on events, conditions and time, and a **behaviour tree** with sequences, selectors, parallels, guards that break off less urgent branches, cooldowns, time limits and repeats. See [State machines and behaviour trees](docs/LOGIC_GRAPHS.md).
+- Both share a typed blackboard with the scripts. Built-in tasks move along the navigation mesh, wait, look at something, play animations and sounds, start dialogues, set animator parameters and blackboard values, send events and run another graph.
+- Write your own tasks and conditions as C# classes with `[LogicNode]`. Their fields are the properties of the node in the editor.
+- **View > Logic graph** edits both kinds as a graph. During Play it shows the active state or the running, succeeded and failed nodes, the last changes, and the blackboard, which you can change there.
+- The **State machine** and **Behaviour tree** components run a graph on a node. Scripts use `App.GetStateMachine(node)` and `App.GetBehaviourTree(node)` to start, stop, send events, read and write the blackboard and see what runs, and hear events in `Behaviour.OnLogicEvent`.
+- Graphs run in the fixed step, and the Saveable component keeps where they are. A rewind does not turn them back.
+- Missing task classes, unknown values and states that nothing leads to are in the Problems list. The CLI and MCP gain `logic_graph_read`, `logic_graph_set` and `logic_nodes`.
+- Graphs work the same in the browser. In the Sandbox `actors` scene, press **H** for the guard and **N** to make a noise.
+
+### Tune the running game
+- During Play the hierarchy, the inspector and the gizmo work on the running scene, with the nodes that scripts spawned. Edits to transforms, components, script fields, materials, lights and scene settings apply at once.
+- When Play stops, the editor lists what you changed, not what the game changed, and applies the changes you keep as one undo step. Prefab instances receive them as overrides, and a spawned node can be kept as a new node. **Keep after Stop** on a field keeps it without the list.
+- Play has a time scale slider, a step of one fixed step (**Ctrl+Shift+Alt+P**) and a free camera (**F8**).
+- `play_status`, `play_control`, `play_inspect`, `play_set`, `play_changes` and `play_apply` do the same from the command line and MCP, in the editor that has the project open.
+
+### Session recorder and bug replay
+- `App.Session` records what a player does and plays it again with the same result: the input, the length of every frame, the random seed and what the game read from its saves. A recording takes about 10 bytes a frame, and one that goes to a file survives a crash. See [Record a play session](docs/SESSIONS.md).
+- A replay compares the game with the recording after every frame. It reports the first frame that differs and names a node that stands elsewhere. Bodies, ragdolls, state machines, behaviour trees and blackboards count, and so does a change you make in the editor meanwhile.
+- The film button beside **Play** records a session. **View > Sessions** replays it, also up to a second you choose, keeps only its end, and turns it into a test of the game.
+- The editor and exported games take `--record FILE` and `--replay FILE`. The exported player also takes `--input-script`.
+- Tests of a game call `PlayRecording`, `Assert.Matches` and `Assert.NoProblems`. The CLI and MCP gain `session_list`, `session_info`, `session_replay`, `session_trim` and `session_test`.
+- `App.Random` gives random numbers that a replay draws again.
+- Sessions work in the browser with the same files. `App.SaveSession` offers a recording as a download there.
+- In the Sandbox `physics` scene, the period key opens a bowling lane: **7** records, **8** stops and **9** replays.
+
+### Sprite rigs: 2D bones
+- A `.rig2d` file is a character made of several images on one skeleton of 2D bones. Its images bend with meshes and up to four weights per vertex, take 2D lights and cast the shadow of the bent outline. See [Sprite rigs](docs/SPRITE_RIGS.md).
+- The Animator and animator controllers play its clips, with crossfades, layers and events. Clips turn, move and scale bones, swap images and change which part is in front.
+- **Make a sprite rig** on an image and **Edit > Rig editor…** open a window to draw bones, generate and edit meshes, paint weights, and pose and key the character on a dopesheet.
+- Scripts use `Scene.NewSpriteRig` and `App.GetSpriteRig(node)` to swap hats and faces, change the order and tint of parts and find bones, or to give a running character another rig. **Bones to rest** puts the bones of a scene back after the rig changed. `RigMeshes` makes meshes and weights in code.
+- Two-bone IK and look-at constraints keep a rig in its plane. The new `ChainIk` bends tails, scarves and ropes of bones towards a target, on models too.
+- The file format is documented JSON that a script can write. The CLI and MCP gain `sprite_rig_read`, `sprite_rig_set`, `sprite_rig_bone`, `sprite_rig_part`, `sprite_rig_mesh`, `sprite_rig_key`, `sprite_rig_create` and `sprite_rig_bones`.
+- Rigs work the same in the browser. In the Sandbox `2d` scene, **1** opens a waving character whose other arm follows a firefly.
+
+### Dialogues
+- State machines and behaviour trees can start a dialogue, and its graph in the editor zooms with the wheel.
+
+### Templates from Git
+- **New project** creates projects from a template in a Git repository: press the branch button next to **Template** and enter an https address or the path of a repository, with an optional branch, tag or commit and a subfolder. See [Templates from Git](docs/EDITOR.md#templates-from-git).
+- The launcher remembers each repository with its files, so its card also works offline. It can read a repository again or forget it.
+- Nothing of the template runs while the project is created. The editor says that the scripts are untrusted code before it opens and compiles them, and refuses links, names that clash on Windows or macOS, paths that leave the template's folder, and templates over 20,000 files or 2 GB.
+- `init` takes the address in `--template`, with `--ref` and `--folder`. The CLI and MCP `project_create` takes `ref` and `folder`, and `template_source_add`, `template_source_refresh` and `template_source_remove` are new.
+
 ## v0.2.0 — 2026-12-25
 
 ### Terrain sculpting
