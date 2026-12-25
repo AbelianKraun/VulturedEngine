@@ -158,6 +158,9 @@ internal static class TilemapEditing
     public static string? Icon(TileDefinition tile) =>
         tile.Frames is [var frame, ..] ? frame : tile.Region ?? tile.Rule?.Regions.LastOrDefault(region => region is { Length: > 0 });
 
+    /// <summary>The region that <see cref="Icon"/> names and <paramref name="sheet"/> does not have, or null.</summary>
+    public static string? MissingRegion(TileDefinition tile, SpriteSheet? sheet) => Icon(tile) is { Length: > 0 } region && sheet?.Find(region) is null ? region : null;
+
     /// <summary>What the connections of a rule slot are, for a person: "up, right, upper right".</summary>
     public static string Connections(TileRuleKind kind, int slot)
     {

@@ -21,7 +21,7 @@ A **Tilemap** component draws a grid of tiles on a node, on desktop and in the b
 
 ## Paint a map
 
-Choose **+ Add → Tilemap**, pick the tileset, and open the palette with **Open tile palette** or **View → Tile palette**. Select the layer to paint, then a tile. The eye next to a layer hides it.
+Choose **+ Add → Tilemap**, pick the tileset, and open the palette with **Open tile palette** or **View → Tile palette**. Select the layer to paint, then a tile. The eye next to a layer hides it. A warning sign in the palette marks a tile whose region the image no longer has; its tooltip names the region.
 
 | Tool | Use |
 | --- | --- |

@@ -254,6 +254,17 @@ public sealed class TilemapEditingTests : IDisposable
         IEnumerable<(string, int)> Of(int map) => maps[map].Components!.Tilemap!.Layers.Select(layer => (layer.Name, layer.Tiles[new(0, 0)]));
     }
 
+    [Fact]
+    public void A_tile_names_the_region_its_sheet_has_lost()
+    {
+        var sheet = new SpriteSheet(8, 8, [new("grass", 0, 0, 8, 8)]);
+        Assert.Null(TilemapEditing.MissingRegion(new() { Id = 1, Region = "grass" }, sheet));
+        Assert.Equal("stone", TilemapEditing.MissingRegion(new() { Id = 1, Region = "stone" }, sheet));
+        Assert.Equal("water_0", TilemapEditing.MissingRegion(new() { Id = 1, Region = "grass", Frames = ["water_0"] }, sheet));
+        // Without a region a tile shows the whole texture, in the game too.
+        Assert.Null(TilemapEditing.MissingRegion(new() { Id = 1 }, null));
+    }
+
     private async Task<JsonElement> Call(string operation, object arguments) => JsonSerializer.SerializeToElement(
         await new EditorTools(_project).Execute(operation, JsonSerializer.SerializeToElement(arguments), CancellationToken.None), Workspace.Json);
 }

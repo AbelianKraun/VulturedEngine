@@ -209,7 +209,7 @@ internal sealed partial class EditorApp
                 if (_tileTool is null or TileTool.Eraser or TileTool.Picker) SetTileTool(TileTool.Brush);
             }
             if (ImGui.IsItemVisible()) DrawTile(ImGui.GetWindowDrawList(), tile, image ? TilePalette : null, start, side, _tile == tile.Id);
-            if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort)) EditorWidgets.SetTooltip(DescribeTile(tile));
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort)) EditorWidgets.SetTooltip(DescribeTile(tile, image ? TilePalette.Sheet : null, image));
             ImGui.PopID();
         }
         if (shown == 0) EditorWidgets.EmptyState(tileset.Tiles.Length == 0 ? "The tileset has no tiles." : "No tiles match.");
@@ -219,7 +219,12 @@ internal sealed partial class EditorApp
     {
         var end = start + new Vector2(side);
         draw.AddRectFilled(start, end, ImGui.GetColorU32(ImGuiCol.FrameBg));
-        if (image is not null)
+        if (image is not null && TilemapEditing.MissingRegion(tile, image.Sheet) is not null)
+        {
+            var warning = EditorWidgets.Glyph(EditorIcon.TriangleAlert);
+            draw.AddText(start + (new Vector2(side) - ImGui.CalcTextSize(warning)) / 2, Color(Warning), warning);
+        }
+        else if (image is not null)
         {
             var (min, max) = image.Coordinates(TilemapEditing.Icon(tile));
             draw.AddImage(image.Image, start, end, min, max);
@@ -228,9 +233,10 @@ internal sealed partial class EditorApp
         if (selected || ImGui.IsItemHovered()) draw.AddRect(start, end, Color(Accent with { W = selected ? 1 : 0.5f }), 0, ImDrawFlags.None, 2 * Scale);
     }
 
-    private static string DescribeTile(TileDefinition tile)
+    private static string DescribeTile(TileDefinition tile, SpriteSheet? sheet, bool shown)
     {
         var text = $"{tile.Name} ({tile.Id})";
+        if (shown && TilemapEditing.MissingRegion(tile, sheet) is { } missing) text += $"\nMissing region: {missing}";
         if (tile.Rule is { } rule) text += $"\nRule: {ComponentEditing.FieldLabel(rule.Kind.ToString())}";
         if (tile.Frames.Length > 0) text += $"\n{tile.Frames.Length} frames at {tile.FrameRate:0.#} per second";
         if (tile.Collision != TileCollision.None) text += $"\nCollision: {tile.Collision.ToString().ToLowerInvariant()}{(tile.OneWay ? ", one way" : "")}";
