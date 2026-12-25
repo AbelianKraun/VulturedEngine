@@ -13,6 +13,8 @@ internal sealed partial class EditorApp
 
     private readonly Queue<string> _modelImports = [];
     private ModelImportSettings _modelImportDraft = ModelImportSettings.ForNewFiles;
+    /// <summary>Why the last press of Import did not work. The dialog stays open with its settings.</summary>
+    private string? _modelImportError;
     private ModelReading? _modelReading;
     private (string File, ModelReport Report)? _modelReport;
 
@@ -48,6 +50,7 @@ internal sealed partial class EditorApp
         if (_modelImports.TryPeek(out var source) && !ImGui.IsPopupOpen(ModelImportDialog))
         {
             _modelImportDraft = ModelImportSettings.ForNewFiles;
+            _modelImportError = null;
             ImGui.OpenPopup(ModelImportDialog);
         }
         if (source is null || !ImGui.IsPopupOpen(ModelImportDialog)) return;
@@ -58,6 +61,8 @@ internal sealed partial class EditorApp
         var draft = _modelImportDraft;
         var report = ReadModelReport(source, draft, () => _assets.ReportModelFile(source, draft), out var error);
         var footer = ImGui.GetFrameHeightWithSpacing() + 8 * Scale;
+        if (_modelImportError is not null)
+            footer += ImGui.CalcTextSize(_modelImportError, false, ImGui.GetContentRegionAvail().X).Y + ImGui.GetStyle().ItemSpacing.Y;
         if (ImGui.BeginChild("##modelImport", new(0, -footer)))
         {
             EditorWidgets.WrappedText(source);
@@ -66,11 +71,16 @@ internal sealed partial class EditorApp
             _modelImportDraft = DrawModelSettings(draft, report);
         }
         ImGui.EndChild();
+        if (_modelImportError is not null) EditorWidgets.ErrorText(_modelImportError);
         if (EditorWidgets.Dialog("Import", EditorTone.Positive, report is not null && error is null))
         {
-            _modelImports.Dequeue();
-            Try(() => ImportFileNow(source, _modelImportDraft));
-            ImGui.CloseCurrentPopup();
+            try
+            {
+                ImportFileNow(source, _modelImportDraft);
+                _modelImports.Dequeue();
+                ImGui.CloseCurrentPopup();
+            }
+            catch (Exception failure) when (failure is not OutOfMemoryException) { _modelImportError = failure.GetBaseException().Message; }
         }
         ImGui.SameLine();
         if (EditorWidgets.CancelDialog())
