@@ -83,14 +83,14 @@ internal sealed partial class EditorApp
         if (_playClock is not { } clock || !Tuning) throw new InvalidOperationException("The game is not running. Use action=start.");
         if (call.StartedAt is not { } frame)
         {
+            var (position, target) = (Point("cameraPosition"), Point("cameraTarget"));
             if (args.Number("timeScale") is { } scale) SetPlayScale(clock, scale);
-            var (position, target) = (args.Vector("cameraPosition"), args.Vector("cameraTarget"));
             if (args.Flag("freeCamera") is { } free ? free != _freeCamera is not null : (position ?? target) is not null && _freeCamera is null) ToggleFreeCamera();
             if (_freeCamera is { } camera)
             {
                 if (position is not null || target is not null) camera.ViewBasis = null;
-                if (position is { } at) camera.Position = new(at[0], at[1], at[2]);
-                if (target is { } look) camera.LookAt(new(look[0], look[1], look[2]));
+                if (position is { } at) camera.Position = at;
+                if (target is { } look) camera.LookAt(look);
             }
             if (action is "pause" or "step" or "step_fixed" != clock.Paused && action is not null and not "start") clock.TogglePause();
             if (action is not ("step" or "step_fixed")) return PlayStatus();
@@ -100,6 +100,8 @@ internal sealed partial class EditorApp
             return null;
         }
         return clock.Time.FrameCount == frame && clock.Paused ? null : PlayStatus();
+
+        Vector3? Point(string name) => args.Vector(name) is { } values ? SceneEditing.Vector(values, name) : null;
     }
 
     /// <summary>Shows the running scene a call names in the panels, and returns it.</summary>
