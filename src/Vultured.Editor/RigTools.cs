@@ -61,16 +61,21 @@ internal sealed partial class EditorTools
             if (a.Flag("remove") == true) return RigEditing.RemovePart(rig, name);
             if (rig.FindPart(name) is null)
                 rig = RigEditing.AddPart(rig, name, a.TextOrNull("bone") ?? rig.Bones[0].Name, a.TextOrNull("region"), RigPoint(a, "position") ?? Vector2.Zero, a.Number("rotation") ?? 0);
-            else if (a.TextOrNull("region") is { } region)
-                rig = RigEditing.SetSprite(rig, name, region, sprite => sprite with { Position = RigPoint(a, "position") ?? sprite.Position, Rotation = a.Number("rotation") ?? sprite.Rotation });
-            else if (a.TextOrNull("bone") is { } bone) rig = RigEditing.AttachPart(rig, name, bone);
+            else
+            {
+                // The place of an image is in the space of the bone it ends up on.
+                if (a.TextOrNull("bone") is { } bone) rig = RigEditing.AttachPart(rig, name, bone);
+                var (position, rotation) = (RigPoint(a, "position"), a.Number("rotation"));
+                if ((a.TextOrNull("region") ?? (position is null && rotation is null ? null : RigEditing.SpriteOf(rig, name).Key)) is { } region)
+                    rig = RigEditing.SetSprite(rig, name, region, sprite => sprite with { Position = position ?? sprite.Position, Rotation = rotation ?? sprite.Rotation });
+            }
             return RigEditing.SetPart(rig, name, part => part with
             {
                 Name = a.TextOrNull("rename") ?? part.Name, Sprite = a.TextOrNull("shows") is { } shows ? shows.Length == 0 ? null : shows : part.Sprite, Order = a.Index("order") ?? part.Order,
             });
         }), [AssetPath(), Value("part", "Part name. A new name adds a part."), Value("bone", "Bone it hangs from. The images stay where they are.", false),
             Value("region", "Region of the texture to add to the part, or whose place to set.", false),
-            Vector("position", "Where the pivot of the region is: in the space of the rig for a new part, of the bone otherwise.", false, 2), new Parameter("rotation", "number", "Degrees, counterclockwise.", false),
+            Vector("position", "Where the pivot of the region is, or of the sprite shown at rest without one: in the space of the rig for a new part, of the bone otherwise.", false, 2), new Parameter("rotation", "number", "Degrees, counterclockwise.", false),
             Value("shows", "Sprite the part shows at rest. Empty for none.", false), new Parameter("order", "integer", "Higher is in front.", false), Value("rename", "New name.", false), Flag("remove", "Remove the part.", false)]),
         Sync("sprite_rig_mesh", "Make, change or remove the mesh of a sprite of a part, and share its vertices among the bones.", false, a =>
         {

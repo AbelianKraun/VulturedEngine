@@ -136,6 +136,21 @@ public sealed class SpriteRigEditorTests : IDisposable
     }
 
     [Fact]
+    public async Task The_part_tool_applies_the_bone_the_region_and_the_place_together()
+    {
+        _assets.WriteSpriteRig("arm.rig2d", Arm(), overwrite: false);
+        await Call("sprite_rig_part", new { asset = "arm.rig2d", part = "Arm", bone = "Hand", region = "hand", position = new[] { 1f, 2 } });
+        var part = _assets.ReadSpriteRig("arm.rig2d").FindPart("Arm")!;
+        Assert.Equal(("Hand", new Vector2(1, 2)), (part.Bone, part.Sprites.Single(sprite => sprite.Region == "hand").Position));
+
+        await Call("sprite_rig_part", new { asset = "arm.rig2d", part = "Arm", position = new[] { 5f, 5 }, rotation = 45 });
+        var shown = _assets.ReadSpriteRig("arm.rig2d").FindPart("Arm")!.Sprites.Single(sprite => sprite.Region == "arm");
+        Assert.Equal((new Vector2(5, 5), 45f), (shown.Position, shown.Rotation));
+        await Call("sprite_rig_part", new { asset = "arm.rig2d", part = "Arm", shows = "" });
+        await Assert.ThrowsAnyAsync<ArgumentException>(() => Call("sprite_rig_part", new { asset = "arm.rig2d", part = "Arm", rotation = 10 }));
+    }
+
+    [Fact]
     public void Constraints_offered_for_a_rig_stay_in_its_plane()
     {
         var limbs = new AnimationRig(SpriteRigModel.Of(Arm()));
