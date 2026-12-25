@@ -19,7 +19,7 @@ internal sealed partial class EditorApp
         (TileTool.Picker, EditorIcon.Pipette, "Pick the tile under the pointer"),
     ];
 
-    private bool _tilePaletteOpen;
+    private bool _tilePaletteOpen, _focusTilePalette;
     private TileTool? _tileTool;
     private int _tileLayer;
     private int _tile;
@@ -37,7 +37,7 @@ internal sealed partial class EditorApp
             case "tileset":
                 var key = settings[name]?.GetValue<string>();
                 if (PickAsset("Tileset", "None", ref key, _assetFiles.Where(ProjectAssets.IsTileset))) settings[name] = key;
-                if (EditorWidgets.Action("Open tile palette", EditorTone.Primary)) _tilePaletteOpen = true;
+                if (EditorWidgets.Action("Open tile palette", EditorTone.Primary)) _tilePaletteOpen = _focusTilePalette = true;
                 return true;
             case "layers":
                 DrawTilemapLayers(settings);
@@ -117,6 +117,8 @@ internal sealed partial class EditorApp
     {
         if (!_tilePaletteOpen) return;
         ImGui.SetNextWindowSize(new Vector2(320, 520) * Scale, ImGuiCond.FirstUseEver);
+        if (_focusTilePalette) ImGui.SetNextWindowFocus();
+        _focusTilePalette = false;
         var visible = EditorWidgets.BeginPanel("Tile palette", ref _tilePaletteOpen);
         try { if (visible) DrawTilePaletteContent(); }
         finally { EditorWidgets.EndPanel(); }
