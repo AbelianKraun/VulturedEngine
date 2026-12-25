@@ -126,6 +126,41 @@ public sealed class EditorAssetDropTests : IDisposable
     }
 
     [Fact]
+    public void Textures_with_one_name_in_two_folders_get_a_material_each()
+    {
+        foreach (var folder in new[] { "Rock", "Wood" })
+        {
+            Directory.CreateDirectory(Path.Combine(_project.Assets, folder));
+            PngEncoder.Save(Path.Combine(_project.Assets, folder, "albedo.png"), 2, 2, new byte[16]);
+        }
+        var rock = AssetDrop.MaterialFor(_assets, "Rock/albedo.png");
+        var wood = AssetDrop.MaterialFor(_assets, "Wood/albedo.png");
+
+        Assert.Equal(("Materials/albedo.material.json", "Materials/albedo-2.material.json"), (rock, wood));
+        Assert.Equal("Wood/albedo.png", _assets.ReadMaterial(wood).Albedo);
+        Assert.Equal((rock, wood), (AssetDrop.MaterialFor(_assets, "Rock/albedo.png"), AssetDrop.MaterialFor(_assets, "Wood/albedo.png")));
+
+        // A material that cannot be read keeps its name too.
+        File.WriteAllText(_assets.TextureFile("Materials/Brick.material.json"), "{");
+        Assert.Equal("Materials/Brick-2.material.json", AssetDrop.MaterialFor(_assets, "Brick.png"));
+    }
+
+    [Fact]
+    public void A_material_goes_to_the_objects_that_draw_a_mesh()
+    {
+        var mesh = new Node("Crate") { Components = new() { MeshRenderer = new() } };
+        Assert.Equal([mesh], AssetDrop.TakingMaterial([new Node("Group"), mesh, new Node("Sound") { Components = new() { Audio = new() } }]));
+    }
+
+    [Theory]
+    [InlineData(3, 0, "", "Imported 3 files")]
+    [InlineData(5, 0, "b.psd: Unsupported", "Imported 4 files, 1 failed: b.psd: Unsupported")]
+    [InlineData(0, 2, "", "2 files to import")]
+    [InlineData(1, 1, "", "Imported or opened 2 files")]
+    public void Several_dropped_files_end_in_one_message(int files, int models, string failure, string expected) =>
+        Assert.Equal(expected, AssetDrop.ImportSummary(files, models, failure.Length == 0 ? [] : [failure]));
+
+    [Fact]
     public void An_audio_drop_adds_a_source_to_the_node_or_makes_a_node_for_it()
     {
         var scene = _project.Load("Main").Scene;

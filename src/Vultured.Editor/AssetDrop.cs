@@ -105,15 +105,39 @@ internal static class AssetDrop
 
     /// <summary>
     /// The material Unity would make for a texture dropped on a mesh: <c>Materials/&lt;texture name&gt;</c> with the texture as
-    /// albedo, created the first time and reused after.
+    /// albedo, created the first time and reused after. A number follows the name when another material has it.
     /// </summary>
     public static string MaterialFor(ProjectAssets assets, string texture)
     {
-        var key = $"{MaterialFolder}/{Path.GetFileNameWithoutExtension(texture)}{ProjectAssets.MaterialExtension}";
-        var file = assets.TextureFile(key);
-        if (File.Exists(file)) return key;
-        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        var stem = $"{MaterialFolder}/{Path.GetFileNameWithoutExtension(texture)}";
+        var key = stem + ProjectAssets.MaterialExtension;
+        for (var number = 2; File.Exists(assets.TextureFile(key)); number++)
+        {
+            if (Shows(key)) return key;
+            key = $"{stem}-{number}{ProjectAssets.MaterialExtension}";
+        }
+        Directory.CreateDirectory(Path.GetDirectoryName(assets.TextureFile(key))!);
         assets.WriteMaterial(key, new SurfaceSettings { Albedo = texture }, overwrite: false);
         return key;
+
+        bool Shows(string material)
+        {
+            // An instance follows its parent, so its texture is not its own to keep.
+            try { return assets.ReadMaterial(material) is { Parent: null } settings && settings.Albedo == texture; }
+            catch (Exception error) when (error is not OutOfMemoryException) { return false; }
+        }
+    }
+
+    /// <summary>The nodes a material can be assigned to.</summary>
+    public static Node[] TakingMaterial(IEnumerable<Node> nodes) => [.. nodes.Where(node => node.Components?.MeshRenderer is not null)];
+
+    /// <summary>What came of dropping several files on the window. Models wait for their settings in a dialog.</summary>
+    public static string ImportSummary(int files, int models, IReadOnlyList<string> failures)
+    {
+        var imported = files + models - failures.Count;
+        var summary = models == 0 ? $"Imported {Files(imported)}" : files == 0 ? $"{Files(imported)} to import" : $"Imported or opened {Files(imported)}";
+        return failures.Count == 0 ? summary : $"{summary}, {failures.Count} failed: {string.Join("; ", failures)}";
+
+        static string Files(int count) => count == 1 ? "1 file" : $"{count} files";
     }
 }
