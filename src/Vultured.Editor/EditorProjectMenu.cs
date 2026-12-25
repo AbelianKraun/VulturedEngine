@@ -156,7 +156,7 @@ internal sealed partial class EditorApp
 
     private void ShowProjectForm(bool create)
     {
-        _projectForm = new(create ? new TemplatePicker(_templates, TemplatePreviews) : null, create ? Directory.GetParent(_project.PathOnDisk)?.FullName ?? _project.PathOnDisk : _project.PathOnDisk);
+        _projectForm = new(create ? new TemplatePicker(_templates, TemplatePreviews, _shutdown.Token) : null, create ? Directory.GetParent(_project.PathOnDisk)?.FullName ?? _project.PathOnDisk : _project.PathOnDisk);
         _projectFormTitle = create ? "New project" : "Open project";
         _showProjectForm = true;
     }

@@ -110,12 +110,13 @@ internal sealed class GitRepository(string root)
     private async Task Execute(string[] args, CancellationToken token, Action<string, bool>? log) =>
         (await Run(Root, args, token, log)).Read();
 
-    internal static async Task<Result> Run(string directory, string[] args, CancellationToken token, Action<string, bool>? log = null)
+    internal static async Task<Result> Run(string directory, string[] args, CancellationToken token, Action<string, bool>? log = null,
+        string executable = "git")
     {
         token.ThrowIfCancellationRequested();
         using var process = new Process
         {
-            StartInfo = new("git")
+            StartInfo = new(executable)
             {
                 WorkingDirectory = directory,
                 UseShellExecute = false,

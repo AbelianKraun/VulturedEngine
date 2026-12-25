@@ -51,6 +51,8 @@ The third-person camera rig and the vehicle physics exist only on the desktop, s
 
 **To add a template someone sent you,** open **New project**, press **+** next to **Template** and enter the path of the `.zip` file. The folder button opens your templates folder, `%LOCALAPPDATA%\Vultured Editor\Templates` on Windows. To delete a template, delete its folder there. A template contains C# scripts that run on your computer when you play the project, so add only templates you trust.
 
+**To use a template from a Git repository,** open **New project**, press the branch button next to **Template** and enter an `https` address or the path of a repository on this computer. A branch, a tag or a whole commit hash is optional, and so is the subfolder that holds the template. **Add** reads the repository and gives the template a card. See [Templates from Git](#templates-from-git).
+
 A template is an ordinary project folder with a `template.json`:
 
 ```json
@@ -75,7 +77,7 @@ A new project is a copy of the template with these changes:
 - Every asset gets a new GUID, and the references to it change with it.
 - Build outputs, caches, exported players, Git and IDE folders, the editor layout and the generated `Scripts.csproj` and `.slnx` stay out, both here and when you save a template. A saved template also forgets the paths its assets were imported from.
 
-The same operations from the command line, where `--template` and `template` accept an identifier, a display name, a template folder or a `.zip` file:
+The same operations from the command line, where `--template` and `template` accept an identifier, a display name, a template folder, a `.zip` file or a [Git repository](#templates-from-git):
 
 ```powershell
 & $editor templates
@@ -85,6 +87,25 @@ The same operations from the command line, where `--template` and `template` acc
 ```
 
 MCP has the same `template_list`, `project_create` and `project_save_template` operations. `capture` renders the card and needs a Vulkan display; `preview` takes an image you already have, and `output` writes to another folder or `.zip`.
+
+#### Templates from Git
+
+```powershell
+& $editor init .\artifacts\Walk "My walk" --template https://github.com/owner/kits --ref v1.2 --folder templates/walk
+& $editor call . project_create '{"name":"My walk","directory":"D:/Games/Walk","template":"https://github.com/owner/kits","ref":"v1.2","folder":"templates/walk"}'
+& $editor call . template_source_add '{"address":"https://github.com/owner/kits","folder":"templates/walk"}'
+& $editor call . template_source_refresh '{"source":"walk-1a2b3c4d"}'
+& $editor call . template_source_remove '{"source":"walk-1a2b3c4d"}'
+```
+
+The editor runs the `git` program on your PATH and downloads only the newest commit of what you asked for, and only the files of the template if the server can select them, as GitHub does. `--ref` takes a branch, a tag or a commit with all its digits; without it, the default branch counts. A path to a repository whose root is already a template is copied as a folder, with its uncommitted changes, unless you give `--ref` or `--folder`.
+
+- **Remembered sources.** The editor keeps each source in `%LOCALAPPDATA%\Vultured Editor\TemplateSources` on Windows. The branch button lists them: the arrow reads one again, and the **X** forgets it and deletes its copy. `template_list` has them under `sources`. A refresh that fails leaves the copy as it was.
+- **Offline.** A card, or its identifier in `--template`, always uses the copy. An address in `--template` reads the repository again, and uses the copy, with a warning, when Git or the network is missing. A source with a commit hash is read once.
+- **Untrusted code.** Nothing of the template runs while the project is created: Git's hooks are off. The C# scripts of the project are another matter. The editor compiles and loads them when it opens the project, and they run with your permissions in Play and in tests. The form shows this before you press **Create project**, `init` prints it and `project_create` returns it as `warning`. Use only sources you trust.
+- **What is refused.** A template with a symbolic link, or with a path that leaves its folder or is not a valid file name on every system. The limits are 20,000 files and 2 GB. Submodules are left out, with a warning in the log.
+- **Private repositories.** The editor never asks for a password or stores one, and refuses an address that contains one. Git's own credential helper signs in. If the editor says that a sign-in is needed, run `git ls-remote <address>` in a terminal once.
+- **Git LFS.** Files in Git LFS are downloaded when Git LFS is installed. Otherwise the project gets their small pointer files.
 
 The templates of the editor are in [`templates/`](../templates), and the build copies them next to the executable. You can open one in the editor to change it: what the editor generates there is ignored by Git. The character of the third-person template comes from `tools/gen-template-character.py`, and `tools/gen-2d-templates.py` draws the art and lays out the level of the two 2D templates. `pwsh tools/template-test.ps1` makes a project from each 2D template, plays it, compares its first screen with a reference image and exports it.
 

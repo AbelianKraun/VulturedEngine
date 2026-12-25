@@ -13,11 +13,22 @@ try
 {
     switch (args.FirstOrDefault())
     {
-        case "init" when args.Length is 2 or 3 && args[^1] != "--template" || args.Length is 4 or 5 && args[^2] == "--template":
+        case "init" when args.Length >= 2 && !args[1].StartsWith('-'):
         {
-            var template = args.Length >= 4 ? args[^1] : ProjectTemplates.Default;
-            var workspace = ProjectTemplates.ForUser().Create(template, args[1],
-                args.Length is 3 or 5 ? args[2] : new DirectoryInfo(Path.GetFullPath(args[1])).Name);
+            var named = args.Length >= 3 && !args[2].StartsWith("--", StringComparison.Ordinal);
+            var options = new Dictionary<string, string>(StringComparer.Ordinal);
+            for (var index = named ? 3 : 2; index < args.Length; index += 2)
+            {
+                if (args[index] is not ("--template" or "--ref" or "--folder")) throw new ArgumentException($"Unexpected option '{args[index]}'.");
+                if (index + 1 == args.Length) throw new ArgumentException($"{args[index]} needs a value.");
+                if (!options.TryAdd(args[index], args[index + 1])) throw new ArgumentException($"{args[index]} is given twice.");
+            }
+            using var cancel = new CancellationTokenSource();
+            Console.CancelKeyPress += (_, e) => { e.Cancel = true; cancel.Cancel(); };
+            var (workspace, source) = await ProjectTemplates.ForUser().Create(options.GetValueOrDefault("--template") ?? ProjectTemplates.Default,
+                options.GetValueOrDefault("--ref"), options.GetValueOrDefault("--folder"), args[1],
+                named ? args[2] : new DirectoryInfo(Path.GetFullPath(args[1])).Name, cancel.Token);
+            if (source is not null) Log.Warning(source.Notice);
             ProjectIde.Generate(workspace);
             Output(workspace.Settings);
             return 0;
@@ -155,7 +166,7 @@ try
         default:
             Console.WriteLine("""
                 Vultured Editor
-                  init <project-directory> [name] [--template NAME]
+                  init <project-directory> [name] [--template NAME | FOLDER | ZIP | GIT-URL] [--ref BRANCH | TAG | COMMIT] [--folder SUBFOLDER]
                   templates
                   launcher [--frames N] [--screenshot PATH] [--size WIDTHxHEIGHT] [--validation]
                   ide <project-directory>

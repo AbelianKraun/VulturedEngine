@@ -13,7 +13,8 @@ internal sealed record TemplateManifest(string Name, string Description = "", st
 
 /// <param name="Id">The folder name, which commands accept as well as the display name.</param>
 /// <param name="Shipped">Whether the template came with the editor. The others belong to the user.</param>
-internal sealed record ProjectTemplate(string Id, string Folder, TemplateManifest Manifest, bool Shipped)
+/// <param name="Checkout">The Git repository it was read from, or null.</param>
+internal sealed record ProjectTemplate(string Id, string Folder, TemplateManifest Manifest, bool Shipped, TemplateCheckout? Checkout = null)
 {
     public string? PreviewFile => Manifest.Preview is { } name ? Path.Combine(Folder, name) : null;
 
@@ -24,7 +25,7 @@ internal sealed record ProjectTemplate(string Id, string Folder, TemplateManifes
 
 /// <summary>
 /// Projects to start from. A template is an ordinary project folder with a <c>template.json</c>; the editor ships some in
-/// <c>Templates</c> next to its binaries and the user's are in the profile.
+/// <c>Templates</c> next to its binaries, the user's are in the profile, and next to those are the ones read from Git.
 /// </summary>
 internal sealed class ProjectTemplates(string shipped, string user)
 {
@@ -34,11 +35,31 @@ internal sealed class ProjectTemplates(string shipped, string user)
 
     public string UserFolder => user;
 
+    /// <summary>The Git repositories that hold templates.</summary>
+    public TemplateSources Sources { get; init; } = new(Path.Combine(Path.GetDirectoryName(user)!, "TemplateSources"));
+
     public static ProjectTemplates ForUser() =>
         new(Path.Combine(AppContext.BaseDirectory, "Templates"), Path.Combine(EditorLogFile.Folder, "Templates"));
 
     /// <summary>The usable templates, shipped ones first. A damaged one is reported in the log and left out.</summary>
-    public ProjectTemplate[] List() => [.. In(shipped, isShipped: true), .. In(user, isShipped: false)];
+    public ProjectTemplate[] List() => [.. In(shipped, isShipped: true), .. In(user, isShipped: false), .. FromSources()];
+
+    private IEnumerable<ProjectTemplate> FromSources()
+    {
+        foreach (var checkout in Sources.List())
+        {
+            ProjectTemplate template;
+            try { template = From(checkout); }
+            catch (Exception error) when (IsExpected(error))
+            {
+                Log.Warning($"The template of {checkout.Source.Address} is left out. {error.Message}");
+                continue;
+            }
+            yield return template;
+        }
+    }
+
+    internal static ProjectTemplate From(TemplateCheckout checkout) => Read(checkout.TemplateFolder) with { Id = checkout.Id, Checkout = checkout };
 
     private static IEnumerable<ProjectTemplate> In(string root, bool isShipped)
     {
@@ -63,7 +84,7 @@ internal sealed class ProjectTemplates(string shipped, string user)
             throw new InvalidDataException($"Invalid or unsupported {ManifestFile}.");
         if (manifest.MinimumEngine is { } minimum && !System.Version.TryParse(minimum, out _))
             throw new InvalidDataException($"{ManifestFile} has the invalid engine version '{minimum}'.");
-        if (manifest.Preview is { } preview && preview != Path.GetFileName(preview))
+        if (manifest.Preview is { } preview && (preview != Path.GetFileName(preview) || preview is "" or "." or ".."))
             throw new InvalidDataException($"The preview must be a file next to {ManifestFile}.");
         _ = new Workspace(folder).Settings;
         return new(new DirectoryInfo(folder).Name, folder, manifest with { Description = manifest.Description ?? "" }, shipped);
@@ -84,12 +105,34 @@ internal sealed class ProjectTemplates(string shipped, string user)
         return TemplateProject.Create(Find(template), destination, name);
     }
 
+    /// <summary>
+    /// The same for a template that may also be in a Git repository: an https address, or the path of a repository whose
+    /// root is no template or for which <paramref name="reference"/> or <paramref name="folder"/> asks for a part of it.
+    /// </summary>
+    /// <returns>The project, and the source of its untrusted scripts when they came from Git.</returns>
+    public async Task<(Workspace Project, TemplateSource? Source)> Create(string template, string? reference, string? folder,
+        string destination, string name, CancellationToken token)
+    {
+        var part = reference is not null || folder is not null;
+        ProjectTemplate found;
+        if (part || TemplateSource.IsUrl(template) || Matches(List(), template).Length == 0 && TemplateSource.IsRepository(template)
+            && !File.Exists(Path.Combine(template, ManifestFile)))
+            found = From(await Sources.Open(TemplateSource.At(template, reference, folder), token));
+        else if (template.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) return (Create(template, destination, name), null);
+        else found = Find(template);
+        return (TemplateProject.Create(found, destination, name), found.Checkout?.Source);
+    }
+
+    private static ProjectTemplate[] Matches(ProjectTemplate[] all, string template)
+    {
+        var matches = all.Where(item => item.Id.Equals(template, StringComparison.OrdinalIgnoreCase)).ToArray();
+        return matches.Length > 0 ? matches : [.. all.Where(item => item.Manifest.Name.Equals(template, StringComparison.OrdinalIgnoreCase))];
+    }
+
     public ProjectTemplate Find(string template)
     {
         var all = List();
-        var matches = all.Where(item => item.Id.Equals(template, StringComparison.OrdinalIgnoreCase)).ToArray();
-        if (matches.Length == 0)
-            matches = all.Where(item => item.Manifest.Name.Equals(template, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var matches = Matches(all, template);
         if (matches.Length == 1) return matches[0];
         if (matches.Length > 1)
             throw new ArgumentException($"Several templates are named '{template}'. Use a template's folder instead: {string.Join(", ", matches.Select(item => item.Folder))}");

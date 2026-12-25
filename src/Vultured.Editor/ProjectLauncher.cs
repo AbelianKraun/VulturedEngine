@@ -140,6 +140,13 @@ internal sealed class ProjectForm(TemplatePicker? picker, string location)
             var destination = Path.Combine(CleanPath(_folder), Workspace.ProjectStem(_name));
             EditorWidgets.EmptyState($"Creates {destination}");
         }
+        // Creating opens the project, and opening it compiles its scripts.
+        if (picker?.Selected?.Checkout is { } checkout)
+        {
+            ImGui.PushStyleColor(ImGuiCol.Text, EditorPalette.Warning);
+            EditorWidgets.WrappedText(checkout.Source.Notice);
+            ImGui.PopStyleColor();
+        }
         if (_error.Length > 0) EditorWidgets.ErrorText(_error);
         ImGui.Dummy(new Vector2(0, 4 * scale));
         var submit = EditorWidgets.Dialog(create ? "Create project" : "Open project", EditorTone.Primary, ready);
@@ -227,7 +234,10 @@ internal sealed class ProjectLauncher(ApplicationOptions options, RecentProjects
     private string _error = "";
     private readonly PortableUpdatePanel? _updates = PortableUpdateInstaller.IsSupported ? new() : null;
     private string? _updateReady = updateReady;
+    private readonly CancellationTokenSource _closing = new();
     public Workspace? SelectedProject { get; private set; }
+
+    protected override void OnUnload() => _closing.Cancel();
 
     protected override void OnLoad()
     {
@@ -429,7 +439,7 @@ internal sealed class ProjectLauncher(ApplicationOptions options, RecentProjects
         if (_panel == panel) return;
         _panel = panel;
         _form = panel == Panel.None ? null : new ProjectForm(panel == Panel.Open ? null
-            : new TemplatePicker(ProjectTemplates.ForUser(), _previews ??= Own(new TemplatePreviews(Device, Ui))), DefaultLocation(panel == Panel.Create));
+            : new TemplatePicker(ProjectTemplates.ForUser(), _previews ??= Own(new TemplatePreviews(Device, Ui)), _closing.Token), DefaultLocation(panel == Panel.Create));
     }
 
     /// <summary>Where new projects usually go: next to the last project opened, else the user's documents.</summary>

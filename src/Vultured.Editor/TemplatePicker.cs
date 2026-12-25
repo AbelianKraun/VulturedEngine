@@ -3,7 +3,8 @@ using ImGuiNET;
 
 namespace Vultured.Editor;
 
-/// <summary>The template cards of the New project form, with a row to add a zipped template.</summary>
+/// <summary>The template cards of the New project form, with a row to add a zipped template and the list of Git repositories.</summary>
+/// <param name="closing">Stops a repository that is being read when the window closes.</param>
 internal sealed class TemplatePicker
 {
     private const float CardWidth = 190;
@@ -16,9 +17,19 @@ internal sealed class TemplatePicker
     private bool _adding;
     private string _error = "";
 
-    public TemplatePicker(ProjectTemplates store, TemplatePreviews previews)
+    private readonly CancellationToken _closing;
+    private TemplateCheckout[] _sources = [];
+    private bool _showSources;
+    private string _address = "";
+    private string _reference = "";
+    private string _folder = "";
+    private Task<TemplateCheckout>? _reading;
+    private string _readingAddress = "";
+    private CancellationTokenSource? _cancelReading;
+
+    public TemplatePicker(ProjectTemplates store, TemplatePreviews previews, CancellationToken closing)
     {
-        (_store, _previews) = (store, previews);
+        (_store, _previews, _closing) = (store, previews, closing);
         Refresh(ProjectTemplates.Default);
     }
 
@@ -27,6 +38,7 @@ internal sealed class TemplatePicker
     private void Refresh(string? select)
     {
         _templates = _store.List();
+        _sources = _store.Sources.List();
         Selected = _templates.FirstOrDefault(template => template.Id == select) ?? _templates.FirstOrDefault();
         _previews.Load(_templates);
     }
@@ -35,6 +47,7 @@ internal sealed class TemplatePicker
     public void Draw(Vector2 size)
     {
         var scale = EditorStyle.Scale;
+        FinishReading();
         if (ImGui.BeginChild("##templates", size))
         {
             DrawHeader(scale);
@@ -71,6 +84,8 @@ internal sealed class TemplatePicker
             });
         ImGui.SameLine();
         if (EditorWidgets.IconButton(EditorIcon.RotateCw, "Read the templates again")) Refresh(Selected?.Id);
+        ImGui.SameLine();
+        if (EditorWidgets.IconButton(EditorIcon.GitBranch, _showSources ? "Hide the Git repositories" : "Templates from Git repositories")) _showSources = !_showSources;
         if (_adding)
         {
             ImGui.SetNextItemWidth(-112 * scale);
@@ -86,7 +101,71 @@ internal sealed class TemplatePicker
                     _adding = false;
                 });
         }
+        if (_showSources) DrawSources(scale);
         if (_error.Length > 0) EditorWidgets.ErrorText(_error);
+    }
+
+    private void DrawSources(float scale)
+    {
+        ImGui.BeginDisabled(_reading is not null);
+        foreach (var checkout in _sources)
+        {
+            ImGui.PushID(checkout.Id);
+            var end = ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X;
+            var buttons = 2 * EditorWidgets.RowHeight * scale + ImGui.GetStyle().ItemSpacing.X;
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextUnformatted(EditorWidgets.FitLabel(checkout.Source.Address, ImGui.GetContentRegionAvail().X - buttons - 8 * scale, keepEnd: true));
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort)) EditorWidgets.SetTooltip(checkout.Source.Address);
+            ImGui.SameLine(end - buttons);
+            if (EditorWidgets.IconButton(EditorIcon.RotateCw, "Read this repository again")) Read(checkout.Source);
+            ImGui.SameLine();
+            if (EditorWidgets.IconButton(EditorIcon.X, "Forget this repository and delete its copy. Projects made from it stay."))
+                Try(() =>
+                {
+                    _store.Sources.Remove(checkout.Id);
+                    Refresh(Selected?.Id);
+                });
+            string?[] details = [checkout.Source.Reference, checkout.Source.Folder, checkout.Commit[..8], ProjectLauncher.When(checkout.Fetched)];
+            EditorWidgets.EmptyState(string.Join(" · ", details.OfType<string>()));
+            ImGui.PopID();
+        }
+        ImGui.SetNextItemWidth(-1);
+        EditorWidgets.InputTextWithHint("##templateAddress", "https address or path of a Git repository", ref _address, 2048, ImGuiInputTextFlags.None);
+        var width = (ImGui.GetContentRegionAvail().X - 112 * scale - 2 * ImGui.GetStyle().ItemSpacing.X) / 2;
+        ImGui.SetNextItemWidth(width);
+        EditorWidgets.InputTextWithHint("##templateReference", "Branch, tag or commit", ref _reference, 256, ImGuiInputTextFlags.None);
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(width);
+        EditorWidgets.InputTextWithHint("##templateFolder", "Subfolder", ref _folder, 1024, ImGuiInputTextFlags.None);
+        ImGui.SameLine();
+        if (EditorWidgets.Dialog("Add##source", enabled: _address.Trim().Length > 0 && _reading is null))
+            Try(() => Read(TemplateSource.At(_address, _reference, _folder)));
+        ImGui.EndDisabled();
+        if (_reading is null) return;
+        EditorWidgets.EmptyState($"Reading {_readingAddress}…");
+        if (EditorWidgets.Action("Cancel##source")) _cancelReading!.Cancel();
+    }
+
+    private void Read(TemplateSource source)
+    {
+        _error = "";
+        _readingAddress = source.Address;
+        _cancelReading = CancellationTokenSource.CreateLinkedTokenSource(_closing);
+        var token = _cancelReading.Token;
+        _reading = Task.Run(() => _store.Sources.Fetch(source, token), token);
+    }
+
+    private void FinishReading()
+    {
+        if (_reading is not { IsCompleted: true } done) return;
+        _reading = null;
+        _cancelReading!.Dispose();
+        if (done.IsCanceled) return;
+        Try(() =>
+        {
+            Refresh(done.GetAwaiter().GetResult().Id);
+            _address = _reference = _folder = "";
+        });
     }
 
     private void Try(Action action)
@@ -130,12 +209,12 @@ internal sealed class TemplatePicker
             EditorWidgets.FitLabel(template.Problem ?? Tags(template), room));
         if (selected || ImGui.IsItemFocused())
             draw.AddRect(min, max, ImGui.GetColorU32(selected ? ImGuiCol.CheckMark : ImGuiCol.NavCursor), rounding, ImDrawFlags.None, 2 * scale);
-        if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort)) EditorWidgets.SetTooltip($"{template.Manifest.Name}\n{template.Folder}");
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort)) EditorWidgets.SetTooltip($"{template.Manifest.Name}\n{template.Checkout?.Source.Address ?? template.Folder}");
         return clicked;
     }
 
     private static string Tags(ProjectTemplate template) =>
-        string.Join(" · ", (template.Manifest.Tags ?? []).Prepend(template.Manifest.Web ? "Web player" : "Desktop only"));
+        (template.Checkout is null ? "" : "Git · ") + string.Join(" · ", (template.Manifest.Tags ?? []).Prepend(template.Manifest.Web ? "Web player" : "Desktop only"));
 
     /// <summary>The whole description of the chosen template; a card has room for two lines of it.</summary>
     public void DrawSelected()
@@ -146,6 +225,7 @@ internal sealed class TemplatePicker
         ImGui.PopFont();
         if (template.Manifest.Description.Length > 0) EditorWidgets.EmptyState(template.Manifest.Description);
         EditorWidgets.EmptyState(Tags(template));
+        if (template.Checkout is { } checkout) EditorWidgets.EmptyState($"Commit {checkout.Commit[..8]}, read {ProjectLauncher.When(checkout.Fetched).ToLowerInvariant()}");
         if (template.Problem is { } problem) EditorWidgets.ErrorText(problem);
     }
 }

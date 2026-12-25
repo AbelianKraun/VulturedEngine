@@ -54,6 +54,8 @@ internal static class TemplateProject
             }, Workspace.Json));
             MoveInto(staging, destination);
         }
+        // JSON of another shape than the editor writes.
+        catch (InvalidOperationException error) { throw new InvalidDataException($"The template '{template.Manifest.Name}' has a damaged asset or scene. {error.Message}", error); }
         finally { if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true); }
         ProjectGitTemplates.Write(destination);
         return new Workspace(destination);
