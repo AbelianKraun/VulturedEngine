@@ -35,15 +35,18 @@ internal sealed partial class EditorApp
     /// <summary>Opens a controller, or the window alone for null.</summary>
     private void OpenAnimator(string? key)
     {
+        if (key is not null && key != _animatorKey)
+        {
+            _textField.Commit();
+            SaveAnimator();
+            var file = new OpenFile(_assets.TextureFile(key));
+            // One that cannot be read throws, and the window does not come up over what explains it.
+            var controller = _assets.ReadAnimatorController(key);
+            CloseAnimatorAsset();
+            (_animatorKey, _animatorController, _animatorFile) = (key, controller, file);
+        }
         _animatorOpen = true;
         ImGui.SetWindowFocus(AnimatorWindow);
-        if (key is null || key == _animatorKey) return;
-        _textField.Commit();
-        SaveAnimator();
-        var file = new OpenFile(_assets.TextureFile(key));
-        var controller = _assets.ReadAnimatorController(key);
-        CloseAnimatorAsset();
-        (_animatorKey, _animatorController, _animatorFile) = (key, controller, file);
     }
 
     private bool AnimatorEditable => Editing && _animatorFile?.Error is null;
