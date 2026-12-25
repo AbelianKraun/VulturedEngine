@@ -69,11 +69,8 @@ internal sealed partial class EditorApp
             DrawVertexMarker(draw, viewportOrigin, size, snapping.Current);
             return;
         }
-        if (_transformDrag is null && _transformTool is TransformTool.Move or TransformTool.Transform && ShortcutHeld(EditorCommand.VertexSnap))
-        {
-            DrawVertexSnap(roots, active, mouse, viewportOrigin, size, canStart, draw);
-            return;
-        }
+        if (_transformDrag is null && _transformTool is TransformTool.Move or TransformTool.Transform && ShortcutHeld(EditorCommand.VertexSnap)
+            && DrawVertexSnap(roots, active, mouse, viewportOrigin, size, canStart, draw)) return;
 
         var pivot = _transformDrag?.Gesture.CurrentPivot ?? GizmoPivot(roots, active);
         var origin = _viewCamera.WorldToScreenPoint(pivot, size);
@@ -320,14 +317,15 @@ internal sealed partial class EditorApp
         static int Side(float at, float min, float length) => (at - min) / length is var part && part < 0.25f ? -1 : part > 0.75f ? 1 : 0;
     }
 
-    /// <summary>V held: the gizmo jumps to the selection's vertex nearest the cursor, and a drag from there snaps it onto other meshes' vertices.</summary>
-    private void DrawVertexSnap(Node[] roots, Node active, Vector2 mouse, Vector2 viewportOrigin, Vector2 size, bool canStart, ImDrawListPtr draw)
+    /// <summary>V held: the gizmo jumps to the selection's vertex nearest the cursor, and a drag from there snaps it onto other meshes' vertices. False without a vertex to take.</summary>
+    private bool DrawVertexSnap(Node[] roots, Node active, Vector2 mouse, Vector2 viewportOrigin, Vector2 size, bool canStart, ImDrawListPtr draw)
     {
-        if (TransformSnapping.NearestVertex(TransformSnapping.Meshes(roots), _viewCamera, size, mouse) is not { } vertex) return;
+        if (TransformSnapping.NearestVertex(TransformSnapping.Meshes(roots), _viewCamera, size, mouse) is not { } vertex) return false;
         DrawVertexMarker(draw, viewportOrigin, size, vertex);
-        if (!canStart || !ImGui.IsMouseClicked(ImGuiMouseButton.Left)) return;
-        Try(() => StartTransformDrag(new(GizmoHandle.Vertex, TransformTool.Move, Vector3.Zero, Vector2.Zero), roots, active,
-            GizmoPivot(roots, active), Quaternion.Identity, 1, mouse, size, null, vertex));
+        if (canStart && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+            Try(() => StartTransformDrag(new(GizmoHandle.Vertex, TransformTool.Move, Vector3.Zero, Vector2.Zero), roots, active,
+                GizmoPivot(roots, active), Quaternion.Identity, 1, mouse, size, null, vertex));
+        return true;
     }
 
     private void DrawVertexMarker(ImDrawListPtr draw, Vector2 viewportOrigin, Vector2 size, Vector3 vertex)
