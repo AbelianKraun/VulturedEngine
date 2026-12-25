@@ -38,6 +38,18 @@ internal static partial class ScriptDiagnostics
         return [.. problems];
     }
 
+    /// <summary>The first error of a build that failed, and how many more there are.</summary>
+    public static string Summary(IEnumerable<Problem> problems)
+    {
+        var errors = problems.Where(problem => problem.BlocksPlay).ToArray();
+        return errors.Length switch
+        {
+            0 => "The C# build failed without a message.",
+            1 => errors[0].Brief(),
+            var count => $"{errors[0].Brief()} ({count - 1} more in Problems)",
+        };
+    }
+
     /// <summary><paramref name="file"/> relative to <paramref name="root"/> with '/' separators, or unchanged outside it.</summary>
     public static string Relative(string root, string file)
     {

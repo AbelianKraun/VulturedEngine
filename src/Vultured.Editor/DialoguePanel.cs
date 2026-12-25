@@ -168,8 +168,7 @@ internal sealed partial class EditorApp
         });
         _dialogueFocused = false;
         if (!_dialogueOpen) return;
-        if (_assetsDockId != 0) ImGui.SetNextWindowDockID(_assetsDockId, ImGuiCond.FirstUseEver);
-        else ImGui.SetNextWindowSize(new Vector2(900, 420) * Scale, ImGuiCond.FirstUseEver);
+        PlaceWithAssets();
         if (_focusDialogue) ImGui.SetNextWindowFocus();
         _focusDialogue = false;
         if (EditorWidgets.BeginPanel(DialogueWindow, ref _dialogueOpen))

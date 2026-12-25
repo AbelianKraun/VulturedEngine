@@ -346,19 +346,33 @@ public sealed class ProblemsTests : IDisposable
             if (inTimer) script.App.After(0, Spring);
             else Spring();
         }), trap);
+        var stopped = "";
 
         try { game.Frame(count: 3); }
         catch (InvalidOperationException error) when (ScriptContext.Blame(error))
         {
             watched.Fail(error);
-            watched.Fail(error);
+            stopped = watched.Fail(error).Brief();
         }
+        Assert.Equal("Trap: The trap has no spring.", stopped);
+        Assert.Equal("Assets/Trap.cs:4 on Trap: Boom", new Problem(ProblemOrigin.Play, ProblemSource.Play, LogLevel.Error, "Boom\r\nmore") { File = "Assets/Trap.cs", Line = 4, Node = "Trap" }.Brief());
 
         var problem = Assert.Single(list.Items(), item => item.Message.Contains("The trap has no spring."));
         Assert.Equal((trap.Id, "Trap", "Main", 1), (problem.NodeId!.Value, problem.Node!, problem.Scene!, problem.Count));
         Assert.Contains(problem.Frames!, frame => frame.File.EndsWith("ProblemsTests.cs") && frame.Method.Contains(nameof(Spring)) && frame.Line > 0);
 
         static void Spring() => throw new InvalidOperationException("The trap has no spring.");
+    }
+
+    [Fact]
+    public void A_failed_build_is_told_in_one_line_with_its_place()
+    {
+        const string first = @"C:\Game\Assets\Door.cs(12,5): error CS1002: ; expected [C:\Game\Game.csproj]";
+        const string second = @"C:\Game\Assets\Key.cs(3,1): error CS0103: The name 'x' does not exist [C:\Game\Game.csproj]";
+        var one = ScriptDiagnostics.Parse(first, @"C:\Game", failed: true);
+        Assert.EndsWith("Door.cs:12: ; expected", ScriptDiagnostics.Summary(one));
+        Assert.EndsWith("Door.cs:12: ; expected (1 more in Problems)", ScriptDiagnostics.Summary(ScriptDiagnostics.Parse(first + "\n" + second, @"C:\Game", failed: true)));
+        Assert.Equal("The C# build failed without a message.", ScriptDiagnostics.Summary(ScriptDiagnostics.Parse("", @"C:\Game", failed: true)));
     }
 
     [Fact]

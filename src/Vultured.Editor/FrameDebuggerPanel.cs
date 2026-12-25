@@ -29,8 +29,7 @@ internal sealed partial class EditorApp
             (_frame, _framePicture, _frameDraw) = (null, null, -1);
             return;
         }
-        if (_assetsDockId != 0) ImGui.SetNextWindowDockID(_assetsDockId, ImGuiCond.FirstUseEver);
-        else ImGui.SetNextWindowSize(new Vector2(960, 520) * Scale, ImGuiCond.FirstUseEver);
+        PlaceWithAssets();
         if (EditorWidgets.BeginPanel(FrameDebuggerWindow, ref _frameDebuggerOpen))
         {
             DrawFrameToolbar();

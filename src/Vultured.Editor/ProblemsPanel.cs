@@ -74,11 +74,10 @@ internal sealed partial class EditorApp
         try { return await CompileScripts(); }
         catch (ScriptCompileException error)
         {
-            Log.Error(error.Message);
             // From the compile thread: the panel opens in the next frame.
             ShowProblems();
             var count = error.Problems.Count(problem => problem.BlocksPlay);
-            throw new InvalidOperationException($"Play is blocked by {(count == 1 ? "1 script error" : $"{count} script errors")}. See Problems.");
+            throw new InvalidOperationException($"Play is blocked by {(count == 1 ? "1 script error" : $"{count} script errors")}. {ScriptDiagnostics.Summary(error.Problems)}");
         }
     }
 
@@ -169,8 +168,7 @@ internal sealed partial class EditorApp
     private void DrawProblems()
     {
         if (!_problemsOpen) return;
-        if (_assetsDockId != 0) ImGui.SetNextWindowDockID(_assetsDockId, ImGuiCond.FirstUseEver);
-        else ImGui.SetNextWindowSize(new Vector2(720, 260) * Scale, ImGuiCond.FirstUseEver);
+        PlaceWithAssets();
         if (_focusProblems)
         {
             ImGui.SetNextWindowFocus();

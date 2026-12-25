@@ -30,17 +30,32 @@ internal sealed partial class EditorApp
                 Collapse: _consoleFilter.Collapse);
     }
 
+    /// <summary>Where a window of the lower area opens the first time: a tab beside Assets, or the same place while Assets is closed.</summary>
+    private void PlaceWithAssets()
+    {
+        if (_assetsDockId != 0)
+        {
+            ImGui.SetNextWindowDockID(_assetsDockId, ImGuiCond.FirstUseEver);
+            return;
+        }
+        var size = ImGui.GetIO().DisplaySize;
+        ImGui.SetNextWindowPos(new(size.X * .2f, size.Y * .62f), ImGuiCond.FirstUseEver);
+        ImGui.SetNextWindowSize(new(size.X * .60f, size.Y * .29f), ImGuiCond.FirstUseEver);
+    }
+
+    /// <summary>Where a window that works with the scene view opens the first time: over its left side, below the tools.</summary>
+    private void PlaceOverSceneView(Vector2 size)
+    {
+        var margin = new Vector2(12, 54) * Scale;
+        ImGui.SetNextWindowPos(_sceneViewMin + margin, ImGuiCond.FirstUseEver);
+        ImGui.SetNextWindowSize(Vector2.Max(new Vector2(240, 200) * Scale, Vector2.Min(size * Scale, _sceneViewSize - margin - new Vector2(12 * Scale))), ImGuiCond.FirstUseEver);
+    }
+
     private void DrawConsole()
     {
         _consoleVisible = false;
         if (!_consoleOpen) return;
-        if (_assetsDockId != 0) ImGui.SetNextWindowDockID(_assetsDockId, ImGuiCond.FirstUseEver);
-        else
-        {
-            var size = ImGui.GetIO().DisplaySize;
-            ImGui.SetNextWindowPos(new(size.X * .2f, size.Y * .62f), ImGuiCond.FirstUseEver);
-            ImGui.SetNextWindowSize(new(size.X * .60f, size.Y * .29f), ImGuiCond.FirstUseEver);
-        }
+        PlaceWithAssets();
         if (_focusConsole)
         {
             ImGui.SetNextWindowFocus();

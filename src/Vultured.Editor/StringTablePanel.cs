@@ -105,8 +105,7 @@ internal sealed partial class EditorApp
     private void DrawStringsWindow()
     {
         if (!_stringsOpen) return;
-        if (_assetsDockId != 0) ImGui.SetNextWindowDockID(_assetsDockId, ImGuiCond.FirstUseEver);
-        else ImGui.SetNextWindowSize(new Vector2(900, 360) * Scale, ImGuiCond.FirstUseEver);
+        PlaceWithAssets();
         if (EditorWidgets.BeginPanel(StringsWindow, ref _stringsOpen)) Try(DrawStringsContent);
         EditorWidgets.EndPanel();
     }

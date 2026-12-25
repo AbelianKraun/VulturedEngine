@@ -44,6 +44,14 @@ internal sealed partial record Problem(ProblemOrigin Origin, ProblemSource Sourc
     public int Count { get; init; } = 1;
     public DateTime Time { get; init; } = DateTime.UtcNow;
 
+    /// <summary>The place and the first line of the message, for the status bar.</summary>
+    public string Brief()
+    {
+        var place = string.Join(" on ", new[] { File is null ? null : Line > 0 ? $"{File}:{Line}" : File, Node }.OfType<string>());
+        var text = Message.Split('\n', 2)[0].TrimEnd('\r');
+        return place.Length > 0 ? $"{place}: {text}" : text;
+    }
+
     /// <summary>Problems with one identity are one entry. Handles in validation messages change from frame to frame.</summary>
     internal object Identity => Report != 0 ? (Origin, Report)
         : (Origin, Source, Level, Code, File, (Line, Column, Scene, NodeId, Node, Asset), Handle().Replace(Message, "0x"));

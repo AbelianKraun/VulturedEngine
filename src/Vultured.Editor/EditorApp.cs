@@ -292,9 +292,7 @@ internal sealed partial class EditorApp : Application
             catch (Exception error) when (ScriptContext.Blame(error))
             {
                 Session.Fail(error);
-                _playProblems.Fail(error);
-                StopPlay();
-                ReportFailure(error);
+                FailPlay(error);
             }
         }
         else if (Session.Input is null) _play?.SkipInput();
@@ -380,13 +378,23 @@ internal sealed partial class EditorApp : Application
             _scanProject = true;
             Try(() =>
             {
-                var artifact = completed.GetAwaiter().GetResult();
+                ScriptArtifact artifact;
+                try { artifact = completed.GetAwaiter().GetResult(); }
+                catch (ScriptCompileException error)
+                {
+                    Report($"The scripts do not compile. {ScriptDiagnostics.Summary(error.Problems)}", error: true, details: error.Message);
+                    return;
+                }
                 var assembly = new ScriptAssembly(artifact.Assembly);
                 try { (_scriptTypes, _scriptFields, _logicTypes) = (assembly.Types, assembly.DescribeFields(), [.. LogicType.BuiltIn, .. assembly.DescribeLogic()]); }
                 finally { assembly.Unload(); }
                 _compiledTypes = _scriptTypes;
                 ReportUnusedScriptValues();
-                Report($"Compiled {_scriptTypes.Length} behaviour types. {artifact.Diagnostics}");
+                var done = $"Compiled {_scriptTypes.Length} behaviour type{(_scriptTypes.Length == 1 ? "" : "s")}.";
+                var compiled = $"{done} {artifact.Diagnostics}".TrimEnd();
+                // The status bar belongs to the game while it runs, which goes on with the old scripts.
+                if (_play is null) Report(done, details: compiled);
+                else Log.Info(compiled);
             });
         }
         if (_scriptJob is not null || _job is not null || _scriptWatcher?.TakeReady() != true) return;
@@ -732,6 +740,15 @@ internal sealed partial class EditorApp : Application
         _status = message;
         _statusError = error;
         Log.Write(error ? LogLevel.Error : LogLevel.Info, details ?? message);
+    }
+
+    /// <summary>Stops Play for an exception of the game, and says which script and object it came from.</summary>
+    private void FailPlay(Exception error)
+    {
+        var problem = _playProblems.Fail(error);
+        StopPlay();
+        ShowProblems();
+        Report($"Play stopped: {problem.Brief()}", error: true, details: error.GetBaseException().ToString());
     }
 
     private void ReportFailure(Exception error) =>

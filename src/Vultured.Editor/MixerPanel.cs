@@ -48,8 +48,7 @@ internal sealed partial class EditorApp
         if (_mixerUnsaved && !ImGui.IsAnyItemActive() && Time.UnscaledTotal >= _nextMixerSave) Try(SaveMixer);
         SyncProjectMixer();
         if (!_mixerOpen) return;
-        if (_assetsDockId != 0) ImGui.SetNextWindowDockID(_assetsDockId, ImGuiCond.FirstUseEver);
-        else ImGui.SetNextWindowSize(new Vector2(760, 320) * Scale, ImGuiCond.FirstUseEver);
+        PlaceWithAssets();
         if (EditorWidgets.BeginPanel(MixerWindow, ref _mixerOpen))
         {
             var live = _play is null ? null : Audio.Mixer;
@@ -178,7 +177,7 @@ internal sealed partial class EditorApp
         if (At(rms) is var average and > 0) draw.AddRectFilled(min + inset, new(min.X + size.X * average, min.Y + size.Y - inset.Y), ImGui.GetColorU32(color), 2 * Scale);
         if (At(peak) is var top and > 0)
             draw.AddRectFilled(new(min.X + size.X * top - 2 * Scale, min.Y + inset.Y), new(min.X + size.X * top, min.Y + size.Y - inset.Y), ImGui.GetColorU32(color));
-        if (ImGui.IsItemHovered()) EditorWidgets.SetTooltip($"Peak {Decibels(peak)}, average {Decibels(rms)}\nVolume in effect {bus.EffectiveVolume:0.00}, of which ducking leaves {bus.DuckedVolume:P0}");
+        if (ImGui.IsItemHovered()) EditorWidgets.SetTooltip(FormattableString.Invariant($"Peak {Decibels(peak)}, average {Decibels(rms)}\nVolume in effect {bus.EffectiveVolume:0.00}, of which ducking leaves {bus.DuckedVolume * 100:0}%"));
 
         static float At(float level) => level <= 0 ? 0 : Math.Clamp(1 - 20 * MathF.Log10(level) / MeterFloor, 0, 1);
     }

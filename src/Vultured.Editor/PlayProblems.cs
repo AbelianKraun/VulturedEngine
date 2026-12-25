@@ -59,11 +59,12 @@ internal sealed partial class PlayProblems : IDisposable
         Count = report.Count,
     };
 
-    /// <summary>Lists an exception, once however many places report it.</summary>
-    public void Fail(Exception error)
+    /// <summary>Lists an exception, once however many places report it, and tells what and where it is.</summary>
+    public Problem Fail(Exception error)
     {
-        if (!_seen.TryAdd(error.GetBaseException(), this)) return;
-        _problems.Add(Describe(error, LogLevel.Error, ScriptContext.Blamed(error)));
+        var problem = Describe(error, LogLevel.Error, ScriptContext.Blamed(error));
+        if (_seen.TryAdd(error.GetBaseException(), this)) _problems.Add(problem);
+        return problem;
     }
 
     private void Trace(LogLevel level, string message, LogContext context)

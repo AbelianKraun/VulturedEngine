@@ -110,9 +110,7 @@ internal sealed partial class EditorApp : ISessionStage
             try { Session.Prepare(); }
             catch (Exception error)
             {
-                _playProblems.Fail(error);
-                StopPlay();
-                ReportFailure(error);
+                FailPlay(error);
                 return false;
             }
             clock = _playClock;

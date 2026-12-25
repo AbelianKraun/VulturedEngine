@@ -83,8 +83,7 @@ internal sealed partial class EditorApp
     {
         FinishTestJob();
         if (!_testsOpen) return;
-        if (_assetsDockId != 0) ImGui.SetNextWindowDockID(_assetsDockId, ImGuiCond.FirstUseEver);
-        else ImGui.SetNextWindowSize(new Vector2(820, 320) * Scale, ImGuiCond.FirstUseEver);
+        PlaceWithAssets();
         if (EditorWidgets.BeginPanel(TestsWindow, ref _testsOpen))
         {
             if (_tests is null && _testJob is null && _testError.Length == 0)

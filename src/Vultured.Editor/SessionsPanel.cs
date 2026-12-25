@@ -28,8 +28,7 @@ internal sealed partial class EditorApp
     {
         FinishSessionJob();
         if (!_sessionsOpen) return;
-        if (_assetsDockId != 0) ImGui.SetNextWindowDockID(_assetsDockId, ImGuiCond.FirstUseEver);
-        else ImGui.SetNextWindowSize(new Vector2(820, 320) * Scale, ImGuiCond.FirstUseEver);
+        PlaceWithAssets();
         if (EditorWidgets.BeginPanel(SessionsWindow, ref _sessionsOpen))
         {
             var files = _sessionFiles ??= _sessionList.Read(_project);
