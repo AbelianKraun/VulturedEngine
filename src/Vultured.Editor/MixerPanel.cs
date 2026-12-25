@@ -99,7 +99,7 @@ internal sealed partial class EditorApp
     {
         if (EditorWidgets.Toolbar(EditorIcon.Plus, "Add bus")) mixer = MixerEditing.Add(mixer, _mixerBus, out _mixerBus);
         ImGui.SameLine();
-        if (EditorWidgets.Toolbar(EditorIcon.Trash2, "Remove bus", enabled: _mixerBus != AudioMixer.MasterBus)) mixer = MixerEditing.Remove(mixer, _mixerBus);
+        if (EditorWidgets.Toolbar(EditorIcon.Trash2, "Remove bus", EditorTone.Danger, enabled: _mixerBus != AudioMixer.MasterBus)) mixer = MixerEditing.Remove(mixer, _mixerBus);
         ImGui.SameLine();
         if (live is null) ImGui.TextColored(Muted, "Meters move while the game plays.");
         else
@@ -262,7 +262,7 @@ internal sealed partial class EditorApp
                 Volume = Drag("Ducked volume", duck.Volume, 0.005f, 0, 1), Threshold = Drag("Duck threshold", duck.Threshold, 0.001f, 0, 1),
                 Attack = Drag("Duck attack (s)", duck.Attack, 0.005f, 0, 10), Release = Drag("Duck release (s)", duck.Release, 0.005f, 0, 10),
             };
-            var removed = EditorWidgets.Action("Remove ducking");
+            var removed = EditorWidgets.Action("Remove ducking", EditorTone.Danger);
             ImGui.PopID();
             if (removed) return bus with { Ducking = [.. bus.Ducking.Where((_, at) => at != index)] };
             if (duck != before) return bus with { Ducking = [.. bus.Ducking.Select((item, at) => at == index ? duck : item)] };
@@ -304,7 +304,7 @@ internal sealed partial class EditorApp
         }
         if (live is not null && EditorWidgets.Action("Fade to it")) live.TransitionTo(snapshot.Name, 1);
         if (live is not null) ImGui.SameLine();
-        if (EditorWidgets.Action("Remove snapshot"))
+        if (EditorWidgets.Action("Remove snapshot", EditorTone.Danger))
         {
             mixer = MixerEditing.ChangeSnapshot(mixer, snapshot.Name, _ => null);
             return;
