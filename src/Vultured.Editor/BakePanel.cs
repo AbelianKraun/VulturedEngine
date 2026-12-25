@@ -58,14 +58,14 @@ internal sealed partial class EditorApp
         Toggle("Show navmesh", settings.ShowNavigation, v => Edit(s => s with { ShowNavigation = v }));
         if (EditorWidgets.Toolbar(EditorIcon.Flame, "Bake navmesh", EditorTone.Primary)) Try(() => StartBake(BakeKind.Navigation));
         if (_editScene.Navigation.Mesh is { } nav)
-            ImGui.TextUnformatted($"{nav.Polygons.Length:N0} polygons, {nav.RegionCount} regions");
+            ImGui.TextUnformatted(FormattableString.Invariant($"{nav.Polygons.Length:N0} polygons, {nav.RegionCount} regions"));
 
         EditorWidgets.Section(EditorIcon.Layers, "Occlusion");
         Float("occlusion cell size", "Cell size (m)##pvs", occlusion.CellSize, 0.1f, 100, (s, v) => s with { Occlusion = s.Occlusion with { CellSize = v } });
         Toggle("Use baked occlusion", settings.OcclusionEnabled, v => Edit(s => s with { OcclusionEnabled = v }));
         if (EditorWidgets.Toolbar(EditorIcon.Flame, "Bake occlusion", EditorTone.Primary)) Try(() => StartBake(BakeKind.Occlusion));
         if (_editScene.Occlusion is { } pvs)
-            ImGui.TextUnformatted($"{pvs.Cells.Length:N0} cells with occlusion, {_editScene.OcclusionCulled} culled");
+            ImGui.TextUnformatted(FormattableString.Invariant($"{pvs.Cells.Length:N0} cells with occlusion, {_editScene.OcclusionCulled} culled"));
 
         EditorWidgets.Section(EditorIcon.Lightbulb, "Lightmaps");
         var size = lightmaps.AtlasSize;

@@ -178,9 +178,7 @@ internal sealed partial class EditorApp
             : $"Click for the 2D mode ({ShortcutLabel(EditorCommand.View2D)})", selected: View2D)) ToggleView2D();
         EditorWidgets.NextSegment(0);
         if (EditorWidgets.SegmentChevron("##view2dMenu", "2D grids, snapping and sorting layers")) ImGui.OpenPopup("##view2dSettings");
-        ImGui.SetNextWindowPos(new(ImGui.GetItemRectMin().X, ImGui.GetItemRectMax().Y + 8 * Scale), ImGuiCond.Appearing);
-        ImGui.SetNextWindowSizeConstraints(new(250 * Scale, 0), new(float.MaxValue));
-        if (!EditorWidgets.BeginPopup("##view2dSettings")) return false;
+        if (!EditorWidgets.BeginSegmentPopup("##view2dSettings")) return false;
         var state = _sceneViewState;
         ImGui.BeginDisabled(!View2D);
         var snap = state.Snap2D;

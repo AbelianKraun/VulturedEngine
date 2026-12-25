@@ -13,7 +13,7 @@ internal sealed partial class EditorApp
         ImGui.SetNextWindowSize(new Vector2(280, 220) * Scale, ImGuiCond.FirstUseEver);
         if (EditorWidgets.BeginPanel(EditorDock.History, ref _historyOpen))
         {
-            EditorWidgets.ColoredText(Muted, $"{_history.Steps.Count}/{_history.StepLimit} steps   {_history.Bytes / 1024d:0.0} KiB");
+            EditorWidgets.ColoredText(Muted, FormattableString.Invariant($"{_history.Steps.Count}/{_history.StepLimit} steps   {_history.Bytes / 1024d:0.0} KiB"));
             ImGui.Separator();
             var position = _history.Position;
             var target = position;

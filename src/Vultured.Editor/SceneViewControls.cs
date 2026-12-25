@@ -95,8 +95,7 @@ internal sealed partial class EditorApp
         EditorWidgets.NextSegment();
         if (EditorWidgets.Segment("##view", EditorIcon.Eye, $"View options: grid ({ShortcutLabel(EditorCommand.Grid)}), overlays, camera bookmarks",
             menu: true)) ImGui.OpenPopup("##viewOptions");
-        ImGui.SetNextWindowPos(new(ImGui.GetItemRectMin().X, ImGui.GetItemRectMax().Y + 8 * Scale), ImGuiCond.Appearing);
-        var popup = EditorWidgets.BeginPopup("##viewOptions");
+        var popup = EditorWidgets.BeginSegmentPopup("##viewOptions");
         if (popup)
         {
             EditorWidgets.CheckProperty("Grid", ref _grid);
@@ -104,7 +103,6 @@ internal sealed partial class EditorApp
             EditorWidgets.CheckProperty("Collider handles", ref _showColliderHandles);
             if (_viewCamera.Projection == ProjectionMode.Orthographic && !View2D)
             {
-                ImGui.SetNextItemWidth(95 * Scale);
                 var zoom = _viewCamera.OrthographicSize;
                 if (EditorWidgets.DragFloat("Ortho half height", ref zoom, 0.05f, 0.05f, 10000, "%.2f", ImGuiSliderFlags.AlwaysClamp))
                     _viewCamera.OrthographicSize = zoom;
@@ -144,17 +142,13 @@ internal sealed partial class EditorApp
             selected: _snapTransforms)) _snapTransforms = !_snapTransforms;
         EditorWidgets.NextSegment(0);
         if (EditorWidgets.SegmentChevron("##snapIncrements", "Snap increments")) ImGui.OpenPopup("##snapSettings");
-        ImGui.SetNextWindowPos(new(ImGui.GetItemRectMin().X, ImGui.GetItemRectMax().Y + 8 * Scale), ImGuiCond.Appearing);
-        if (!EditorWidgets.BeginPopup("##snapSettings")) return false;
+        if (!EditorWidgets.BeginSegmentPopup("##snapSettings")) return false;
         var changed = false;
         var move = _preferences.SnapMove;
-        ImGui.SetNextItemWidth(95 * Scale);
         changed |= EditorWidgets.DragFloat("Move (m)", ref move, 0.05f, 0.001f, 1000, "%.3g", ImGuiSliderFlags.AlwaysClamp);
         var rotate = _preferences.SnapRotate;
-        ImGui.SetNextItemWidth(95 * Scale);
         changed |= EditorWidgets.DragFloat("Rotate (°)", ref rotate, 1, 0.1f, 180, "%.3g", ImGuiSliderFlags.AlwaysClamp);
         var scale = _preferences.SnapScale;
-        ImGui.SetNextItemWidth(95 * Scale);
         changed |= EditorWidgets.DragFloat("Scale", ref scale, 0.01f, 0.001f, 10, "%.3g", ImGuiSliderFlags.AlwaysClamp);
         var align = _preferences.SnapAlignToNormal;
         changed |= EditorWidgets.CheckProperty("Align to surface normal", ref align);
@@ -182,8 +176,10 @@ internal sealed partial class EditorApp
     {
         ImGui.PushID(index);
         var bookmark = _bookmarks[index];
+        ImGui.AlignTextToFramePadding();
         ImGui.TextUnformatted($"{index + 1}");
-        ImGui.SameLine();
+        // The digits are not equally wide.
+        ImGui.SameLine(ImGui.GetCursorPosX() + 20 * Scale);
         ImGui.BeginDisabled(bookmark is null);
         if (EditorWidgets.Action("Recall") && bookmark is not null)
         {

@@ -249,9 +249,10 @@ internal static partial class EditorWidgets
     {
         ImGui.PushStyleColor(ImGuiCol.Header, Color(ImGuiCol.HeaderActive));
         ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(ImGui.GetStyle().ItemSpacing.X, 0));
+        ImGui.PushStyleVar(ImGuiStyleVar.SelectableTextAlign, new Vector2(0, .5f));
         var clicked = ImGui.Selectable(label, selected, flags, new Vector2(0, height * Scale));
         if (selected && ImGui.IsItemVisible()) SelectionMark();
-        ImGui.PopStyleVar();
+        ImGui.PopStyleVar(2);
         ImGui.PopStyleColor();
         RowPicked |= clicked;
         return clicked;
@@ -275,11 +276,13 @@ internal static partial class EditorWidgets
         return clicked;
     }
 
-    internal static bool CommandRow(string label, string shortcut, bool selected)
+    internal static bool CommandRow(string label, string shortcut, bool selected, bool enabled = true)
     {
+        ImGui.BeginDisabled(!enabled);
         var start = ImGui.GetCursorScreenPos();
         var width = ImGui.GetContentRegionAvail().X;
         var clicked = SelectionRow("##" + label, selected, height: 30);
+        ImGui.EndDisabled();
         if (!ImGui.IsItemVisible()) return clicked;
         var draw = ImGui.GetWindowDrawList();
         var keySize = ImGui.CalcTextSize(shortcut);
@@ -287,7 +290,7 @@ internal static partial class EditorWidgets
         var inset = new Vector2(5, 2) * Scale;
         draw.AddRectFilled(key - inset, key + keySize + inset, ImGui.GetColorU32(ImGuiCol.FrameBg), 4 * Scale);
         draw.AddText(key, ImGui.GetColorU32(selected ? ImGuiCol.NavCursor : ImGuiCol.TextDisabled), shortcut);
-        draw.AddText(new(start.X + 10 * Scale, key.Y), ImGui.GetColorU32(ImGuiCol.Text),
+        draw.AddText(new(start.X + 10 * Scale, key.Y), ImGui.GetColorU32(enabled ? ImGuiCol.Text : ImGuiCol.TextDisabled),
             FitLabel(label, key.X - start.X - 24 * Scale));
         return clicked;
     }
@@ -568,16 +571,26 @@ internal static partial class EditorWidgets
         ImGui.SetNextItemWidth(-1);
     }
 
-    internal static string FitLabel(string label, float width, bool keepEnd = false)
+    internal static string FitLabel(string label, float width, bool keepEnd = false) =>
+        width < ImGui.CalcTextSize("…").X && ImGui.CalcTextSize(label).X > width ? "" : Fit(label, text => ImGui.CalcTextSize(text).X <= width, keepEnd);
+
+    /// <summary>A text that wraps at <paramref name="width"/>, cut with an ellipsis after so many lines.</summary>
+    internal static string FitLines(string text, float width, int lines)
     {
-        if (ImGui.CalcTextSize(label).X <= width) return label;
-        if (width < ImGui.CalcTextSize("…").X) return "";
+        var height = (lines + .5f) * ImGui.GetTextLineHeight();
+        return Fit(text, shown => ImGui.CalcTextSize(shown, false, width).Y <= height, keepEnd: false);
+    }
+
+    /// <summary>The longest part of <paramref name="label"/> that fits, with an ellipsis for the rest.</summary>
+    private static string Fit(string label, Func<string, bool> fits, bool keepEnd)
+    {
+        if (fits(label)) return label;
         var low = 0;
         var high = label.Length;
         while (low < high)
         {
             var middle = (low + high + 1) / 2;
-            if (ImGui.CalcTextSize(Shorten(middle)).X <= width) low = middle;
+            if (fits(Shorten(middle))) low = middle;
             else high = middle - 1;
         }
         return Shorten(low);
@@ -590,7 +603,7 @@ internal static partial class EditorWidgets
                 return "…" + label[^length..];
             }
             if (length > 0 && char.IsHighSurrogate(label[length - 1])) length--;
-            return label[..length] + "…";
+            return label[..length].TrimEnd() + "…";
         }
     }
 

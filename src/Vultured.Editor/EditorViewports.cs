@@ -216,7 +216,7 @@ internal sealed partial class EditorApp
         ResizeView(_sceneTexture, size);
         ImGui.Image(_sceneImage, size);
         _sceneHovered = ImGui.IsItemHovered();
-        _sceneViewSize = size;
+        (_sceneViewMin, _sceneViewSize) = (min, size);
         FramePrefab();
         UpdateView2D(min, size);
         SceneNavigation.FitClipPlanes(_viewCamera, _viewPivot, Scene.MainCamera);

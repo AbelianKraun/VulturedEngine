@@ -79,8 +79,7 @@ internal sealed partial class EditorApp
         var current = DebugViewMenu.First(item => item.View == _sceneViewState.DebugView);
         if (EditorWidgets.Segment("##debugView", EditorIcon.Palette, $"Debug view: {current.Label}",
             selected: current.View != DebugView.Lit, menu: true)) ImGui.OpenPopup("##debugViews");
-        ImGui.SetNextWindowPos(new(ImGui.GetItemRectMin().X, ImGui.GetItemRectMax().Y + 8 * Scale), ImGuiCond.Appearing);
-        if (!EditorWidgets.BeginPopup("##debugViews")) return false;
+        if (!EditorWidgets.BeginSegmentPopup("##debugViews")) return false;
         foreach (var (heading, view, label, legend) in DebugViewMenu)
         {
             if (heading is not null) EditorWidgets.MenuHeading(heading);

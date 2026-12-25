@@ -97,7 +97,7 @@ internal static partial class TemplateTree
             if (Problem(entry.Path) is { } problem) throw new TemplateSourceException($"The template contains the path '{entry.Path}', which {problem}.");
         if (Clash(entries.Select(entry => entry.Path)) is var (one, other))
             throw new TemplateSourceException($"The template contains '{one}' and '{other}', which are the same file on Windows and macOS.");
-        if (entries.Length > limits.Files) throw new TemplateSourceException($"The template has {entries.Length:N0} files. The limit is {limits.Files:N0}.");
+        if (entries.Length > limits.Files) throw new TemplateSourceException(FormattableString.Invariant($"The template has {entries.Length:N0} files. The limit is {limits.Files:N0}."));
         var submodules = entries.ToLookup(entry => entry.Mode == "160000");
         return ([.. submodules[true].Select(entry => entry.Path)], [.. submodules[false].Select(entry => entry.Object).Distinct()]);
     }

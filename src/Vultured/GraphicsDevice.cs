@@ -285,7 +285,9 @@ public sealed unsafe partial class GraphicsDevice : IDisposable
         if (severity.HasFlag(DebugUtilsMessageSeverityFlagsEXT.ErrorBitExt)
             && types.HasFlag(DebugUtilsMessageTypeFlagsEXT.ValidationBitExt))
             ValidationErrorCount++;
-        var level = severity.HasFlag(DebugUtilsMessageSeverityFlagsEXT.ErrorBitExt) ? LogLevel.Error : LogLevel.Warning;
+        // A General message is about the Vulkan installation, such as a broken file of an overlay, and not about this program.
+        var level = severity.HasFlag(DebugUtilsMessageSeverityFlagsEXT.ErrorBitExt) && types != DebugUtilsMessageTypeFlagsEXT.GeneralBitExt
+            ? LogLevel.Error : LogLevel.Warning;
         Log.Write(level, $"Vulkan: {SilkMarshal.PtrToString((nint)data->PMessage)}", new(LogTopic.Renderer));
         return Vk.False;
     }

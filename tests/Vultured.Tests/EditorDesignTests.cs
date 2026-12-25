@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -88,6 +89,44 @@ public class EditorDesignTests
             ImGui.DestroyContext(context);
             ImGui.SetCurrentContext(previous);
         }
+    }
+
+    [Fact]
+    public void A_text_that_is_too_long_for_its_lines_ends_in_an_ellipsis()
+    {
+        var previous = ImGui.GetCurrentContext();
+        var context = ImGui.CreateContext();
+        ImGui.SetCurrentContext(context);
+        try
+        {
+            var io = ImGui.GetIO();
+            io.DisplaySize = new(800, 600);
+            io.Fonts.AddFontDefault();
+            io.Fonts.Build();
+            ImGui.NewFrame();
+            const string text = "A small level with a character that walks, jumps and collects coins on the way to the exit.";
+            var shown = EditorWidgets.FitLines(text, 200, 2);
+            Assert.EndsWith("…", shown);
+            Assert.StartsWith(shown[..^1], text);
+            Assert.InRange(ImGui.CalcTextSize(shown, false, 200).Y, 1.5f * ImGui.GetTextLineHeight(), 2.5f * ImGui.GetTextLineHeight());
+            Assert.Equal("Two words", EditorWidgets.FitLines("Two words", 200, 2));
+            ImGui.EndFrame();
+        }
+        finally
+        {
+            ImGui.DestroyContext(context);
+            ImGui.SetCurrentContext(previous);
+        }
+    }
+
+    [Fact]
+    public void A_number_too_small_to_show_reads_0_and_stays_what_it_is_when_another_axis_changes()
+    {
+        Assert.Equal("0", EditorWidgets.ShownZero(-0.0f).ToString("R", CultureInfo.InvariantCulture));
+        Assert.Equal(0, EditorWidgets.ShownZero(-0.0004f));
+        Assert.Equal(-0.001f, EditorWidgets.ShownZero(-0.001f));
+        Assert.Equal(0.0004f, EditorWidgets.ShownZero(0.0004f));
+        Assert.Equal(new Vector4(-0.0004f, 5, 0, 0), EditorWidgets.Written(new(-0.0004f, 1, 0, 0), new(0, 5, 0, 0)));
     }
 
     [Fact]

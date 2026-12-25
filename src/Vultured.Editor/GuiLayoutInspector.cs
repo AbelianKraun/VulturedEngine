@@ -16,7 +16,7 @@ internal sealed partial class EditorApp
     private void DrawGuiLayout()
     {
         if (!_guiLayoutOpen) return;
-        ImGui.SetNextWindowSize(new Vector2(700, 500) * Scale, ImGuiCond.FirstUseEver);
+        PlaceOverSceneView(new(700, 480));
         var visible = EditorWidgets.BeginPanel("GUI layout", ref _guiLayoutOpen);
         try { if (visible) DrawGuiLayoutContent(); }
         finally { EditorWidgets.EndPanel(); }
@@ -54,6 +54,11 @@ internal sealed partial class EditorApp
         EditorWidgets.DragFloat2("Preview size", ref _guiPreviewSize, 1, 200, 4096);
         _guiPreviewSize = Vector2.Clamp(_guiPreviewSize, new Vector2(200), new Vector2(4096));
         var widgets = PreviewWidgets();
+        if (widgets.Count == 0)
+        {
+            EditorWidgets.EmptyState("This scene has no widgets. Add a UI widget component to an object.");
+            return;
+        }
         var available = ImGui.GetContentRegionAvail();
         var zoom = MathF.Max(0.05f, MathF.Min(available.X / _guiPreviewSize.X, MathF.Max(70, available.Y - 146 * Scale) / _guiPreviewSize.Y));
         var size = zoom * _guiPreviewSize;

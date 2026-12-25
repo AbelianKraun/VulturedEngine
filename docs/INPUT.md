@@ -4,7 +4,7 @@
 
 ## Create the actions
 
-1. In **Assets**, choose **New asset → Input actions**. The file ends in `.input.json` and starts with common gameplay and menu actions.
+1. In **Assets**, choose **New → Input actions**. The file ends in `.input.json` and starts with common gameplay and menu actions.
 2. Select it to edit its sets, actions and bindings in the inspector, then choose **Save input actions**.
 3. Choose **Use in this project**, or pick the asset in **Project → Input bindings**. The exported player carries a copy of the map.
 

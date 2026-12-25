@@ -36,7 +36,10 @@ internal sealed partial class EditorApp
             case "tileset":
                 var key = settings[name]?.GetValue<string>();
                 if (PickAsset("Tileset", "None", ref key, _assetFiles.Where(ProjectAssets.IsTileset))) settings[name] = key;
+                ImGui.BeginDisabled(!Editing);
                 if (EditorWidgets.Action("Open tile palette", EditorTone.Primary)) _tilePaletteOpen = _focusTilePalette = true;
+                ImGui.EndDisabled();
+                if (_play is not null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) EditorWidgets.SetTooltip("Stop Play to paint tiles.");
                 return true;
             case "layers":
                 DrawTilemapLayers(settings);
@@ -115,7 +118,7 @@ internal sealed partial class EditorApp
     private void DrawTilePalette()
     {
         if (!_tilePaletteOpen) return;
-        ImGui.SetNextWindowSize(new Vector2(320, 520) * Scale, ImGuiCond.FirstUseEver);
+        PlaceOverSceneView(new(320, 420));
         if (_focusTilePalette) ImGui.SetNextWindowFocus();
         _focusTilePalette = false;
         var visible = EditorWidgets.BeginPanel("Tile palette", ref _tilePaletteOpen);
@@ -144,7 +147,7 @@ internal sealed partial class EditorApp
     {
         if (SelectedTilemap is not { } node)
         {
-            EditorWidgets.EmptyState("Select an object with a Tilemap.");
+            EditorWidgets.EmptyState("Select an object with a Tilemap. Add in the Hierarchy makes one.");
             return;
         }
         var settings = node.Components!.Tilemap!;
@@ -175,9 +178,11 @@ internal sealed partial class EditorApp
         }
 
         EditorWidgets.Section(EditorIcon.BrickWall, "Tiles");
-        if (node.Runtime.Tilemap!.Tileset is not { } tileset)
+        // A map that was just added is bound by the next picture of the scene, after this window.
+        if (node.Runtime.Tilemap!.Bind(_editScene).Tileset is not { } tileset)
         {
-            EditorWidgets.EmptyState("Choose a tileset in the Tilemap component. Create one from + in the Assets panel.");
+            EditorWidgets.EmptyState(settings.Tileset is { Length: > 0 } key ? $"The tileset {key} cannot be read. The Console says why."
+                : "Choose a tileset in the Tilemap component. Create one from New in the Assets panel.");
             return;
         }
         EditorWidgets.Search("##tileSearch", "Search tiles", ref _tileSearch, 64);
@@ -233,7 +238,7 @@ internal sealed partial class EditorApp
         var text = $"{tile.Name} ({tile.Id})";
         if (shown && TilemapEditing.MissingRegion(tile, sheet) is { } missing) text += $"\nMissing region: {missing}";
         if (tile.Rule is { } rule) text += $"\nRule: {ComponentEditing.FieldLabel(rule.Kind.ToString())}";
-        if (tile.Frames.Length > 0) text += $"\n{tile.Frames.Length} frames at {tile.FrameRate:0.#} per second";
+        if (tile.Frames.Length > 0) text += FormattableString.Invariant($"\n{tile.Frames.Length} frames at {tile.FrameRate:0.#} per second");
         if (tile.Collision != TileCollision.None) text += $"\nCollision: {tile.Collision.ToString().ToLowerInvariant()}{(tile.OneWay ? ", one way" : "")}";
         return tile.Properties.Aggregate(text, (all, property) => $"{all}\n{property.Key} = {property.Value}");
     }

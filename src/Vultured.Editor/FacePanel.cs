@@ -232,7 +232,7 @@ internal sealed partial class EditorApp
         ImGui.EndDisabled();
         ImGui.SameLine();
         ImGui.BeginDisabled(EditingPrefab);
-        if (EditorWidgets.Action($"Key at {_keyTime:0.##} s")) Try(() => MutateSettings("Key face", () => FaceEditing.Key(_editScene, owner, _keyTime, targets)));
+        if (EditorWidgets.Action(FormattableString.Invariant($"Key at {_keyTime:0.##} s"))) Try(() => MutateSettings("Key face", () => FaceEditing.Key(_editScene, owner, _keyTime, targets)));
         ImGui.EndDisabled();
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) EditorWidgets.SetTooltip("Keys these weights at the time of the timeline, in the Scene inspector.");
 
@@ -251,7 +251,7 @@ internal sealed partial class EditorApp
                 (_expressionName, _expressionBlend) = (expression.Name, expression.Blend);
                 ChangeFace("Show expression", () => FaceEditing.Load(owner, expression.Name));
             }
-            if (ImGui.IsItemHovered()) EditorWidgets.SetTooltip($"Shows it to look at or change. It takes {expression.Blend:0.##} s in the game.");
+            if (ImGui.IsItemHovered()) EditorWidgets.SetTooltip(FormattableString.Invariant($"Shows it to look at or change. It takes {expression.Blend:0.##} s in the game."));
             ImGui.SameLine();
             if (EditorWidgets.IconButton(EditorIcon.Trash2, "Remove the expression")) ChangeFace("Remove expression", () => FaceEditing.Remove(owner, expression.Name));
             ImGui.PopID();

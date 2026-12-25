@@ -117,13 +117,26 @@ internal static partial class EditorWidgets
         return changed;
     }
 
+    /// <summary>0 for the negative numbers that a field with three digits would show as -0.000.</summary>
+    internal static float ShownZero(float value) => value is <= 0 and > -0.0005f ? 0 : value;
+
+    /// <summary>What an edit of one number of a vector stores: the others stay as they were, also when the field showed them as 0.</summary>
+    internal static Vector4 Written(Vector4 own, Vector4 edited)
+    {
+        for (var axis = 0; axis < 4; axis++)
+            if (edited[axis] == ShownZero(own[axis])) edited[axis] = own[axis];
+        return edited;
+    }
+
     internal static bool DragFloat(string label, ref float value, float speed, float min = 0, float max = 0,
         string format = "%.3f", ImGuiSliderFlags flags = ImGuiSliderFlags.None)
     {
         var id = FieldId(label);
+        var shown = format == "%.3f" ? ShownZero(value) : value;
         ImGui.PushFont(EditorFonts.Mono);
-        var changed = ImGui.DragFloat(id, ref value, speed, min, max, format, flags);
+        var changed = ImGui.DragFloat(id, ref shown, speed, min, max, format, flags);
         ImGui.PopFont();
+        if (changed) value = shown;
         OutlineActiveField();
         return changed;
     }
@@ -132,9 +145,11 @@ internal static partial class EditorWidgets
         ImGuiSliderFlags flags = ImGuiSliderFlags.None)
     {
         var id = FieldId(label);
+        var shown = new Vector2(ShownZero(value.X), ShownZero(value.Y));
         ImGui.PushFont(EditorFonts.Mono);
-        var changed = ImGui.DragFloat2(id, ref value, speed, min, max, "%.3f", flags);
+        var changed = ImGui.DragFloat2(id, ref shown, speed, min, max, "%.3f", flags);
         ImGui.PopFont();
+        if (changed) value = Written(new(value, 0, 0), new(shown, 0, 0)).AsVector2();
         OutlineActiveField();
         return changed;
     }
@@ -142,9 +157,11 @@ internal static partial class EditorWidgets
     internal static bool DragFloat3(string label, ref Vector3 value, float speed, float min = 0, float max = 0)
     {
         var id = FieldId(label, Vector3Width);
+        var shown = new Vector3(ShownZero(value.X), ShownZero(value.Y), ShownZero(value.Z));
         ImGui.PushFont(EditorFonts.Mono);
-        var changed = ImGui.DragFloat3(id, ref value, speed, min, max);
+        var changed = ImGui.DragFloat3(id, ref shown, speed, min, max);
         ImGui.PopFont();
+        if (changed) value = Written(new(value, 0), new(shown, 0)).AsVector3();
         OutlineActiveField();
         return changed;
     }
@@ -152,9 +169,11 @@ internal static partial class EditorWidgets
     internal static bool DragFloat4(string label, ref Vector4 value, float speed, float min = 0, float max = 0)
     {
         var id = FieldId(label, 224);
+        var shown = new Vector4(ShownZero(value.X), ShownZero(value.Y), ShownZero(value.Z), ShownZero(value.W));
         ImGui.PushFont(EditorFonts.Mono);
-        var changed = ImGui.DragFloat4(id, ref value, speed, min, max);
+        var changed = ImGui.DragFloat4(id, ref shown, speed, min, max);
         ImGui.PopFont();
+        if (changed) value = Written(value, shown);
         OutlineActiveField();
         return changed;
     }

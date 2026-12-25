@@ -54,7 +54,7 @@ internal sealed partial class EditorApp
             ComponentEditing.Apply(nodes, type, clip.Value.AsObject(), _assets);
             BindEdited();
         }, nodes: nodes);
-        _componentAccordions.Set(type, true);
+        ShowComponent(type);
         Report($"Pasted {type.Label} to {MixedValues.Subject(nodes)}");
     });
 

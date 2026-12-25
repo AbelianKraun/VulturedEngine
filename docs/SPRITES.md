@@ -69,7 +69,7 @@ Export the sheet from Aseprite with **JSON Data**, as a hash or an array, and pu
 
 ## Pack a folder into an atlas
 
-**New asset → Sprite atlas** creates an `.atlas` file. It names a folder relative to itself, and the import packs every image of that folder into one texture. Each image becomes a region named by its path in the folder without the extension, such as `enemies/slime`. Adding or changing an image imports the atlas again. `Sprites` in the file gives single images their pivot and borders. With `Images`, a list of region names, the atlas packs only those images; the editor writes it when you drag several images into the scene. **Pack the whole folder** in the atlas's inspector removes the list.
+**New → Sprite atlas** creates an `.atlas` file. It names a folder relative to itself, and the import packs every image of that folder into one texture. Each image becomes a region named by its path in the folder without the extension, such as `enemies/slime`. Adding or changing an image imports the atlas again. `Sprites` in the file gives single images their pivot and borders. With `Images`, a list of region names, the atlas packs only those images; the editor writes it when you drag several images into the scene. **Pack the whole folder** in the atlas's inspector removes the list.
 
 An atlas reads its own folder or one inside it. Moving the `.atlas` in the **Assets** panel or with `asset_move` keeps it on the same images, and is refused where it could not reach them. Moving or renaming a packed image changes its region's name: the editor logs which atlas is affected, and `asset_references` lists it.
 

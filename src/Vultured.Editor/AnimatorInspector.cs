@@ -278,7 +278,7 @@ internal sealed partial class EditorApp
             if (EditorWidgets.Action("Open in Animator")) OpenAnimator(null);
         }
         var clip = animator.BlendSpace?.Name ?? (animator.ClipIndex >= 0 ? animator.Model.Clips[animator.ClipIndex].Name : "Rest pose");
-        EditorWidgets.WrappedText($"Playing {clip} at {animator.Position:0.00} s{(animator.Base.Fading ? ", fading in" : "")}");
+        EditorWidgets.WrappedText(FormattableString.Invariant($"Playing {clip} at {animator.Position:0.00} s{(animator.Base.Fading ? ", fading in" : "")}"));
         foreach (var name in ParameterNames(animator.BlendSpaces.Select(space => space.Settings)).Union(animator.Parameters.Keys).ToArray())
         {
             var positions = animator.BlendSpaces.Select(space => space.Settings).SelectMany(space => space.Points
@@ -324,7 +324,7 @@ internal sealed partial class EditorApp
             if (EditorWidgets.Action("Remove event", EditorTone.Danger)) save = [.. draft[..index], .. draft[(index + 1)..]];
             ImGui.PopID();
         }
-        if (EditorWidgets.Action($"Add event at {_previewTime:0.00} s")) save = [.. draft, new("event", Math.Clamp(_previewTime, 0, clip.Duration))];
+        if (EditorWidgets.Action(FormattableString.Invariant($"Add event at {_previewTime:0.00} s"))) save = [.. draft, new("event", Math.Clamp(_previewTime, 0, clip.Duration))];
         ImGui.TreePop();
         if (save is null) return;
         _eventDraftClip = null;

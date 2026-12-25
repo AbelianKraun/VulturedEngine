@@ -5,7 +5,7 @@ A **Tilemap** component draws a grid of tiles on a node, on desktop and in the b
 ## Make a tileset
 
 1. Import an image and cut it into regions, as in [Sprites](SPRITES.md#cut-an-image-into-regions). For linear filtering or mipmaps use **Extrude**, or neighbours show at the edges.
-2. **New asset → Tileset** creates the file. Under **Inspector → Asset** choose the **Texture**, then **Add tiles from the texture**: each region that no tile shows yet becomes a tile.
+2. **New → Tileset** creates the file. Under **Inspector → Asset** choose the **Texture**, then **Add tiles from the texture**: each region that no tile shows yet becomes a tile.
 3. Open a tile to set the rest, then **Save tileset**.
 
 | Setting of a tile | Effect |

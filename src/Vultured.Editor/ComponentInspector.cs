@@ -76,6 +76,11 @@ internal sealed partial class EditorApp
             ? $"{current.Label}  (mesh driven by {meshDriver})" : current.Label;
         var top = ImGui.GetCursorScreenPos();
         EditorWidgets.Accordion(ComponentIcon(current), title, ref open, "Component actions", out var actions, out _);
+        if (_revealComponent == current)
+        {
+            _revealComponent = null;
+            ImGui.SetScrollHereY(0);
+        }
         MarkOverride(top, nodes, $"components/{current.Section}");
         _componentAccordions.Set(current, open);
         if (actions) ImGui.OpenPopup("Component actions");
@@ -113,7 +118,7 @@ internal sealed partial class EditorApp
             EditorWidgets.WrappedText($"A script draws a runtime mesh here: {runtimeMesh.VertexCount} vertices, {runtimeMesh.IndexCount / 3} triangles, " +
                 $"{runtimeMesh.Usage.ToString().ToLowerInvariant()}. App.SaveMeshAsset keeps it as a .glb under Assets.");
         if (single && current.DataType == typeof(MeshRendererSettings) && node.MeshRenderer is { Mesh: { Lods: { Count: > 0 } lods } mesh } renderer)
-            EditorWidgets.WrappedText($"Levels of detail: {mesh.IndexCount / 3:N0}, {string.Join(", ", lods.Select(lod => lod.Triangles.ToString("N0")))} triangles. Level {renderer.Lod} is drawn.");
+            EditorWidgets.WrappedText(FormattableString.Invariant($"Levels of detail: {mesh.IndexCount / 3:N0}, {string.Join(", ", lods.Select(lod => lod.Triangles.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)))} triangles. Level {renderer.Lod} is drawn."));
         if (current.DataType == typeof(ProjectorSettings))
             ImGui.TextWrapped("Projects along local −Z. Aspect 0 uses the image dimensions. Intensity is in candela (perspective) or lux (orthographic). Add a Video player to this node for playback in Play mode.");
         if (single && current.DataType == typeof(DirectionalLightSettings))
@@ -575,6 +580,15 @@ internal sealed partial class EditorApp
         ImGui.EndPopup();
     }
 
+    /// <summary>A component that was just added, until the inspector has scrolled to its card.</summary>
+    private ComponentType? _revealComponent;
+
+    private void ShowComponent(ComponentType type)
+    {
+        _componentAccordions.Set(type, true);
+        _revealComponent = type;
+    }
+
     /// <summary>Attaches <paramref name="type"/> with its defaults to every node without it, as one undo step, and opens its accordion.</summary>
     private void AddComponent(IReadOnlyList<Node> nodes, ComponentType type) => Try(() =>
     {
@@ -584,7 +598,7 @@ internal sealed partial class EditorApp
             foreach (var node in targets) ComponentEditing.AddDefault(node, type, _assets);
             BindEdited();
         }, nodes: targets);
-        _componentAccordions.Set(type, true);
+        ShowComponent(type);
         Report($"{type.Label} added");
     });
 

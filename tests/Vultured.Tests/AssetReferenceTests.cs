@@ -112,6 +112,16 @@ public sealed class AssetReferenceTests : IDisposable
     }
 
     [Fact]
+    public void A_prefab_without_a_mesh_previews_as_its_icon()
+    {
+        var root = new Node("Root");
+        _workspace.Prefabs.Create("Lamp.prefab.json", root.Add(new Node("Lamp") { Components = new() { PointLight = new() } }));
+        _workspace.Prefabs.Create("Box.prefab.json", root.Add(new Node("Box") { Components = new() { MeshRenderer = new() { Mesh = "builtin:Cube" } } }));
+        Assert.Null(AssetPreview.Read(_assets, _workspace.Prefabs, "Lamp.prefab.json").Lines);
+        Assert.NotEmpty(AssetPreview.Read(_assets, _workspace.Prefabs, "Box.prefab.json").Lines!);
+    }
+
+    [Fact]
     public void ImagePreviewSurvivesCacheRestartAndChangesWithContent()
     {
         var key = _assets.ImportFile(Fixture("swatch.png"));

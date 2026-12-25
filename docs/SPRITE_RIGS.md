@@ -76,7 +76,7 @@ With `Lit`, a rig takes [2D lights](LIGHTS2D.md) and its normal map turns with t
 
 ## Make a rig in the editor
 
-Select an image that is [cut into regions](SPRITES.md#cut-an-image-into-regions), one for each piece of the character, and press **Make a sprite rig**. The **Rig editor** opens with one bone and a part for each region. **New asset → Sprite rig** starts an empty one, and **Edit → Rig editor…** opens the window. It saves by itself and has its own undo.
+Select an image that is [cut into regions](SPRITES.md#cut-an-image-into-regions), one for each piece of the character, and press **Make a sprite rig**. The **Rig editor** opens with one bone and a part for each region. **New → Sprite rig** starts an empty one, and **Edit → Rig editor…** opens the window. It saves by itself and has its own undo.
 
 - **Bones.** Turn on **Draw new bones** and drag over the picture: each bone hangs from the selected one. Drag an end or the middle of a bone to move it. With **Keep images in place** the images stay; without it they go along. Drag the image of the selected part to place it. Below are the names, parents, exact values and the parts with their bone, image and order. Characters that are in a scene already keep the places of their bones, because the scene may pose them: press **Bones to rest** in the inspector of their Sprite rig.
 - **Mesh.** Select a part and press **Generate mesh**. **Spacing** is the distance between vertices and **Bends with** names the bones. Left alone, a part bends with its bone and those below it, up to the bones that carry other parts. A part that shows nothing at rest asks which image to edit. Drag a vertex, double-click to add one, press **Delete** to remove it.

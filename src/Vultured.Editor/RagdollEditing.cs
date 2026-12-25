@@ -286,7 +286,7 @@ internal sealed partial class EditorApp
         if (EditorWidgets.BeginCombo("Edited body", chosen.Bone))
         {
             foreach (var bone in profile.Bones)
-                if (EditorWidgets.SelectionRow($"{bone.Bone} ({ComponentEditing.FieldLabel(bone.Part.ToString())}, {bone.Mass:0.#} kg)##{bone.Bone}", bone == chosen)) chosen = bone;
+                if (EditorWidgets.SelectionRow(FormattableString.Invariant($"{bone.Bone} ({ComponentEditing.FieldLabel(bone.Part.ToString())}, {bone.Mass:0.#} kg)##{bone.Bone}"), bone == chosen)) chosen = bone;
             ImGui.EndCombo();
         }
         _ragdollBone = chosen.Bone;
@@ -368,7 +368,7 @@ internal sealed partial class EditorApp
     {
         EditorWidgets.Section(EditorIcon.PersonStanding, "Ragdoll");
         if (RagdollDraft(key) is not { } profile) return;
-        EditorWidgets.WrappedText($"{profile.Bones.Length} bodies, {profile.Bones.Sum(static bone => bone.Mass):0.#} kg. Select a character that uses it to see and drag them in the scene.");
+        EditorWidgets.WrappedText(FormattableString.Invariant($"{profile.Bones.Length} bodies, {profile.Bones.Sum(static bone => bone.Mass):0.#} kg. Select a character that uses it to see and drag them in the scene."));
         DrawRagdollProfile(key, profile);
     }
 

@@ -510,6 +510,7 @@ internal sealed partial class EditorApp
         var valid = Workspace.IsValidName(value);
         var script = ScriptSources.IsValidName(value);
         if (value.Length > 0 && !valid && !script) EditorWidgets.ErrorText("Use letters, digits, hyphens or underscores.");
+        else if (value.Length == 0) EditorWidgets.EmptyState("Type a name first.");
         if (EditorWidgets.Toolbar(EditorIcon.FolderPlus, "Folder", enabled: valid))
             CreateAsset(name => _assets.NewFolder(_assetFolder, name), folder: true);
         if (EditorWidgets.Toolbar(EditorIcon.FileCode, "C# behaviour", enabled: script))

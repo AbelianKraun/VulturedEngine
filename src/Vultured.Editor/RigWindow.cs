@@ -189,7 +189,7 @@ internal sealed partial class EditorApp
             DrawRigBar();
             if (_rig is not { } rig)
             {
-                EditorWidgets.EmptyState("Choose a sprite rig above, or make one: New asset in Assets, or Make a sprite rig on an image.");
+                EditorWidgets.EmptyState("Choose a sprite rig above, or make one with New in Assets, or with Make a sprite rig on an image.");
                 return;
             }
             var side = 290 * Scale;

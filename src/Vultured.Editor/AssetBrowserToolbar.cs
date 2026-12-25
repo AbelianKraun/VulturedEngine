@@ -7,7 +7,7 @@ internal sealed partial class EditorApp
 {
     private bool DrawAssetToolbar(AssetBrowserLayout layout)
     {
-        if (layout.InlineZoom ? EditorWidgets.Toolbar(EditorIcon.Plus, "New") : EditorWidgets.IconButton(EditorIcon.Plus, "New asset"))
+        if (layout.InlineZoom ? EditorWidgets.Toolbar(EditorIcon.Plus, "New") : EditorWidgets.IconButton(EditorIcon.Plus, "New"))
             ImGui.OpenPopup("New asset");
         var import = false;
         if (layout.InlineZoom)

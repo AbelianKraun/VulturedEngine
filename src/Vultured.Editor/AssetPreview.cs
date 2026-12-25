@@ -28,7 +28,7 @@ internal sealed record AssetPreview(string Details, int Width = 0, int Height = 
             var table = assets.ReadStringTable(key);
             return new($"String table · {table.Keys.Count()} keys in {string.Join(", ", table.Languages)}");
         }
-        if (ProjectAssets.IsFont(key)) return new($"Font · {new FileInfo(assets.TextureFile(key)).Length:N0} bytes");
+        if (ProjectAssets.IsFont(key)) return new(FormattableString.Invariant($"Font · {new FileInfo(assets.TextureFile(key)).Length:N0} bytes"));
         if (ProjectAssets.IsSurfaceType(key)) return new("Surface type");
         if (ProjectAssets.IsWeatherProfile(key)) return new("Weather profile");
         if (ProjectAssets.IsAnimatorController(key))
@@ -101,7 +101,7 @@ internal sealed record AssetPreview(string Details, int Width = 0, int Height = 
                 var height = peak / 65536f;
                 lines[index] = (new(x, 0.5f - height), new(x, 0.5f + height));
             }
-            return new($"{pcm.Samples.Length / (double)(pcm.SampleRate * pcm.Channels):0.00} s, {pcm.SampleRate} Hz, {pcm.Channels} ch", Lines: lines);
+            return new(FormattableString.Invariant($"{pcm.Samples.Length / (double)(pcm.SampleRate * pcm.Channels):0.00} s, {pcm.SampleRate} Hz, {pcm.Channels} ch"), Lines: lines);
         }
         var values = assets.ReadHeightmap(key, out var size);
         return Sample(size, size, index => Pack(new(new Vector3(values[index / 4]), 1)));
@@ -170,7 +170,7 @@ internal sealed record AssetPreview(string Details, int Width = 0, int Height = 
                     + Vector3.Lerp(new Vector3(0.16f), color, settings.Metallic) * highlight + settings.EmissiveColor;
                 pixels[y * size + x] = Pack(new(ToSrgb(color), alpha * coverage));
             }
-        return new($"{settings.ShadingModel} · metal {settings.Metallic:0.00} · roughness {settings.Roughness:0.00}", size, size, pixels);
+        return new(FormattableString.Invariant($"{settings.ShadingModel} · metal {settings.Metallic:0.00} · roughness {settings.Roughness:0.00}"), size, size, pixels);
     }
 
     private static AssetPreview Geometry(ProjectAssets assets, Node root, string kind)
@@ -208,7 +208,8 @@ internal sealed record AssetPreview(string Details, int Width = 0, int Height = 
         var extent = max - min;
         var scale = 0.85f / MathF.Max(0.0001f, MathF.Max(extent.X, extent.Y));
         var center = (max + min) * 0.5f;
-        return new($"{kind} · {nodes.Length} nodes", Lines: segments.Select(edge =>
+        // Without a mesh, such as in a prefab of a light, the tile shows the icon.
+        return new($"{kind} · {nodes.Length} nodes", Lines: segments.Count == 0 ? null : segments.Select(edge =>
             ((edge.Item1 - center) * scale + new Vector2(0.5f), (edge.Item2 - center) * scale + new Vector2(0.5f))).ToArray());
     }
 

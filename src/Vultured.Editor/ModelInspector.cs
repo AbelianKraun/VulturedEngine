@@ -113,8 +113,8 @@ internal sealed partial class EditorApp
             EditorWidgets.WrappedText(note.Message);
             ImGui.PopStyleColor();
         }
-        Group(EditorIcon.Box, "Meshes", report.Meshes, mesh => $"{mesh.Name}: {mesh.Triangles:N0} triangles, {mesh.Vertices:N0} vertices"
-            + (mesh.LodTriangles.Length > 0 ? $", levels of detail with {string.Join(", ", mesh.LodTriangles.Select(count => count.ToString("N0")))} triangles" : "")
+        Group(EditorIcon.Box, "Meshes", report.Meshes, mesh => FormattableString.Invariant($"{mesh.Name}: {mesh.Triangles:N0} triangles, {mesh.Vertices:N0} vertices")
+            + (mesh.LodTriangles.Length > 0 ? $", levels of detail with {string.Join(", ", mesh.LodTriangles.Select(count => count.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)))} triangles" : "")
             + (mesh.Parts > 1 ? $", {mesh.Parts} parts" : "") + (mesh.VertexColors ? ", vertex colors" : "") + (mesh.SecondUv ? ", second UV" : "")
             + (mesh.MorphTargets > 0 ? $", {mesh.MorphTargets} morph targets" : ""));
         Group(EditorIcon.Palette, "Materials", report.Materials, material => material.Name + (material.Asset is null ? "" : $" → {material.Asset}")

@@ -47,6 +47,16 @@ internal static partial class EditorWidgets
 
     internal static bool BeginPopup(string name) => MenuShadow(ImGui.BeginPopup(name));
 
+    /// <summary>The settings of the segment drawn last: a popup below it, wide enough for labels beside their fields. A long one scrolls.</summary>
+    internal static bool BeginSegmentPopup(string name)
+    {
+        var at = new Vector2(ImGui.GetItemRectMin().X, ImGui.GetItemRectMax().Y + 8 * Scale);
+        // In every frame: ImGui moves a popup that only got its place when it appeared up over the segments.
+        ImGui.SetNextWindowPos(at);
+        ImGui.SetNextWindowSizeConstraints(new(340 * Scale, 0), new(float.MaxValue, MathF.Max(100 * Scale, ImGui.GetIO().DisplaySize.Y - at.Y - 8 * Scale)));
+        return BeginPopup(name);
+    }
+
     internal static bool BeginPopupContextItem(string? name = null) =>
         MenuShadow(name is null ? ImGui.BeginPopupContextItem() : ImGui.BeginPopupContextItem(name));
 

@@ -220,9 +220,7 @@ internal sealed class TemplatePicker
         ImGui.PopFont();
         var line = ImGui.GetTextLineHeight();
         var description = text + new Vector2(0, line + 3 * scale);
-        draw.PushClipRect(description, description + new Vector2(room, 2 * line), true);
-        draw.AddText(ImGui.GetFont(), ImGui.GetFontSize(), description, muted, template.Manifest.Description, room);
-        draw.PopClipRect();
+        draw.AddText(ImGui.GetFont(), ImGui.GetFontSize(), description, muted, EditorWidgets.FitLines(template.Manifest.Description, room, 2), room);
         draw.AddText(new(text.X, max.Y - line - 7 * scale), ImGui.GetColorU32(template.Problem is null ? EditorPalette.Green : EditorPalette.Warning),
             EditorWidgets.FitLabel(template.Problem ?? Tags(template), room));
         if (selected || ImGui.IsItemFocused())

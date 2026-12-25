@@ -152,7 +152,7 @@ internal sealed partial class EditorApp
             foreach (var parameter in asset.Layout.Definitions)
             {
                 EditorWidgets.PropertyValue(parameter.Name);
-                ImGui.TextUnformatted(parameter is { Minimum: { } minimum, Maximum: { } maximum } ? $"{parameter.Type}, {minimum:0.###} to {maximum:0.###}" : parameter.Type.ToString());
+                ImGui.TextUnformatted(parameter is { Minimum: { } minimum, Maximum: { } maximum } ? FormattableString.Invariant($"{parameter.Type}, {minimum:0.###} to {maximum:0.###}") : parameter.Type.ToString());
             }
             if (asset.Layout.Definitions.Count == 0) EditorWidgets.EmptyState("No parameters. Declare one with '#pragma parameter float amount = 0.5 range(0, 1)'.");
         }

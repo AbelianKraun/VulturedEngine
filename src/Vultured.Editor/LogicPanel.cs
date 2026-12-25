@@ -90,7 +90,7 @@ internal sealed partial class EditorApp
             if (live is null && _logic?.Error is { } error) EditorWidgets.ErrorText($"{_logic.Key} cannot be read. {error}");
             ImGui.Separator();
             // A character in the game may run another graph than the one that was open.
-            if ((shown?.Graph ?? _logic?.Graph) is not { } graph) EditorWidgets.EmptyState("Choose a graph above, or create a state machine or a behaviour tree in Assets with New asset.");
+            if ((shown?.Graph ?? _logic?.Graph) is not { } graph) EditorWidgets.EmptyState("Choose a graph above, or create a state machine or a behaviour tree with New in Assets.");
             else DrawLogicBody(graph, live, shown);
         }
         EditorWidgets.EndPanel();

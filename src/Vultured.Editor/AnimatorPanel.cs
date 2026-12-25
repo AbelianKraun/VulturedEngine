@@ -164,7 +164,7 @@ internal sealed partial class EditorApp
             var controller = live?.Animator.Controller ?? _animatorController;
             if (live is null && _animatorFile?.Error is { } error) EditorWidgets.ErrorText($"{_animatorKey} cannot be read. {error}");
             ImGui.Separator();
-            if (controller is null) EditorWidgets.EmptyState("Choose an animator controller above, or create one in Assets with New asset.");
+            if (controller is null) EditorWidgets.EmptyState("Choose an animator controller above, or create one with New in Assets.");
             else
             {
                 // A character in the game may run another controller than the one that was open.

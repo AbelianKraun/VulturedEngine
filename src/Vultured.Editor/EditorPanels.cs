@@ -134,7 +134,7 @@ internal sealed partial class EditorApp
         var playLabel = starting ? "Starting…" : play ? "Play" : "Stop";
         var playIcon = starting ? EditorIcon.Clock : play ? EditorIcon.Play : EditorIcon.Square;
         var playWidth = EditorWidgets.ToolbarWidth(playIcon, playLabel);
-        var group = playWidth + (compact ? 2 : 5) * (button + gap);
+        var group = playWidth + (compact ? 2 : 6) * (button + gap);
 
         if (!compact)
         {
@@ -223,8 +223,35 @@ internal sealed partial class EditorApp
         (_showColliderHandles, _showHitboxHandles, _showRagdollHandles, _paintAnchors, _outlineTool) = (false, false, false, false, null);
     }
 
+    /// <summary>Save or Save all, pressed while a field was being typed in, and the frame it was pressed in.</summary>
+    private (EditorCommand Command, int Frame)? _saveAfterField;
+
+    /// <summary>Ends the typing in a field on Save, which then runs with what was typed. The field keeps its other keys, such as undo.</summary>
+    private void SaveFromField()
+    {
+        if (_saveAfterField is { } waiting)
+        {
+            // Every field was drawn once more by now, and has written what was typed.
+            if (ImGui.GetFrameCount() < waiting.Frame + 2) return;
+            _saveAfterField = null;
+            Try(_textField.Commit);
+            if (CommandUnavailable(waiting.Command) is { } reason) Report(reason);
+            else RunCommand(waiting.Command);
+            return;
+        }
+        if (_captureShortcut is not null || !ImGui.GetIO().WantTextInput || _playInput?.GameFocused == true
+            || ImGui.IsPopupOpen("", ImGuiPopupFlags.AnyPopupId | ImGuiPopupFlags.AnyPopupLevel)) return;
+        foreach (var command in (ReadOnlySpan<EditorCommand>)[EditorCommand.Save, EditorCommand.SaveAll])
+        {
+            if (!_preferences.Shortcut(command).IsPressed()) continue;
+            ImGui.SetWindowFocus(null);
+            _saveAfterField = (command, ImGui.GetFrameCount());
+        }
+    }
+
     private void HandleShortcuts()
     {
+        SaveFromField();
         if (_captureShortcut is null && _playInput?.ReleaseOnHotkey(_preferences.Shortcut(EditorCommand.ReleaseCursor)) == true)
         {
             ImGui.SetWindowFocus(null);
@@ -239,7 +266,8 @@ internal sealed partial class EditorApp
             var command = item.Command;
             if (command is EditorCommand.GameFullscreen or EditorCommand.ReleaseCursor or EditorCommand.VertexSnap) continue;
             if (!ShortcutPressed(command)) continue;
-            if (CommandUnavailable(command) is null) RunCommand(command);
+            if (CommandUnavailable(command) is not { } reason) RunCommand(command);
+            else if (command is not (EditorCommand.Undo or EditorCommand.Redo)) Report(reason);
             break;
         }
     }
@@ -250,6 +278,7 @@ internal sealed partial class EditorApp
         _presentedSelection = (_selection, _selection.Revision);
         _revealNode = _selection.Active;
         _activeField = null;
+        _revealComponent = null;
         if (_selection.Active is not { } id) return;
         _inspectorRequest = InspectorPage.Object;
         for (var parent = SceneEditing.Find(_editScene, id).Parent; parent is not null; parent = parent.Parent)
@@ -562,7 +591,9 @@ internal sealed partial class EditorApp
 
         void QuickAction(EditorCommand command)
         {
-            if (EditorWidgets.CommandRow(EditorCommands.Info(command).Label, ShortcutLabel(command), false)) RunCommand(command);
+            var reason = CommandUnavailable(command);
+            if (EditorWidgets.CommandRow(EditorCommands.Info(command).Label, ShortcutLabel(command), false, reason is null)) RunCommand(command);
+            if (reason is not null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) EditorWidgets.SetTooltip(reason);
         }
     }
 
@@ -1136,6 +1167,7 @@ internal sealed partial class EditorApp
     {
         if (!_showBuildReport || _lastBuildReport is not { } report) return;
         ImGui.SetNextWindowSize(new(560 * Scale, 440 * Scale), ImGuiCond.FirstUseEver);
+        ImGui.SetNextWindowPos(ImGui.GetIO().DisplaySize / 2, ImGuiCond.FirstUseEver, new(.5f));
         if (EditorWidgets.BeginPanel("Build report", ref _showBuildReport))
         {
             ImGui.TextUnformatted($"{report.Platform} · {Count(report.PackBytes)} bytes in game.pack before transport compression");

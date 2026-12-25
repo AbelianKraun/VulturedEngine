@@ -14,7 +14,7 @@ internal sealed partial class EditorApp
     private ImGuiMouseButton _navigationButton;
     private bool _sceneViewFocused;
     private bool _hierarchyFocused;
-    private Vector2 _sceneViewSize = new(1280, 720);
+    private Vector2 _sceneViewMin, _sceneViewSize = new(1280, 720);
     private PivotMode _pivotMode = PivotMode.Pivot;
     // Shift+F: the nodes the view follows, and where their centre was last frame.
     private Guid[]? _followed;
