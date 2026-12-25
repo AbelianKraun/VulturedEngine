@@ -71,7 +71,7 @@ An animated sprite gets a new outline for each frame. `App.GetShadowCaster2D(nod
 
 ## In the editor
 
-A selected light shows its reach and a selected caster its outline. For a freeform light or a polygon caster, tick **Edit in the scene view**: drag a corner to move it, drag the middle of an edge to add one, and double-click a corner to remove it. A drag is one undo step. **Turn into a polygon** copies the outline traced from a sprite so you can edit it.
+A selected light shows its reach and a selected caster its outline. For a freeform light or a polygon caster, tick **Edit in the scene view**: drag a corner to move it, drag the middle of an edge to add one, and double-click a corner to remove it. A drag is one undo step, and **Esc** cancels it. **Turn into a polygon** copies the largest outline traced from a sprite so you can edit it. A polygon takes up to 256 corners: raise **Tolerance** for an outline that has more.
 
 | CLI and MCP | Use |
 | --- | --- |

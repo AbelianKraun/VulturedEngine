@@ -103,6 +103,22 @@ public class Light2DEditingTests
     }
 
     [Fact]
+    public void An_outline_with_too_many_corners_says_how_to_get_fewer()
+    {
+        // A comb with a hundred teeth, and a small square beside it that would fit.
+        var pixels = new byte[256 * 16 * 4];
+        for (var i = 0; i < 256 * 16; i++)
+            if ((i % 256, i / 256) is var (x, y) && (x < 200 && (y >= 8 || x % 2 == 0) || x is >= 220 and < 224 && y < 4)) pixels[i * 4 + 3] = byte.MaxValue;
+        using var image = new DynamicTexture(256, 16, pixels);
+        var scene = new Scene();
+        var node = scene.Root.Add(new Node("Comb") { Components = new() { Sprite = new(), ShadowCaster2D = new() { Tolerance = 0 } } });
+        node.Runtime.Sprite!.Texture = image;
+        var caster = node.Runtime.ShadowCaster2D!;
+        _ = caster.Pieces(scene).Count();
+        Assert.Contains("Tolerance", Assert.Throws<InvalidOperationException>(() => Light2DEditing.ToPolygon(caster)).Message);
+    }
+
+    [Fact]
     public void Adding_a_2D_light_object_places_it_in_the_plane_of_the_sprites()
     {
         var scene = new Scene();

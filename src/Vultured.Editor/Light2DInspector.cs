@@ -87,12 +87,13 @@ internal sealed partial class EditorApp
     /// <summary>What the Shadow caster 2D card says under its fields.</summary>
     private void DrawCasterTools(Node node, ShadowCaster2DSettings settings)
     {
-        if (Light2DEditing.Missing(node, settings) is { } missing) ImGui.TextWrapped(missing);
+        if (Light2DEditing.Missing(node, settings) is { } missing) EditorWidgets.WrappedText(missing);
         else if (settings.Shape == ShadowCaster2DShape.Sprite && node.Runtime.ShadowCaster2D is { Outline.Count: > 0 } caster)
         {
-            ImGui.TextWrapped($"{caster.Outline.Count} outline(s) with {caster.Outline.Sum(loop => loop.Length)} corners, from the opaque pixels.");
-            if (EditorWidgets.Action("Turn into a polygon") && Light2DEditing.ToPolygon(caster) is { } polygon) Try(() =>
+            EditorWidgets.WrappedText($"{caster.Outline.Count} outline(s) with {caster.Outline.Sum(loop => loop.Length)} corners, from the opaque pixels.");
+            if (EditorWidgets.Action("Turn into a polygon")) Try(() =>
             {
+                var polygon = Light2DEditing.ToPolygon(caster);
                 MutateNode($"Edit the shadow outline of {node.Name}", node, () => node.Components = node.Components! with { ShadowCaster2D = polygon });
                 _outlineTool = "shadowCaster2D";
             });
@@ -116,6 +117,11 @@ internal sealed partial class EditorApp
             screen[index] = corner.Position;
         }
 
+        if (_outlineDrag is { } given && ImGui.IsKeyPressed(ImGuiKey.Escape, repeat: false))
+        {
+            _cancelEdit |= given.Changed;
+            _outlineDrag = null;
+        }
         var hover = canStart ? Light2DEditing.Pick(screen, mouse, 9 * Scale) : null;
         if (hover is { Added: true } && points.Length >= Light2DEditing.MaxPoints(component)) hover = null;
         if (_outlineDrag is null && hover is { } handle)

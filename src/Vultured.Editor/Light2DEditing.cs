@@ -61,10 +61,15 @@ internal static class Light2DEditing
         _ => null,
     };
 
-    /// <summary>The caster with the largest outline of its sprite as corners to edit by hand, or null while it has none.</summary>
-    public static ShadowCaster2DSettings? ToPolygon(ShadowCaster2D caster) =>
-        caster.Outline.Where(loop => loop.Length <= ShadowCaster2DSettings.MaxPoints).MaxBy(loop => MathF.Abs(SpriteOutline.Area(loop))) is { } outline
-            ? caster.Settings with { Shape = ShadowCaster2DShape.Polygon, Points = outline } : null;
+    /// <summary>The caster with the largest outline of its sprite as corners to edit by hand.</summary>
+    /// <exception cref="InvalidOperationException">It has no outline, or one with more corners than a polygon takes.</exception>
+    public static ShadowCaster2DSettings ToPolygon(ShadowCaster2D caster)
+    {
+        var outline = caster.Outline.MaxBy(loop => MathF.Abs(SpriteOutline.Area(loop))) ?? throw new InvalidOperationException("The sprite has no opaque pixels to outline.");
+        if (outline.Length > ShadowCaster2DSettings.MaxPoints)
+            throw new InvalidOperationException($"The outline has {outline.Length} corners and a polygon takes {ShadowCaster2DSettings.MaxPoints}. Raise Tolerance for fewer.");
+        return caster.Settings with { Shape = ShadowCaster2DShape.Polygon, Points = outline };
+    }
 
     /// <summary>The layers after one is ticked or cleared, in the project's order; null when all of them are ticked.</summary>
     public static string[]? Toggle(string[]? names, IReadOnlyList<string> all, string layer)
