@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace Vultured.Editor;
 
-/// <summary>The texture of the tileset on show, as the editor's own copy to draw tiles with in its panels.</summary>
+/// <summary>A texture of the project, such as that of a tileset, as the editor's own copy to draw with in its panels.</summary>
 internal sealed class TilePalette(GraphicsDevice device, DebugUi ui) : IDisposable
 {
     private string? _key;
@@ -35,10 +35,10 @@ internal sealed class TilePalette(GraphicsDevice device, DebugUi ui) : IDisposab
             {
                 using var stream = ((TextureAsset)assets.LoadImported(key)).Open();
                 var data = CookedTexture.ReadData(stream);
-                next = new Texture(device, data.Width, data.Height, data.DecodeLevel(0), sampling: TextureSampling.PixelArt, name: "Tile palette") { Sprites = data.Sprites };
+                next = new Texture(device, data.Width, data.Height, data.DecodeLevel(0), sampling: TextureSampling.PixelArt, name: "Editor image") { Sprites = data.Sprites };
             }
         }
-        catch (Exception error) when (error is not OutOfMemoryException) { Log.Warning($"The tile palette cannot show '{key}': {error.Message}"); }
+        catch (Exception error) when (error is not OutOfMemoryException) { Log.Warning($"The image '{key}' cannot be shown: {error.Message}"); }
         var previous = _texture;
         _texture = next;
         if (next is not null && Image == 0) Image = ui.RegisterTexture(next);
