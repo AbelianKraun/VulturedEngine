@@ -29,7 +29,7 @@ Call these methods from a script callback, not from another thread.
 
 ## Save the state of a scene
 
-Add the **Saveable** component (Gameplay group) to each node the save must keep, or set it from a script with `node.Components = (node.Components ?? new()) with { Saveable = new() }`. Its six switches choose what is kept: the transform, `Visible`, the velocities of a dynamic body or vehicle, what has come off a [Breakable](BREAKABLES.md) object, how a [Ragdoll](RAGDOLLS.md) lies, and the scripts. Children need a component of their own.
+Add the **Saveable** component (Gameplay group) to each node the save must keep, or set it from a script with `node.Components = (node.Components ?? new()) with { Saveable = new() }`. Its seven switches choose what is kept: the transform, `Visible`, the velocities of a dynamic body or vehicle, what has come off a [Breakable](BREAKABLES.md) object, how a [Ragdoll](RAGDOLLS.md) lies, where its [state machine and behaviour tree](LOGIC_GRAPHS.md) are, and the scripts. Children need a component of their own.
 
 For the scripts, a save keeps the [script fields](EDITOR.md#script-fields). For anything else, implement `ISaveable`:
 
@@ -52,6 +52,7 @@ A load applies everything in this order, before the first `Update`:
 4. Transforms and visibility return, then the bodies, characters and vehicles with their velocities.
 5. Script fields return.
 6. `ReadState` runs on every `ISaveable`.
+7. State machines and behaviour trees go on where they were, with their blackboards.
 
 The [marks in soft ground](GROUND_MARKS.md#save-games) of a scene return with it, unless its `GroundMarks.Settings.Save` is off.
 

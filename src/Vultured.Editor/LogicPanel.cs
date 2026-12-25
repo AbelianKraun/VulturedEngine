@@ -18,7 +18,9 @@ internal sealed partial class EditorApp
     private double _nextLogicSync, _nextLogicSave;
     /// <summary>What the project's scripts and the engine offer to the graphs.</summary>
     private LogicType[] _logicTypes = LogicType.BuiltIn;
-    private (LogicGraph Graph, LogicType[] Types, LogicProblem[] Problems)? _logicProblems;
+    /// <summary>The same, or null while the scripts are not compiled and nothing can tell which classes are missing.</summary>
+    private LogicType[]? KnownLogicTypes => _scriptFiles.Length == 0 || _compiledTypes is not null ? _logicTypes : null;
+    private (LogicGraph Graph, LogicType[]? Types, LogicProblem[] Problems)? _logicProblems;
     /// <summary>The character the window follows when the selection has no graph, and which of the graphs inside its own is shown.</summary>
     private (Guid Node, bool IsTree)? _liveLogic;
     private string? _liveInner;
@@ -140,7 +142,9 @@ internal sealed partial class EditorApp
                     if (EditorWidgets.SelectionRow($"{RunnerName(runner)}##{runner.Node.Id}{runner.IsTree}", runner == live))
                     {
                         (_liveLogic, _liveInner) = ((runner.Node.Id, runner.IsTree), null);
+                        // A spawned character is not in the edited scene. The selection would hide it, so it goes.
                         if (SceneEditing.Traverse(_editScene.Root).Any(item => item.Id == runner.Node.Id)) _selection.Replace(runner.Node.Id);
+                        else _selection.Replace();
                     }
                 ImGui.EndCombo();
             }

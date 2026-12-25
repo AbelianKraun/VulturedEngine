@@ -93,7 +93,7 @@ internal sealed partial class EditorApp
         {
             _scanProject = false;
             var types = _scriptFiles.Length == 0 ? [] : _compiledTypes;
-            var logic = types is null ? null : _logicTypes;
+            var logic = KnownLogicTypes;
             _projectScan = Task.Run(() => ProjectScan.Run(_project, types, logic), _shutdown.Token);
         }
         if (Time.Total < _nextProblemSync) return;

@@ -27,8 +27,8 @@ internal sealed partial class EditorApp
 
     private void DrawLogicProblems(LogicGraph graph)
     {
-        if (_logicProblems is not { } known || known.Graph != graph || known.Types != _logicTypes)
-            _logicProblems = known = (graph, _logicTypes, [.. LogicProblems.Check(graph, _logicTypes)]);
+        if (_logicProblems is not { } known || known.Graph != graph || known.Types != KnownLogicTypes)
+            _logicProblems = known = (graph, KnownLogicTypes, [.. LogicProblems.Check(graph, KnownLogicTypes)]);
         if (known.Problems.Length == 0) return;
         EditorWidgets.Section(EditorIcon.TriangleAlert, "Will not work");
         foreach (var problem in known.Problems) PlainText(Muted, problem.ToString());
@@ -212,7 +212,8 @@ internal sealed partial class EditorApp
     {
         if (LogicProblems.Find(_logicTypes, part.Type) is not { } type)
         {
-            PlainText(EditorPalette.Red, $"The project has no class {part.Type}.");
+            if (KnownLogicTypes is null) PlainText(Muted, $"The fields of {part.ShortType} show when the scripts have compiled.");
+            else PlainText(EditorPalette.Red, $"The project has no class {part.Type}.");
             return;
         }
         if (type.Description.Length > 0) PlainText(Muted, type.Description);
