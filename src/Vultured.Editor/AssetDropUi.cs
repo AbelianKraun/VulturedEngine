@@ -45,6 +45,8 @@ internal sealed partial class EditorApp
     private sealed record DropPreview(string Key, Node Node, SceneEditState Before, Aabb LocalBounds, HashSet<Node> Nodes);
 
     private DropPreview? _dropPreview;
+    /// <summary>The asset of this drag that could not be placed. It is not tried again on every frame.</summary>
+    private string? _failedDrop;
 
     /// <summary>Makes the asset row just drawn a drag source for the scene and the hierarchy.</summary>
     private void DragAssetSource(string asset)
@@ -66,7 +68,7 @@ internal sealed partial class EditorApp
             _selectedImages.Clear();
             Try(() => SelectAsset(pressed));
         }
-        _pressedImage = _draggedAsset = null;
+        _pressedImage = _draggedAsset = _failedDrop = null;
         _draggedImages = _draggedRegions = [];
     }
 
@@ -88,9 +90,10 @@ internal sealed partial class EditorApp
             {
                 hovered = true;
                 var delivered = payload.IsDelivery();
-                try { HoverSceneDrop(key, min, size, delivered); }
+                try { if (key != _failedDrop) HoverSceneDrop(key, min, size, delivered); }
                 catch (Exception error)
                 {
+                    _failedDrop = key;
                     CancelDropPreview();
                     Report(error.GetBaseException().Message, error: true);
                 }
