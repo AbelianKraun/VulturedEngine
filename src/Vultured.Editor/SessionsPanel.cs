@@ -10,8 +10,9 @@ internal sealed partial class EditorApp
     private const string SessionTestDialog = "Make a test";
 
     private bool _sessionsOpen;
-    /// <summary>Null when the folder has to be read again. A file that does not read has an error instead of a recording.</summary>
-    private (string Path, SessionRecording? Recording, string Error)[]? _sessionFiles;
+    /// <summary>Null when the folder has to be read again.</summary>
+    private SessionEntry[]? _sessionFiles;
+    private readonly SessionList _sessionList = new();
     private string? _selectedSession;
     private float _sessionStart;
     private float _sessionKeep = 10;
@@ -31,7 +32,7 @@ internal sealed partial class EditorApp
         else ImGui.SetNextWindowSize(new Vector2(820, 320) * Scale, ImGuiCond.FirstUseEver);
         if (EditorWidgets.BeginPanel(SessionsWindow, ref _sessionsOpen))
         {
-            var files = _sessionFiles ??= ReadSessions();
+            var files = _sessionFiles ??= _sessionList.Read(_project);
             if (EditorWidgets.Toolbar(EditorIcon.RotateCw, "Look again")) _sessionFiles = null;
             ImGui.SameLine();
             ImGui.AlignTextToFramePadding();
@@ -59,7 +60,7 @@ internal sealed partial class EditorApp
                 ImGui.SameLine();
                 ImGui.BeginChild("##sessionDetails");
                 var selected = Array.Find(files, file => file.Path == _selectedSession);
-                if (selected.Path is null) EditorWidgets.EmptyState("Select a recording to replay it.");
+                if (selected is null) EditorWidgets.EmptyState("Select a recording to replay it.");
                 else if (selected.Recording is { } recording) DrawSessionDetails(selected.Path, recording);
                 else EditorWidgets.WrappedText(selected.Error);
                 ImGui.EndChild();
@@ -67,12 +68,6 @@ internal sealed partial class EditorApp
         }
         EditorWidgets.EndPanel();
     }
-
-    private (string, SessionRecording?, string)[] ReadSessions() => [.. SessionFiles.List(_project).Select(file =>
-    {
-        try { return (file.FullName, (SessionRecording?)SessionFiles.Read(file.FullName), ""); }
-        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException) { return (file.FullName, null, error.Message); }
-    })];
 
     private void DrawSessionDetails(string path, SessionRecording recording)
     {

@@ -46,6 +46,38 @@ internal static class SessionFiles
     }
 }
 
+/// <summary>A file in <see cref="SessionFiles.Folder"/>. One that does not read has an error instead of a recording.</summary>
+internal sealed record SessionEntry(string Path, SessionRecording? Recording, string Error);
+
+/// <summary>Reads the recordings of a project, and each finished one only again when its file changes.</summary>
+internal sealed class SessionList
+{
+    private Dictionary<string, (long Length, DateTime Written, SessionEntry Entry)> _finished = [];
+
+    /// <summary>The recordings, newest first.</summary>
+    public SessionEntry[] Read(Workspace project)
+    {
+        var finished = new Dictionary<string, (long Length, DateTime Written, SessionEntry Entry)>();
+        var entries = SessionFiles.List(project).Select(file =>
+        {
+            if (_finished.TryGetValue(file.FullName, out var known) && (known.Length, known.Written) == (file.Length, file.LastWriteTimeUtc))
+            {
+                finished.Add(file.FullName, known);
+                return known.Entry;
+            }
+            try
+            {
+                var entry = new SessionEntry(file.FullName, SessionFiles.Read(file.FullName), "");
+                if (entry.Recording!.IsComplete) finished.Add(file.FullName, (file.Length, file.LastWriteTimeUtc, entry));
+                return entry;
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException) { return new SessionEntry(file.FullName, null, error.Message); }
+        }).ToArray();
+        _finished = finished;
+        return entries;
+    }
+}
+
 /// <summary>What a process that plays a recording without a window gets from the one that started it, as a JSON file.</summary>
 /// <param name="TrimAt">Where the rest of the recording becomes one of its own, in <paramref name="Output"/>.</param>
 /// <param name="Result">File for the <see cref="SessionReport"/>.</param>

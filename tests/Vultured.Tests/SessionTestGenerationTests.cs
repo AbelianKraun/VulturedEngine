@@ -56,6 +56,49 @@ public sealed class SessionTestGenerationTests : GameTestProject
     }
 
     [Fact]
+    public async Task A_trim_does_not_replace_a_recording()
+    {
+        var project = Project(null);
+        var path = Record(project, "kept");
+        var before = File.ReadAllBytes(path);
+        var refused = await Assert.ThrowsAsync<IOException>(() => Call(project, "session_trim", new { recording = "kept", seconds = 0.5, output = path }));
+        Assert.StartsWith("Recording output already exists:", refused.Message);
+        Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
+    [GraphicsFact]
+    public async Task A_trim_that_cannot_start_gives_the_reason()
+    {
+        var project = Project(null);
+        Record(project, "broken");
+        File.WriteAllText(project.ScenePath("Main"), "{ \"root\": 5 }");
+        var refused = await Assert.ThrowsAnyAsync<Exception>(() => Call(project, "session_trim", new { recording = "broken", seconds = 0.5, output = "short" }));
+        Assert.DoesNotContain("short.session", refused.Message);
+        Assert.IsType<InvalidOperationException>(refused);
+    }
+
+    [Fact]
+    public void The_list_reads_a_finished_recording_once_and_goes_on_past_one_that_does_not_read()
+    {
+        var project = Project(null);
+        var path = Record(project, "first");
+        var list = new SessionList();
+        var first = Assert.Single(list.Read(project));
+        Assert.Same(first, Assert.Single(list.Read(project)));
+
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None)) Assert.Same(first, Assert.Single(list.Read(project)));
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(-1));
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Record(project, "second");
+            var entries = list.Read(project);
+            Assert.Equal([true, false], entries.Select(entry => entry.Recording is not null));
+            Assert.NotEmpty(entries[1].Error);
+        }
+        Assert.All(list.Read(project), entry => Assert.NotNull(entry.Recording));
+    }
+
+    [Fact]
     public async Task A_check_that_names_nothing_of_the_game_leaves_no_test_behind()
     {
         var project = Project(null);

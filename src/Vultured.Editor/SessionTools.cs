@@ -9,11 +9,8 @@ internal sealed partial class EditorTools
         Sync("session_list", "List the recorded play sessions of the project, newest first. The editor's Record session button writes them, and so does edit or play with --record.", true, _ => new
         {
             folder = Path.Combine(project.PathOnDisk, SessionFiles.Folder),
-            sessions = SessionFiles.List(project).Select<FileInfo, object>(file =>
-            {
-                try { return Describe(file.FullName, SessionFiles.Read(file.FullName)); }
-                catch (Exception error) when (error is IOException or InvalidDataException) { return new { name = Path.GetFileNameWithoutExtension(file.Name), error = error.Message }; }
-            }).ToArray(),
+            sessions = new SessionList().Read(project).Select(entry => entry.Recording is { } recording ? Describe(entry.Path, recording)
+                : new { name = Path.GetFileNameWithoutExtension(entry.Path), error = entry.Error }).ToArray(),
         }),
         Sync("session_info", "Read a recorded play session: how it started, how long it is, the moments marked in it, and the error it ended with.", true, a =>
         {
@@ -30,7 +27,9 @@ internal sealed partial class EditorTools
             var from = SessionFiles.Find(project, a.Text("recording"));
             var last = a.Number("seconds") ?? throw new ArgumentException("Set seconds to how much of the end to keep.");
             var output = a.TextOrNull("output") is { } named ? OutputPath(named) : SessionFiles.Free(project, Path.GetFileNameWithoutExtension(from) + " end");
+            if (Path.Exists(output)) throw new IOException($"Recording output already exists: {output}");
             var report = await SessionRunner.Run(project, from, token, last, output);
+            if (report.Error is { } error && !File.Exists(output)) throw new InvalidOperationException(error);
             return new { recording = Describe(output, SessionFiles.Read(output)), report.Divergence, report.Error };
         }, [Value("recording", RecordingArgument), new("seconds", "number", "How much of the end to keep."),
             Value("output", "File for the new recording, absolute or relative to this project. Without it the recording goes to the list.", false)]),

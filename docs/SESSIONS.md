@@ -77,7 +77,7 @@ An exported game takes the same two options, so a player can send you a recordin
 & $editor call $project session_test '{"recording":"bug.session","name":"StuckDoor","ends":["Level/Door=0,2,0"],"values":["Level/Door:Door.Open=true"]}'
 ```
 
-`session_replay` plays the saved project without a window and returns the first frame that differs. The same commands are MCP tools.
+`session_replay` plays the saved project without a window and returns the first frame that differs. `session_trim` puts the new recording in the list, or in the file named by `output`, which must not exist yet. The same commands are MCP tools.
 
 ## Turn a bug into a test
 
