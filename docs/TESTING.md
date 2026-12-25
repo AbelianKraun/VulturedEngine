@@ -62,6 +62,10 @@ A test also fails when a script of the game throws, or when the game quits befor
 
 The real keyboard, mouse and gamepads of the computer have no effect on a test.
 
+### Play a recorded session
+
+`await PlayRecording("Recordings/StuckDoor.session")` starts the game over and plays what somebody did in it, with the same input and the same length of every frame. The test goes on at the last frame. `Assert.Matches(replay)` checks that the game did the same as when it was recorded, and `Assert.NoProblems(App)` that no script reported a problem. The editor and `session_test` write such a test for you. See [Turn a bug into a test](SESSIONS.md#turn-a-bug-into-a-test).
+
 ### Compare pictures
 
 `MatchImage("door open")` compares the picture with `Tests/References/door open.png`. Commit that file with your project. The first run fails, because there is no reference yet. Look at the picture in the results, and if it is right, run the test again with **Keep the new picture** in the editor or `"update":true` on the command line.

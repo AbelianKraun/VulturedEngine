@@ -75,9 +75,10 @@ public sealed class PrefabService
     internal IEnumerable<Node> Members(Node root) => _instances.TryGetValue(root, out var item) ? item.Copy.Nodes : [];
 
     /// <summary>Despawns the instances a save keeps, before a load brings back the ones it holds.</summary>
-    internal void DespawnSaveable()
+    /// <param name="all">The save holds every instance.</param>
+    internal void DespawnSaveable(bool all = false)
     {
-        foreach (var root in _instances.Keys.Where(root => root.Components?.Saveable is not null).ToArray()) Despawn(root);
+        foreach (var root in _instances.Keys.Where(root => all || root.Components?.Saveable is not null).ToArray()) Despawn(root);
     }
 
     /// <summary>Spawns a saved instance again under the IDs it had, so its state and the references to it find it.</summary>

@@ -121,8 +121,20 @@ internal sealed partial class EditorApp
     {
         _gameOrigin = ImGui.GetCursorScreenPos();
         if (_playInput is not null) _playInput.PointerOrigin = _gameOrigin;
-        ResizeView(_gameTexture, size);
-        ImGui.Image(_gameImage, size);
+        if (Session.Tape is SessionReader)
+        {
+            // The picture of a replay has the size of its recording, whatever the panel has.
+            var picture = GameSize;
+            ResizeView(_gameTexture, picture);
+            var shown = picture * MathF.Min(size.X / picture.X, size.Y / picture.Y);
+            ImGui.SetCursorScreenPos(_gameOrigin + (size - shown) / 2);
+            ImGui.Image(_gameImage, shown);
+        }
+        else
+        {
+            ResizeView(_gameTexture, size);
+            ImGui.Image(_gameImage, size);
+        }
         _gameHovered = _play is not null && ImGui.IsItemHovered();
     }
 

@@ -8,7 +8,7 @@ using Silk.NET.Input;
 /// <c>--cycle-scenes</c> frames) unloads the current scene completely, waits for the GPU so its resources are really
 /// freed, logs how many GPU allocations are still live, and loads the next one.
 /// </summary>
-internal sealed class Sandbox(SandboxOptions options, SceneBatch? batch = null)
+internal sealed partial class Sandbox(SandboxOptions options, SceneBatch? batch = null)
     // Every run of a batch has its own input script, some none.
     : Application(batch is null ? options.ToApplication() : options.ToApplication() with { InputScript = "" })
 {
@@ -32,8 +32,9 @@ internal sealed class Sandbox(SandboxOptions options, SceneBatch? batch = null)
             {
                 if ((Options.Deterministic && Options.InputScript is null) || Gui.WantsKeyboard) return;
                 if (key == Key.Escape) Window.Close();
-                else if (!Ui.WantsKeyboard) _current?.KeyDown(key);
+                else if (!Ui.WantsKeyboard && Session.Input is null) _current?.KeyDown(key);
             };
+        Session.Stage = this;
         if (batch is null) SwitchTo(SceneRegistry.IndexOf(Options.Scene));
         else PlayNext();
     }
@@ -62,6 +63,7 @@ internal sealed class Sandbox(SandboxOptions options, SceneBatch? batch = null)
     private void EndPlayed(Exception? error = null)
     {
         if (error is null) batch!.Played();
+        LeaveSession();
         var validation = 0;
         try { validation = EndRun(UnloadCurrent); }
         catch (Exception unload)
@@ -96,7 +98,9 @@ internal sealed class Sandbox(SandboxOptions options, SceneBatch? batch = null)
     {
         if (Options.CycleScenes is { } every && _framesInScene >= every)
             _requestedIndex = (_currentIndex + 1) % SceneRegistry.Factories.Length;
-        if (_requestedIndex >= 0) SwitchTo(_requestedIndex);
+        if (_requestedIndex < 0) return;
+        LeaveSession();
+        SwitchTo(_requestedIndex);
     }
 
     protected override void OnUpdate()
@@ -110,6 +114,7 @@ internal sealed class Sandbox(SandboxOptions options, SceneBatch? batch = null)
 
     protected override void OnUnload()
     {
+        LeaveSession();
         UnloadCurrent();
         Log.Info($"All scenes unloaded: {Device.Allocator.LiveAllocations} live GPU allocations.");
     }

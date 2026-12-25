@@ -15,8 +15,13 @@ internal sealed partial class EditorApp
 
     private float TimelineHeight => _play is not null && (_playRecorder.Enabled || _playRecorder.HasFrames) ? 34 * Scale : 0;
 
-    private void UpdatePlayRecorder() =>
+    private void UpdatePlayRecorder()
+    {
         Try(() => _playRecorder.Update(_play is { Started: true, Loading.Active: not null } play ? play.Services : null, _playClock, Time.UnscaledDelta));
+        if (!_playRecorder.ShowsPast || Session.Tape is null) return;
+        Session.Stop();
+        Report("Looking back ended the session: no replay can follow a game that goes back.");
+    }
 
     private void DrawRecordButton()
     {

@@ -7,6 +7,8 @@ internal interface IGameTestHost
     AppServices App { get; }
     ScriptedInput Devices { get; }
     Task Load(string name, SceneLoadMode mode);
+    /// <param name="file">Relative to the Tests folder.</param>
+    SessionRecording LoadRecording(string file);
     Task<string> Capture(string file);
     Task MatchImage(string name, ImageTolerance tolerance);
 }

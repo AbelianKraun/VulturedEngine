@@ -64,6 +64,22 @@ public static class Assert
         return value;
     }
 
+    /// <summary>Checks that a replay did exactly what its recording has, up to its end.</summary>
+    public static void Matches(SessionResult replay)
+    {
+        ArgumentNullException.ThrowIfNull(replay);
+        if (replay.Divergence is { } divergence) Fail($"The game goes another way than the recording from {divergence}.");
+        if (!replay.Finished) Fail(FormattableString.Invariant($"The replay was stopped after {replay.Seconds:0.00} s, before its end."));
+    }
+
+    /// <summary>Checks that the scripts reported no problem through <c>App.Problems</c>, neither a warning nor an error.</summary>
+    public static void NoProblems(AppServices app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        if (app.Problems.All.FirstOrDefault(problem => problem.Level >= LogLevel.Warning) is { } found)
+            Fail($"The game reported a problem{(found.Node is { } node ? $" on '{node.Name}'" : "")}: {found.Message}");
+    }
+
     private static bool Same<T>(T a, T b) => a is not string && a is IEnumerable first && b is IEnumerable second
         ? first.Cast<object?>().SequenceEqual(second.Cast<object?>()) : EqualityComparer<T>.Default.Equals(a, b);
 

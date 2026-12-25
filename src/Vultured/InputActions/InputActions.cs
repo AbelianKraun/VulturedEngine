@@ -93,6 +93,9 @@ public sealed class InputActions : IDisposable
         else Devices.Driven.Remove(name);
     }
 
+    /// <summary>Every action, and those of single players once somebody asked for them.</summary>
+    internal IReadOnlyCollection<InputAction> Actions => _actions.Values;
+
     /// <summary>Replaces every action, for a game without a map in its project settings or with several. The player's own bindings apply again.</summary>
     /// <exception cref="ArgumentException">The map is not valid.</exception>
     public void Load(InputActionMap map)
@@ -379,6 +382,10 @@ public sealed class InputActions : IDisposable
     /// </summary>
     public void Skip() => Devices.Skip();
 
+    /// <summary>The game goes on from the middle of another: what is down in the first frame was pressed before, and only held now.</summary>
+    internal void GoOn() => _goesOn = true;
+    private bool _goesOn;
+
     /// <summary>Reads the devices for a new frame, before the scripts. A host that runs scenes itself calls it once per frame.</summary>
     /// <param name="seconds">Real time since the last call.</param>
     public void Update(float seconds)
@@ -398,7 +405,12 @@ public sealed class InputActions : IDisposable
         if (Devices.LastPad is { } used) _lastPad = used;
 
         _rebind?.Listen(seconds);
-        foreach (var action in _actions.Values) action.Update(Devices, IsActive(action), seconds, Options);
+        foreach (var action in _actions.Values)
+        {
+            action.Update(Devices, IsActive(action), seconds, Options);
+            if (_goesOn) action.GoOn();
+        }
+        _goesOn = false;
 
         // Handlers may load another map or ask for a player's action, so they run over a copy.
         foreach (var pad in _left) _disconnected.Raise(pad);

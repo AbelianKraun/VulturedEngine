@@ -34,6 +34,7 @@ public abstract partial class Application
             FrameLimit = options.FrameLimit, ScreenshotPath = options.ScreenshotPath, InputScript = options.InputScript, DebugView = options.DebugView,
         };
         Time.Restart();
+        _earlierFrames = 0;
         (_previousFrame, _previousSimulationTime) = (0, 0);
         input.Restart(options.InputScript ?? "");
         _guiDevices.Restart();
@@ -66,7 +67,7 @@ public abstract partial class Application
         Log.Info(camera);
         Log.Info($"Last frame: {Renderer.Stats}");
         Log.Info($"Median and 95th percentile in ms:{Environment.NewLine}{Renderer.Timings.Summary()}");
-        Log.Info($"Frames: {Time.FrameCount}, validation errors: {errors}");
+        Log.Info($"Frames: {FramesRun}, validation errors: {errors}");
         return errors;
     }
 

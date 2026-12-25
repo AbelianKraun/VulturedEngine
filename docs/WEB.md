@@ -296,6 +296,10 @@ The browser loads every texture whole, at the size of the export. `App.Textures`
 
 `App.Recorder` and `App.Replay` work for what the browser simulates; `App.SaveClip` and `App.SaveReplay` throw. See [Rewind](REWIND.md#in-the-browser).
 
+### Record and replay a session
+
+`App.Session` records and replays as on desktop, with the same files. A recording stays in memory, and `App.SaveSession` offers it as a download. See [Record a play session](SESSIONS.md#in-the-browser).
+
 ### Settings menu and player options
 
 `App.SettingsMenu` and `App.Options` work as on desktop. Rows for the resolution, the monitor, VSync and motion blur are faded with the reason. See [Settings menu and accessibility](PLAYER_SETTINGS.md#in-the-browser).

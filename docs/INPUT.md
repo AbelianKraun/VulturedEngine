@@ -110,4 +110,6 @@ The player reads pads through the Gamepad API. A pad appears after its first but
 
 `--input-script` plays gamepads and fingers as well: `connect 1 Xbox`, `pad 1 A down`, `stick 1 left 0 -1`, `trigger 1 right 1`, `touch 1 down 640 360`, `touch 1 move 660 360`, `touch 1 up`, `disconnect 1`.
 
+To record what a real player does and play it again, use a [play session](SESSIONS.md).
+
 The station in the Sandbox scene `ui` (`samples/Sandbox/Scenes/InputStation.cs`) moves a cube with these actions, shows the device in use and rebinds a key.

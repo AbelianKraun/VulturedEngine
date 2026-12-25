@@ -66,22 +66,54 @@ public sealed class ScriptedInput : IInputContext, ITouchInput
     /// </summary>
     public double? FixedStep { get; set; }
 
-    internal void SetKey(Key key, bool down) => _keyboard.Set(key, down);
-    internal void SetMouseButton(MouseButton button, bool down) => _mouse.Set(button, down);
-    internal void MoveMouse(Vector2 position) => _mouse.MoveTo(position);
-    internal void ScrollMouse(float notches) => _mouse.ScrollBy(notches);
-    internal void TypeText(string text) => _keyboard.Type(text);
-    internal void Touch(int finger, TouchPhase phase, Vector2 position)
+    /// <summary>Hears about everything these devices do, for a recording of the session.</summary>
+    internal Action<InputStep>? Stepped { get; set; }
+
+    /// <summary>A replay moves these devices, so what the real ones do is dropped.</summary>
+    internal bool Locked { get; set; }
+
+    /// <summary>The game changed the cursor, or put a text on the clipboard.</summary>
+    internal Action<ICursor>? CursorChanged { get => ((ScriptedCursor)_mouse.Cursor).Changed; set => ((ScriptedCursor)_mouse.Cursor).Changed = value; }
+    internal Action<string>? ClipboardChanged { get => _keyboard.ClipboardChanged; set => _keyboard.ClipboardChanged = value; }
+
+    internal void SetKey(Key key, bool down) => Apply(new InputStep.KeyChange(key, down));
+    internal void SetMouseButton(MouseButton button, bool down) => Apply(new InputStep.ButtonChange(button, down));
+    internal void MoveMouse(Vector2 position) => Apply(new InputStep.MouseMove(position, Relative: false));
+    internal void ScrollMouse(float notches) => Apply(new InputStep.Scroll(notches));
+    internal void TypeText(string text) => Apply(new InputStep.Text(text));
+    internal void Touch(int finger, TouchPhase phase, Vector2 position) => Apply(new InputStep.Finger(finger, phase, position));
+
+    private void MoveFinger(int finger, TouchPhase phase, Vector2 position)
     {
         if (phase == TouchPhase.Ended) _fingers.Remove(finger);
         else _fingers[finger] = position;
         Touched?.Invoke(finger, phase, position);
     }
+
     internal void ResetPointerAndKeys()
     {
         foreach (var (finger, position) in _fingers.ToArray()) Touch(finger, TouchPhase.Ended, position);
-        _keyboard.ReleaseAll();
-        _mouse.ReleaseAll();
+        foreach (var key in _keyboard.Down) SetKey(key, false);
+        foreach (var button in _mouse.Down) SetMouseButton(button, false);
+    }
+
+    /// <summary>The steps that bring new devices to the state of these.</summary>
+    internal IEnumerable<InputStep> Held()
+    {
+        if (HasTouch) yield return new InputStep.TouchScreen(true);
+        yield return new InputStep.MouseMove(_mouse.Position, Relative: false);
+        if (_mouse.Cursor.CursorMode != default) yield return new InputStep.CursorChange(_mouse.Cursor.CursorMode);
+        foreach (var key in _keyboard.Down) yield return new InputStep.KeyChange(key, true);
+        foreach (var button in _mouse.Down) yield return new InputStep.ButtonChange(button, true);
+        foreach (var (finger, position) in _fingers) yield return new InputStep.Finger(finger, TouchPhase.Began, position);
+        foreach (var pad in _gamepads)
+        {
+            yield return new InputStep.PadConnection(pad.Index, pad.Name, pad.HasMotors);
+            foreach (var button in pad.Buttons)
+                if (button.Pressed) yield return new InputStep.PadButtonChange(button.Name, true, pad.Index);
+            foreach (var stick in pad.Thumbsticks) yield return new InputStep.StickMove(stick.Index, new(stick.X, stick.Y), pad.Index);
+            foreach (var trigger in pad.Triggers) yield return new InputStep.TriggerMove(trigger.Index, (trigger.Position + 1) / 2, pad.Index);
+        }
     }
 
     /// <summary>Runs the steps due by now, stopping at the next <c>wait</c> so each batch gets its own frame.</summary>
@@ -121,7 +153,18 @@ public sealed class ScriptedInput : IInputContext, ITouchInput
         foreach (var step in InputStep.Parse(script)) Apply(step);
     }
 
+    /// <summary>Does a step, unless a replay moves the devices.</summary>
     internal void Apply(InputStep step)
+    {
+        if (Locked) return;
+        if (step is InputStep.MouseMove { Relative: true } move) step = new InputStep.MouseMove(_mouse.Position + move.Position, Relative: false);
+        else if (step is InputStep.Finger { Position: null } finger) step = finger with { Position = _fingers.GetValueOrDefault(finger.Id) };
+        Stepped?.Invoke(step);
+        Do(step);
+    }
+
+    /// <summary>Does a step of a replay.</summary>
+    internal void Do(InputStep step)
     {
         switch (step)
         {
@@ -129,7 +172,7 @@ public sealed class ScriptedInput : IInputContext, ITouchInput
                 _keyboard.Set(key.Key, key.Down);
                 break;
             case InputStep.MouseMove move:
-                _mouse.MoveTo(move.Relative ? _mouse.Position + move.Position : move.Position);
+                _mouse.MoveTo(move.Position);
                 break;
             case InputStep.ButtonChange button:
                 _mouse.Set(button.Button, button.Down);
@@ -144,13 +187,25 @@ public sealed class ScriptedInput : IInputContext, ITouchInput
                 Pad(padButton.Pad).SetButton(padButton.Button, padButton.Down);
                 break;
             case InputStep.PadConnection { Name: { } name } connect:
-                ConnectGamepad(connect.Pad, name);
+                Connect(connect.Pad, name, connect.Motors);
                 break;
             case InputStep.PadConnection disconnect:
-                DisconnectGamepad(disconnect.Pad);
+                Disconnect(disconnect.Pad);
                 break;
-            case InputStep.Finger finger:
-                Touch(finger.Id, finger.Phase, finger.Position ?? _fingers.GetValueOrDefault(finger.Id));
+            case InputStep.Finger { Position: { } position } finger:
+                MoveFinger(finger.Id, finger.Phase, position);
+                break;
+            case InputStep.KeyRepeat repeat:
+                _keyboard.Repeat(repeat.Key);
+                break;
+            case InputStep.CursorChange cursor:
+                ((ScriptedCursor)_mouse.Cursor).Take(cursor.Mode);
+                break;
+            case InputStep.Clipboard clipboard:
+                _keyboard.TakeClipboard(clipboard.Content);
+                break;
+            case InputStep.TouchScreen touch:
+                _hasTouch = touch.Present;
                 break;
             case InputStep.Text text:
                 _keyboard.Type(text.Characters);
@@ -172,7 +227,8 @@ public sealed class ScriptedInput : IInputContext, ITouchInput
     public nint Handle => 0;
 #endif
     public IReadOnlyList<IGamepad> Gamepads => _gamepads;
-    public bool HasTouch { get; internal set; }
+    private bool _hasTouch;
+    public bool HasTouch { get => _hasTouch; internal set { if (value != _hasTouch) Apply(new InputStep.TouchScreen(value)); } }
     internal bool HasFinger => _fingers.Count > 0;
     private readonly Dictionary<int, Vector2> _fingers = [];
     private event Action<int, TouchPhase, Vector2>? Touched;
@@ -186,13 +242,21 @@ public sealed class ScriptedInput : IInputContext, ITouchInput
     /// <param name="rumble">Runs the motors, given the low and high strength. Null only keeps their speeds.</param>
     internal void ConnectGamepad(int index, string name, Action<float, float>? rumble = null, bool motors = true)
     {
-        DisconnectGamepad(index);
-        var pad = new ScriptedGamepad(index, name, rumble, motors);
+        Apply(new InputStep.PadConnection(index, name, motors));
+        Pad(index).Rumbles = rumble;
+    }
+
+    internal void DisconnectGamepad(int index) => Apply(new InputStep.PadConnection(index, null));
+
+    private void Connect(int index, string name, bool motors)
+    {
+        Disconnect(index);
+        var pad = new ScriptedGamepad(index, name, motors);
         _gamepads.Add(pad);
         ConnectionChanged?.Invoke(pad, true);
     }
 
-    internal void DisconnectGamepad(int index)
+    private void Disconnect(int index)
     {
         if (_gamepads.Find(pad => pad.Index == index) is not { } gone) return;
         gone.IsConnected = false;
@@ -204,11 +268,14 @@ public sealed class ScriptedInput : IInputContext, ITouchInput
     internal void SetGamepad(int index, ReadOnlySpan<(ButtonName Button, bool Down)> buttons, Vector2 left, Vector2 right, float leftTrigger, float rightTrigger)
     {
         var pad = Pad(index);
-        foreach (var (button, down) in buttons) pad.SetButton(button, down);
-        pad.SetStick(0, left);
-        pad.SetStick(1, right);
-        pad.SetTrigger(0, leftTrigger);
-        pad.SetTrigger(1, rightTrigger);
+        foreach (var (button, down) in buttons)
+            if (pad.Pressed(button) != down) Apply(new InputStep.PadButtonChange(button, down, index));
+        for (var side = 0; side < 2; side++)
+        {
+            var (stick, trigger) = side == 0 ? (left, leftTrigger) : (right, rightTrigger);
+            if (pad.Thumbsticks[side] is var old && new Vector2(old.X, old.Y) != stick) Apply(new InputStep.StickMove(side, stick, index));
+            if (pad.Triggers[side].Position != trigger * 2 - 1) Apply(new InputStep.TriggerMove(side, trigger, index));
+        }
     }
     public IReadOnlyList<IJoystick> Joysticks => [];
     public IReadOnlyList<IKeyboard> Keyboards => [_keyboard];
@@ -238,14 +305,23 @@ public sealed class ScriptedInput : IInputContext, ITouchInput
             foreach (var character in characters) KeyChar?.Invoke(this, character);
         }
 
+        public void Repeat(Key key) => KeyDown?.Invoke(this, key, 0);
         public bool IsKeyPressed(Key key) => _down.Contains(key);
-        public void ReleaseAll()
-        {
-            foreach (var key in _down.ToArray()) Set(key, false);
-        }
+        public Key[] Down => [.. _down];
+        public Action<string>? ClipboardChanged;
+        private string _clipboard = "";
+        public void TakeClipboard(string text) => _clipboard = text;
         public bool IsScancodePressed(int scancode) => false;
         public IReadOnlyList<Key> SupportedKeys => Enum.GetValues<Key>();
-        public string ClipboardText { get; set; } = "";
+        public string ClipboardText
+        {
+            get => _clipboard;
+            set
+            {
+                _clipboard = value;
+                ClipboardChanged?.Invoke(value);
+            }
+        }
         public string Name => "Scripted keyboard";
         public int Index => 0;
         public bool IsConnected => true;
@@ -275,10 +351,7 @@ public sealed class ScriptedInput : IInputContext, ITouchInput
         public void ScrollBy(float notches) => Scroll?.Invoke(this, new ScrollWheel(0, notches));
 
         public bool IsButtonPressed(MouseButton button) => _down.Contains(button);
-        public void ReleaseAll()
-        {
-            foreach (var button in _down.ToArray()) Set(button, false);
-        }
+        public MouseButton[] Down => [.. _down];
         public Vector2 Position { get; set; }
         public ICursor Cursor { get; } = new ScriptedCursor();
         public IReadOnlyList<MouseButton> SupportedButtons => Enum.GetValues<MouseButton>();
@@ -300,8 +373,28 @@ public sealed class ScriptedInput : IInputContext, ITouchInput
     private sealed class ScriptedCursor : ICursor
     {
         public CursorType Type { get; set; }
-        public StandardCursor StandardCursor { get; set; }
-        public CursorMode CursorMode { get; set; }
+        public Action<ICursor>? Changed;
+        private StandardCursor _standard;
+        private CursorMode _mode;
+        public void Take(CursorMode mode) => _mode = mode;
+        public StandardCursor StandardCursor
+        {
+            get => _standard;
+            set
+            {
+                _standard = value;
+                Changed?.Invoke(this);
+            }
+        }
+        public CursorMode CursorMode
+        {
+            get => _mode;
+            set
+            {
+                _mode = value;
+                Changed?.Invoke(this);
+            }
+        }
         public bool IsConfined { get; set; }
         public int HotspotX { get; set; }
         public int HotspotY { get; set; }
@@ -311,7 +404,7 @@ public sealed class ScriptedInput : IInputContext, ITouchInput
     }
 
     /// <summary>A pad laid out like Silk's GLFW one: sticks 0 (left) and 1 (right), triggers resting at -1.</summary>
-    private sealed class ScriptedGamepad(int index, string name, Action<float, float>? rumble = null, bool motors = true) : IGamepad
+    private sealed class ScriptedGamepad(int index, string name, bool motors = true) : IGamepad
     {
         private sealed class Motor(int index, Action changed) : IMotor
         {
@@ -357,12 +450,17 @@ public sealed class ScriptedInput : IInputContext, ITouchInput
             (down ? ButtonDown : ButtonUp)?.Invoke(this, _buttons[index]);
         }
 
+        public bool Pressed(ButtonName name) => Array.Find(_buttons, button => button.Name == name).Pressed;
+
         public IReadOnlyList<Button> Buttons => _buttons;
         public IReadOnlyList<Thumbstick> Thumbsticks => _sticks;
         public IReadOnlyList<Trigger> Triggers => _triggers;
         /// <summary>The heavy motor, then the light one.</summary>
         public IReadOnlyList<IMotor> VibrationMotors => _motors ??= motors ? [new Motor(0, Rumble), new Motor(1, Rumble)] : [];
-        private void Rumble() => rumble?.Invoke(_motors![0].Speed, _motors[1].Speed);
+        /// <summary>Runs the motors, given the low and high strength.</summary>
+        public Action<float, float>? Rumbles { get; set; }
+        public bool HasMotors => motors;
+        private void Rumble() => Rumbles?.Invoke(_motors![0].Speed, _motors[1].Speed);
         public Deadzone Deadzone { get; set; }
         public string Name => name;
         public int Index => index;
@@ -384,12 +482,20 @@ internal abstract record InputStep
     public sealed record TriggerMove(int Index, float Value, int Pad = 0) : InputStep;
     public sealed record PadButtonChange(ButtonName Button, bool Down, int Pad = 0) : InputStep;
     /// <param name="Name">Null disconnects the gamepad.</param>
-    public sealed record PadConnection(int Pad, string? Name) : InputStep;
+    public sealed record PadConnection(int Pad, string? Name, bool Motors = true) : InputStep;
     /// <param name="Position">Null lifts the finger where it is.</param>
     public sealed record Finger(int Id, TouchPhase Phase, Vector2? Position) : InputStep;
     public sealed record Exit : InputStep;
     public sealed record Text(string Characters) : InputStep;
     public sealed record Scroll(float Notches) : InputStep;
+    // Only a recorded session has these.
+    /// <summary>The system repeats a key held down.</summary>
+    public sealed record KeyRepeat(Key Key) : InputStep;
+    /// <summary>Something other than the game took or gave back the cursor.</summary>
+    public sealed record CursorChange(CursorMode Mode) : InputStep;
+    /// <summary>The text on the clipboard that the player pastes.</summary>
+    public sealed record Clipboard(string Content) : InputStep;
+    public sealed record TouchScreen(bool Present) : InputStep;
 
     public static IReadOnlyList<InputStep> Parse(string script)
     {

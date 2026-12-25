@@ -47,6 +47,7 @@ internal sealed class EditorPreferences
     public bool ConsoleOpen { get; set; }
     public bool ProblemsOpen { get; set; }
     public bool TestsOpen { get; set; }
+    public bool SessionsOpen { get; set; }
     public bool MixerOpen { get; set; }
     public bool StringsOpen { get; set; }
     public bool DialogueOpen { get; set; }

@@ -42,40 +42,45 @@ internal sealed class ScenePlayer : IDisposable
     private (string Name, Scene Scene)? _activating;
     /// <summary>The wait of the active scene for its textures.</summary>
     private (string Name, Task<bool> Sharp)? _sharpening;
+    private bool _sharp;
     private bool _disposed;
 
     public ScenePlayer(Application app, ProjectAssets assets, string[] names, Func<string, Scene> read,
         byte[]? assembly, Action<Scene> setActive, ISaveStorage saves, ProjectLayers? layers = null, Dictionary<string, Key>? input = null, InputActionMap? actions = null,
         ProjectWindow? window = null, AudioMixerSettings? audio = null, PlayerOptionSettings? options = null, IReadOnlyList<QualityTier>? quality = null,
-        LocalizationSettings? localization = null)
+        LocalizationSettings? localization = null, ScriptAssembly? scripts = null)
     {
         _app = app;
+        var tape = app.Session.Tape;
+        if (tape is not null) saves = tape.Storage;
+        // A run that must repeat takes the project's options, whatever a player chose on this computer.
+        var chosen = tape?.Start.PlayerSettings ?? !app.IsDeterministic;
         _assets = assets;
-        _assembly = new ScriptAssembly(assembly);
+        _assembly = scripts is null ? new(assembly) : new(scripts);
         _sharedMaterials = new SceneGraphics(assets, app.Device, app.Renderer);
         _setActive = setActive;
         Textures.Reset(app.IsDeterministic);
         _layers = layers;
         _sorting = (layers ?? ProjectLayers.Default).Sorting();
-        _input = new(key => app.Input.Keyboards.Any(device => device.IsKeyPressed(key)));
+        _input = new(key => app.ScriptInput.Keyboards.Any(device => device.IsKeyPressed(key)));
         if (input is not null)
             foreach (var (name, key) in input) _input.Set(name, key);
         _previousTheme = app.Gui.Theme;
         _previousTerrain = app.Renderer.Terrain;
         _previousWidgets = app.Gui.Root.Children.ToArray();
-        Loading = new SceneLoading(names, read, Activate, Remove);
-        _saves = new SaveGames(saves, Loading);
+        Loading = new SceneLoading(names, read, Activate, Remove) { Session = app.Session };
+        _saves = new SaveGames(saves, Loading) { Now = () => app.Session.Tape?.Now ?? DateTimeOffset.UtcNow };
         _ = _saves.Settings; // Read now, so a damaged file is reported at startup and not in the middle of the game.
         app.Audio.Start(audio, () => _saves.Settings);
         _actions = new(app.ScriptInput, actions, () => _saves.Settings, InputHost.Of(app));
         Problems.SceneOf = SceneOf;
-        Window = new(app.WindowBackend, window?.Over(app.WindowBackend.Request), () => _saves.Settings);
-        // A run that must repeat takes the project's options, whatever a player chose on this computer.
-        app.PlayerOptions.Start(options, app.IsDeterministic ? null : () => _saves.Settings, quality);
+        var backend = tape is SessionReader ? new SessionWindow(app.Session, app.WindowBackend) : app.WindowBackend;
+        Window = new(backend, window?.Over(backend.Request), () => _saves.Settings);
+        app.PlayerOptions.Start(options, chosen ? () => _saves.Settings : null, quality);
         _actions.Options = app.PlayerOptions;
         FontFallbacks.Shared.Start(localization?.Fonts, assets.Open);
-        Localization.Start(localization, assets.Open, app.IsDeterministic ? null : () => _saves.Settings,
-            app.IsDeterministic ? null : System.Globalization.CultureInfo.CurrentUICulture.Name);
+        Localization.Start(localization, assets.Open, chosen ? () => _saves.Settings : null,
+            tape is not null ? tape.Start.Language : chosen ? System.Globalization.CultureInfo.CurrentUICulture.Name : null);
         _menu = new(app.Gui, app.PlayerOptions, Window, app.Audio.Mixer, _actions, () => _saves.Settings, localization: Localization);
         _captures = new(app.CaptureHost, () => _saves.Location);
         _photo = new(app.Gui, _captures, _actions);
@@ -112,6 +117,22 @@ internal sealed class ScenePlayer : IDisposable
 
     /// <summary>Gives a material asset other values in every running scene, without touching its file. False when no scene has loaded it.</summary>
     public bool TuneMaterial(string key, SurfaceSettings settings) => _sharedMaterials.TuneMaterial(key, settings);
+
+    /// <summary>Those of every running scene, the active one first.</summary>
+    internal AppServices[] AllServices => [.. _running.OrderBy(scene => scene.Key != Loading.Active).Select(scene => scene.Value.Runtime.App)];
+
+    internal string CaptureState() => _saves.CaptureEverything();
+
+    /// <summary>Starts the scenes of a session, with the state it has.</summary>
+    public void Start(SessionStart start)
+    {
+        Start(start.Scene, start.Additive);
+        if (start.State is not { } state) return;
+        _actions.GoOn();
+        var restored = _saves.RestoreEverything(state);
+        while (!restored.IsCompleted && Loading.HasPending) Loading.Update();
+        restored.GetAwaiter().GetResult();
+    }
 
     /// <summary>The running scene that holds <paramref name="node"/>, or null.</summary>
     public string? SceneOf(Node node)
@@ -165,6 +186,7 @@ internal sealed class ScenePlayer : IDisposable
 
     public void AdvanceLoading()
     {
+        if (_sharpening is { } waiting && !_sharp) _sharp = _app.Session.Decide(SessionDecision.TexturesReady, waiting.Sharp.IsCompleted);
         if (!Loading.HasPending) return;
         var start = System.Diagnostics.Stopwatch.GetTimestamp();
         Loading.Update();
@@ -174,7 +196,7 @@ internal sealed class ScenePlayer : IDisposable
     private TextureStreaming Textures => _app.Device.Streaming.Api;
 
     /// <summary>Whether the active scene still waits for the textures its cameras see. It is drawn, under the loading screen, but does not run.</summary>
-    public bool Sharpening => _sharpening is { Sharp.IsCompleted: false };
+    public bool Sharpening => _sharpening is not null && !_sharp;
 
     /// <summary>Whether the game has run a frame, so every scene it starts with has loaded.</summary>
     public bool Started { get; private set; }
@@ -189,10 +211,11 @@ internal sealed class ScenePlayer : IDisposable
                 SkipInput();
                 return;
             }
-            if (!waiting.Sharp.Result) Log.Info($"Scene '{waiting.Name}' starts before all its textures are sharp: its wait ended first.");
+            if (waiting.Sharp is { IsCompleted: true, Result: false }) Log.Info($"Scene '{waiting.Name}' starts before all its textures are sharp: its wait ended first.");
             _sharpening = null;
         }
         Started = true;
+        if (_app.Session.Resumed) SkipInput();
         _actions.Update(time.UnscaledDelta);
         Window.Update();
         foreach (var scene in _running.Values) scene.Runtime.Simulate(time);
@@ -255,8 +278,12 @@ internal sealed class ScenePlayer : IDisposable
             _app.Gui.Theme = scene.LightUiTheme ? Theme.Light() : Theme.Dark();
         }
         _running.Add(name, new(scene, graphics, runtime));
-        if (!additive) _sharpening = !Textures.Synchronous && scene.Rendering.TextureWaitSeconds > 0 && _app.Device.Streaming.Streams
-            ? (name, Textures.WaitUntilSharp(scene.Rendering.TextureWaitSeconds)) : null;
+        if (!additive)
+        {
+            var waits = !Textures.Synchronous && scene.Rendering.TextureWaitSeconds > 0 && _app.Device.Streaming.Streams;
+            _sharpening = _app.Session.Decide(SessionDecision.WaitsForTextures, waits) ? (name, waits ? Textures.WaitUntilSharp(scene.Rendering.TextureWaitSeconds) : Task.FromResult(true)) : null;
+            _sharp = false;
+        }
         Log.Info($"Scene loaded: {name} ({mode})");
     }
 

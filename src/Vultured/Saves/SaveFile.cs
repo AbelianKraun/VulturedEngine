@@ -90,6 +90,8 @@ internal sealed class SavedScene(string? name, SavedNode[] nodes, Guid[] removed
     public SavedNode[] Nodes { get; } = nodes;
     /// <summary>The nodes with a Saveable component that the game had destroyed.</summary>
     public Guid[] Removed { get; } = removed;
+    /// <summary>It holds every node, so those it does not have were gone.</summary>
+    public bool Complete { get; init; }
     /// <summary>What <see cref="SceneGroundMarks.Save"/> wrote, or null for smooth ground.</summary>
     public byte[]? GroundMarks { get; init; }
     private GroundMarkFile.Contents? _marks;
@@ -139,6 +141,7 @@ internal sealed record SaveFile(SaveInfo Info, SaveSection Data, SavedScene[] Sc
                 })]),
                 ["removed"] = Ids(scene.Removed),
             };
+            if (scene.Complete) json["complete"] = true;
             if (scene.GroundMarks is { } marks) json["groundMarks"] = Convert.ToBase64String(marks);
             return json;
         })]);
@@ -197,6 +200,7 @@ internal sealed record SaveFile(SaveInfo Info, SaveSection Data, SavedScene[] Sc
             var scenes = Items(file["scenes"]).Select(scene => new SavedScene((string?)scene["name"], [.. Items(scene["nodes"]).Select(ReadNode)],
                 scene["removed"] is { } removed ? ReadIds(removed) : [])
             {
+                Complete = (bool?)scene["complete"] ?? false,
                 GroundMarks = (string?)scene["groundMarks"] is { } marks ? Convert.FromBase64String(marks) : null,
             }).ToArray();
             if (scenes.Length == 0) throw new InvalidDataException("The save has no scene.");

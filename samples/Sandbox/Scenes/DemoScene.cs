@@ -21,6 +21,9 @@ internal abstract class DemoScene
     /// <summary>False keeps the fly camera still, e.g. while a test drives the camera itself.</summary>
     public virtual bool FreeCamera => true;
 
+    /// <summary>The scripts' services of what the scene runs, for a session to compare. A scene that records none leaves it empty.</summary>
+    public virtual IReadOnlyList<AppServices> SessionScenes => [];
+
     protected Sandbox App { get; private set; } = null!;
     protected Scene Scene => App.Scene;
     protected Renderer Renderer => App.Renderer;

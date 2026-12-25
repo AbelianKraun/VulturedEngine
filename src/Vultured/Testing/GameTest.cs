@@ -96,6 +96,27 @@ public abstract class GameTest
     public T Get<T>(Node node) where T : Behaviour => App.GetBehaviour<T>(node)
         ?? throw new TestFailedException($"The node '{node.Name}' runs no {typeof(T).Name}.");
 
+    /// <summary>
+    /// Starts the game over and plays a recording of a session, with the input, the length of every frame and the save files it
+    /// has. The test goes on at its last frame. Afterwards every frame is 1/60 s again.
+    /// </summary>
+    /// <param name="file">The recording, relative to the Tests folder, such as <c>Recordings/Stuck door.session</c>.</param>
+    /// <param name="eachFrame">Runs after every frame, to notice what happens on the way.</param>
+    /// <returns>Whether the game did the same. <see cref="Assert.Matches"/> checks it.</returns>
+    public async Task<SessionResult> PlayRecording(string file, Action? eachFrame = null)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(file);
+        var session = App.Session;
+        session.Replay(Host.LoadRecording(file));
+        await Frames(1);
+        while (session.State == PlaySessionState.Replaying)
+        {
+            eachFrame?.Invoke();
+            await Frames(1);
+        }
+        return session.Result!;
+    }
+
     /// <summary>Lets the game run for one frame and saves its picture with the results of the test, as <c>name.png</c>.</summary>
     /// <returns>The path of the picture.</returns>
     public Task<string> Capture(string name) => Host.Capture(CheckName(name) + ".png");

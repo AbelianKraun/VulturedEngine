@@ -164,6 +164,8 @@ internal sealed partial class EditorApp
             ImGui.SameLine();
             DrawRecordButton();
             ImGui.SameLine();
+            DrawSessionButton();
+            ImGui.SameLine();
             if (EditorWidgets.IconButton(EditorIcon.Maximize, $"Fullscreen ({ShortcutLabel(EditorCommand.GameFullscreen)})", !play))
                 RunCommand(EditorCommand.GameFullscreen);
         }

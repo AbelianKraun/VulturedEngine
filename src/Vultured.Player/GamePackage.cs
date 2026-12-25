@@ -20,7 +20,10 @@ internal sealed class PackageFolder(string directory) : IPackageFiles
 /// <summary>What a host asks of one run of the game.</summary>
 /// <param name="Scene">The scene to start with, or null for the build's own.</param>
 /// <param name="Frames">Ends the run after so many frames, all of the same length.</param>
-internal sealed record PlayerRun(string? Scene = null, int? Frames = null, string? Screenshot = null, bool Validation = false);
+/// <param name="Record">Records the session into this file.</param>
+/// <param name="Replay">Plays this recording and ends with it.</param>
+internal sealed record PlayerRun(string? Scene = null, int? Frames = null, string? Screenshot = null, bool Validation = false, string? Record = null,
+    SessionRecording? Replay = null, string? InputScript = null);
 
 /// <summary>An exported game, open for reading.</summary>
 internal sealed class GamePackage : IDisposable
@@ -67,11 +70,12 @@ internal sealed class GamePackage : IDisposable
         var window = Settings.Window ?? new ProjectWindow();
         return new PlayerApp(new ProjectAssets(temporary, Pack), startup, Settings.Scenes, ReadScene, ReadScripts(), new ApplicationOptions
         {
-            Title = Settings.Name, Width = window.Width, Height = window.Height, Samples = window.Samples,
+            Title = Settings.Name, Width = run.Replay?.Width ?? window.Width, Height = run.Replay?.Height ?? window.Height, InputScript = run.InputScript, Samples = window.Samples,
             VSync = window.VSync, FrameLimit = run.Frames, ScreenshotPath = run.Screenshot, Validation = run.Validation,
             Deterministic = run.Frames is not null,
         }, saves, Settings.Icon, Settings.Layers, startup == Settings.Scene ? Settings.Additive : null, Settings.Splash, Settings.Input,
-            Settings.InputActions, run.Frames is null ? window : null, Settings.Audio, Settings.Options, Settings.QualityTiers, Settings.Localization);
+            Settings.InputActions, run is { Frames: null, Replay: null } ? window : null, Settings.Audio, Settings.Options, Settings.QualityTiers, Settings.Localization,
+            run.Record is null && run.Replay is null ? null : new(run.Record, run.Replay));
     }
 
     public void Dispose() => Pack.Dispose();

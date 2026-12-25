@@ -34,6 +34,8 @@ public sealed class SceneLoading : IDisposable
     public string? Active { get; private set; }
     /// <summary>The save whose state the scene being activated takes, if a save loads it.</summary>
     internal SaveGames.Restore? Restoring { get; private set; }
+    /// <summary>The session that decides in which frame a scene read in the background is ready.</summary>
+    internal PlaySession? Session { get; init; }
     public bool HasPending => !_requests.IsEmpty;
     public string? Loading => _requests.TryPeek(out var request) && request.Background ? request.Name : null;
 
@@ -100,7 +102,12 @@ public sealed class SceneLoading : IDisposable
                         _preparing = Task.Run(() => _read(request.Name));
                         return;
                     }
-                    if (!_preparing.IsCompleted) return;
+                    if (Session is { } session)
+                    {
+                        // A replay may ask earlier than this computer has it, and then waits.
+                        if (!session.Decide(SessionDecision.SceneRead, _preparing.IsCompleted)) return;
+                    }
+                    else if (!_preparing.IsCompleted) return;
 #endif
                 }
                 var scene = _preparing is null ? _read(request.Name) : _preparing.GetAwaiter().GetResult();

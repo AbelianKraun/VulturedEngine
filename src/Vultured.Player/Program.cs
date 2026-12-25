@@ -10,6 +10,9 @@ try
     string? shot = null;
     string? checkNative = null;
     string? scene = null;
+    string? record = null;
+    string? inputScript = null;
+    SessionRecording? replay = null;
     var validation = settings.Configuration == "Debug";
     for (var i = 0; i < args.Length; i++)
     {
@@ -21,10 +24,16 @@ try
                 frames = count; i++; break;
             case "--screenshot" when i + 1 < args.Length: shot = args[++i]; break;
             case "--scene" when i + 1 < args.Length: scene = args[++i]; break;
+            case "--input-script" when i + 1 < args.Length: inputScript = args[++i] is var script && File.Exists(script) ? File.ReadAllText(script) : script; break;
+            case "--record" when i + 1 < args.Length: record = args[++i]; break;
+            case "--replay" when i + 1 < args.Length:
+                using (var stream = File.OpenRead(args[++i])) replay = SessionRecording.Load(stream);
+                break;
             default: throw new ArgumentException($"Unexpected option '{args[i]}'.");
         }
     }
-    _ = package.StartScene(scene);
+    if (replay is not null && record is not null) throw new ArgumentException("Record a session or replay one, not both.");
+    _ = package.StartScene(replay?.Scene ?? scene);
 
     if (checkNative is not null)
     {
@@ -44,8 +53,9 @@ try
     try
     {
         using var player = package.CreateApp(temporary.FullName, FileSaveStorage.ForGame(settings.Company, settings.Name),
-            new PlayerRun(scene, frames, shot, validation));
-        return player.Run();
+            new PlayerRun(scene, frames, shot, validation, record, replay, inputScript));
+        var code = player.Run();
+        return replay is null || player.Session.Result is { Matches: true } ? code : 1;
     }
     finally { temporary.Delete(recursive: true); }
 }

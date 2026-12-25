@@ -149,18 +149,7 @@ public sealed class SaveGames
         CheckSlot(slot);
         try
         {
-            var file = Open(slot);
-            var restore = new Restore(file);
-            if (_loader is null)
-            {
-                _inPlace?.InPlace.TrySetCanceled();
-                _inPlace = restore;
-                return restore.InPlace.Task;
-            }
-            foreach (var scene in file.Scenes)
-                if (!_loader.Available.Contains(scene.Name, StringComparer.Ordinal))
-                    throw new InvalidDataException($"The game has no scene '{scene.Name}'.");
-            return Finish(restore, _loader.Load(file.Scenes[0].Name!, SceneLoadMode.Replace, restore));
+            return Begin(Open(slot));
         }
         catch (Exception error)
         {
@@ -168,6 +157,41 @@ public sealed class SaveGames
             return Task.FromException<SaveInfo>(error);
         }
     }
+
+    private Task<SaveInfo> Begin(SaveFile file)
+    {
+        var restore = new Restore(file);
+        if (_loader is null)
+        {
+            _inPlace?.InPlace.TrySetCanceled();
+            _inPlace = restore;
+            return restore.InPlace.Task;
+        }
+        foreach (var scene in file.Scenes)
+            if (!_loader.Available.Contains(scene.Name, StringComparer.Ordinal))
+                throw new InvalidDataException($"The game has no scene '{scene.Name}'.");
+        return Finish(restore, _loader.Load(file.Scenes[0].Name!, SceneLoadMode.Replace, restore));
+    }
+
+    /// <summary>The state of every node of the running scenes, for a session that starts here.</summary>
+    internal string CaptureEverything()
+    {
+        var first = _running.FindLastIndex(running => !running.Host.Additive);
+        if (first < 0) throw new InvalidOperationException("There is no running scene.");
+        var scenes = _running.Skip(first).Select(running => Capture(running, everything: true)).ToArray();
+        return new SaveFile(new(Current ?? "") { SavedAt = Now(), PlayTime = PlayTime, Version = Version, Scene = scenes[0].Name }, Data, scenes).Write();
+    }
+
+    /// <summary>Loads what <see cref="CaptureEverything"/> wrote.</summary>
+    internal Task RestoreEverything(string state)
+    {
+        var file = SaveFile.Read(state);
+        foreach (var scene in file.Scenes) scene.Unpack();
+        return Begin(file);
+    }
+
+    /// <summary>What a save has as its time. A replay sets the time of its recording.</summary>
+    internal Func<DateTimeOffset> Now { get; init; } = static () => DateTimeOffset.UtcNow;
 
     private static async Task<SaveInfo> Finish(Restore restore, Task active)
     {
@@ -351,8 +375,8 @@ public sealed class SaveGames
         {
             var first = _running.FindLastIndex(running => !running.Host.Additive);
             if (first < 0) throw new InvalidOperationException("The active scene has already ended. Save from the Stop of one of its own scripts.");
-            var scenes = _running.Skip(first).Select(Capture).ToArray();
-            info = info with { SavedAt = DateTimeOffset.UtcNow, PlayTime = PlayTime, Version = Version, Scene = scenes[0].Name };
+            var scenes = _running.Skip(first).Select(running => Capture(running, everything: false)).ToArray();
+            info = info with { SavedAt = Now(), PlayTime = PlayTime, Version = Version, Scene = scenes[0].Name };
             text = new SaveFile(info, Data, scenes).Write();
         }
         catch (Exception error)
@@ -368,7 +392,9 @@ public sealed class SaveGames
         });
     }
 
-    private static SavedScene Capture(Running running)
+    private static readonly SaveableSettings Everything = new();
+
+    private static SavedScene Capture(Running running, bool everything)
     {
         var nodes = new List<SavedNode>();
         var prefabs = running.App.SpawnedPrefabs;
@@ -377,7 +403,7 @@ public sealed class SaveGames
         foreach (var node in Scene.AuthoredNodes(running.Scene.Root))
         {
             present.Add(node.Id);
-            if (node.Components?.Saveable is not { } settings) continue;
+            if ((everything && node.Parent is not null ? Everything : node.Components?.Saveable) is not { } settings) continue;
             var spawn = prefabs?.Describe(node);
             if (spawn is not null)
                 expected.AddRange(prefabs!.Members(node).Where(member => member.Components?.Saveable is not null).Select(member => member.Id));
@@ -387,8 +413,8 @@ public sealed class SaveGames
                 Pose = settings.Transform ? new(node.OwnPose.Position, node.OwnPose.Rotation, node.Transform.Scale) : null,
                 Visible = settings.Visible ? node.Visible : null,
                 Motion = settings.Velocity ? running.App.ReadMotion(node) : null,
-                Breakage = settings.Breakage && node.Components.Breakable is not null ? running.App.GetBreakable(node)?.WriteState() ?? [] : null,
-                Ragdoll = settings.Ragdoll && node.Components.CharacterRagdoll is not null ? running.App.GetCharacterRagdoll(node)?.WriteState() ?? [] : null,
+                Breakage = settings.Breakage && node.Components?.Breakable is not null ? running.App.GetBreakable(node)?.WriteState() ?? [] : null,
+                Ragdoll = settings.Ragdoll && node.Components?.CharacterRagdoll is not null ? running.App.GetCharacterRagdoll(node)?.WriteState() ?? [] : null,
                 Logic = settings.Logic ? running.App.WriteLogic(node) : null,
                 Scripts = settings.Scripts ? [.. running.Scripts.On(node).Select(script =>
                 {
@@ -398,7 +424,7 @@ public sealed class SaveGames
                 })] : [],
             });
         }
-        return new(running.Host.Scene, [.. nodes], [.. expected.Where(id => !present.Contains(id))]) { GroundMarks = running.Scene.GroundMarks.Capture() };
+        return new(running.Host.Scene, [.. nodes], [.. expected.Where(id => !present.Contains(id))]) { Complete = everything, GroundMarks = running.Scene.GroundMarks.Capture() };
     }
 
     /// <summary>
@@ -413,7 +439,7 @@ public sealed class SaveGames
             Index(running.Scene.Root);
             return nodes;
         }
-        prefabs.DespawnSaveable();
+        prefabs.DespawnSaveable(all: saved.Complete);
         Index(running.Scene.Root);
         // A saved parent comes before its children, so an instance can stand under another one.
         foreach (var item in saved.Nodes)
@@ -433,6 +459,13 @@ public sealed class SaveGames
         }
         foreach (var id in saved.Removed)
             if (nodes.GetValueOrDefault(id) is { } node) running.App.Destroy(node);
+        if (saved.Complete)
+        {
+            var kept = saved.Nodes.Select(node => node.Id).ToHashSet();
+            // One whose parent went has gone with it.
+            foreach (var node in Scene.AuthoredNodes(running.Scene.Root).ToArray())
+                if (node.Parent is not null && !kept.Contains(node.Id) && running.Scripts.InScene(node)) running.App.Destroy(node);
+        }
         nodes.Clear();
         Index(running.Scene.Root);
         return nodes;
@@ -561,11 +594,15 @@ public sealed class SaveGames
     /// <summary>Runs file work after the work already queued. A failure is logged and fails only its own task.</summary>
     private Task<T> Enqueue<T>(string failure, Func<T> work)
     {
-#if VULTURED_BROWSER
-        // Browser storage is synchronous, and there is one thread.
-        try { return Task.FromResult(Run()); }
-        catch (Exception error) { return Task.FromException<T>(error); }
-#else
+        // Browser storage is synchronous, and there is one thread. A session has to complete the task in the same frame each time.
+#if !VULTURED_BROWSER
+        if (_storage is SessionStorage)
+#endif
+        {
+            try { return Task.FromResult(Run()); }
+            catch (Exception error) { return Task.FromException<T>(error); }
+        }
+#if !VULTURED_BROWSER
         var task = _writes.ContinueWith(_ => Run(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
         _writes = task;
         return task;
@@ -618,5 +655,6 @@ public sealed class SaveGames
         foreach (var (_, completion) in _deferred) completion.TrySetCanceled();
         _deferred.Clear();
         Drain();
+        if (_storage is SessionStorage) SessionStorage.Flush();
     }
 }

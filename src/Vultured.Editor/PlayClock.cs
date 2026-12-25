@@ -32,12 +32,27 @@ internal sealed class PlayClock(float? fixedStep)
 
     public void CompleteFrame() => Time.CountFrame();
 
-    public bool Advance(float delta)
+    /// <param name="session">Takes the length of the frame and gives the one a recorded or replayed session has. Null when a replay is over, which pauses the game.</param>
+    public bool Advance(float delta, Func<double, double?>? session = null)
     {
         if (!Running) return false;
-        if (_gameStep is { } gameSeconds) Time.AdvanceGame(gameSeconds);
-        else Time.Advance(_step ? StepSeconds : delta);
+        var gameStep = _gameStep;
+        double seconds = _step ? StepSeconds : delta;
         (_step, _gameStep) = (false, null);
+        if (session is null)
+        {
+            if (gameStep is { } gameSeconds) Time.AdvanceGame(gameSeconds);
+            else Time.Advance(seconds);
+            return true;
+        }
+        // A session knows only real time, in whole microseconds: one more than needed takes the fixed step.
+        if (gameStep is { } step && Time.Scale > 0) seconds = step / (double)Time.Scale + 1e-6;
+        if (session(seconds) is not { } recorded)
+        {
+            Paused = true;
+            return false;
+        }
+        Time.Advance(recorded);
         return true;
     }
 }

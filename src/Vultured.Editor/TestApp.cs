@@ -67,6 +67,9 @@ internal sealed class TestApp : PlayerApp, IGameTestHost
     public bool Ended => _result is not null;
     public GameTestResult Result => _result ?? Describe(GameTestOutcome.Failed, "The game quit before the test ended.");
 
+    /// <summary>The test names the types of the game.</summary>
+    private protected override bool KeepsScripts => true;
+
     Scene IGameTestHost.Scene => Scene;
     AppServices IGameTestHost.App => Player.Services;
     ScriptedInput IGameTestHost.Devices => (ScriptedInput)Input;
@@ -144,6 +147,15 @@ internal sealed class TestApp : PlayerApp, IGameTestHost
     }
 
     async Task IGameTestHost.Load(string name, SceneLoadMode mode) => await Player.Loading.Load(name, mode);
+
+    SessionRecording IGameTestHost.LoadRecording(string file)
+    {
+        var tests = Path.Combine(_workspace.PathOnDisk, ScriptSources.TestRoot);
+        var path = Path.GetFullPath(file, tests);
+        if (!File.Exists(path)) throw new TestFailedException($"There is no recording {ScriptSources.TestRoot}/{file}.");
+        using var stream = File.OpenRead(path);
+        return SessionRecording.Load(stream);
+    }
 
     async Task<string> IGameTestHost.Capture(string file)
     {

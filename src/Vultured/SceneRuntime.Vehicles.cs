@@ -39,8 +39,8 @@ public sealed partial class SceneRuntime
         foreach (var entry in _vehicles.Values)
         {
             if (!entry.Settings.PlayerControlled || entry.Vehicle.Body.IsDestroyed) continue;
-            var keyboard = _application.Gui.WantsKeyboard || _application.DebugUiWantsKeyboard ? null : _application.Input.Keyboards.FirstOrDefault();
-            var gamepad = GamepadActions.FirstConnected(_application.Input);
+            var keyboard = _application.Gui.WantsKeyboard || _application.DebugUiWantsKeyboard ? null : _application.ScriptInput.Keyboards.FirstOrDefault();
+            var gamepad = GamepadActions.FirstConnected(_application.ScriptInput);
             var controls = VehicleControls.Read(keyboard, gamepad, ref entry.Latch);
             controls.ApplyTo(entry.Vehicle);
             if (entry.Settings.Parked && controls.Drive + controls.Back > 0) entry.Vehicle.Handbrake = controls.Handbrake;

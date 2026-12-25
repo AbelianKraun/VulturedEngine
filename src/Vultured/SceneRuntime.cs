@@ -405,7 +405,7 @@ public sealed partial class SceneRuntime : IDisposable
         if (settings.Keyboard)
         {
             var velocity = Vector3.Zero;
-            if (!_application.Gui.WantsKeyboard && !_application.DebugUiWantsKeyboard && _application.Input.Keyboards.FirstOrDefault() is { } input)
+            if (!_application.Gui.WantsKeyboard && !_application.DebugUiWantsKeyboard && _application.ScriptInput.Keyboards.FirstOrDefault() is { } input)
             {
                 var forward = new Vector3(MathF.Sin(_scene.MainCamera.Yaw), 0, -MathF.Cos(_scene.MainCamera.Yaw));
                 var right = Vector3.Cross(forward, Vector3.UnitY);

@@ -10,11 +10,11 @@ namespace Vultured;
 internal sealed class ScriptAssembly : AssemblyLoadContext
 {
     private readonly Dictionary<string, Type> _behaviours;
-    private readonly Dictionary<string, Type> _logic = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Type> _logic;
 
     public ScriptAssembly(byte[]? bytes) : base(isCollectible: true)
     {
-        _behaviours = new(StringComparer.Ordinal);
+        (_behaviours, _logic) = (new(StringComparer.Ordinal), new(StringComparer.Ordinal));
         if (bytes is null) return;
         try
         {
@@ -36,7 +36,10 @@ internal sealed class ScriptAssembly : AssemblyLoadContext
 
     /// <summary>Behaviours of an assembly that is already loaded.</summary>
     internal ScriptAssembly(IEnumerable<Type> types) : base(isCollectible: true) =>
-        _behaviours = types.ToDictionary(type => type.FullName!, StringComparer.Ordinal);
+        (_behaviours, _logic) = (types.ToDictionary(type => type.FullName!, StringComparer.Ordinal), new(StringComparer.Ordinal));
+
+    /// <summary>The same types again, for a game that starts over under code that knows them. Their static fields keep their values.</summary>
+    internal ScriptAssembly(ScriptAssembly other) : base(isCollectible: true) => (_behaviours, _logic, Defined) = (other._behaviours, other._logic, other.Defined);
 
     /// <summary>Every type of the assembly, behaviours or not.</summary>
     internal Type[] Defined { get; } = [];

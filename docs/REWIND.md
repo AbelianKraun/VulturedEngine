@@ -2,6 +2,8 @@
 
 `App.Recorder` keeps the last stretch of the game. A script can run time back and let the game go on from there, play the recording as a ghost or as an instant replay, and save it as an animation clip or a replay file. The editor records during Play with the same code.
 
+A recorder stores positions. To store the input of a player and let the game make everything happen again, use a [play session](SESSIONS.md).
+
 ## Run time back
 
 ```csharp

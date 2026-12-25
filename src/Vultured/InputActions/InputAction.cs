@@ -102,6 +102,9 @@ public sealed class InputAction
         HeldSeconds = shared.HeldSeconds;
     }
 
+    /// <summary>What went down in this frame was down before.</summary>
+    internal void GoOn() => Pressed = false;
+
     /// <summary>Takes the frame's value. Events come later, in <see cref="Raise"/>, when every action has its own.</summary>
     internal void Update(InputDevices devices, bool enabled, float seconds, PlayerOptions? options = null)
     {

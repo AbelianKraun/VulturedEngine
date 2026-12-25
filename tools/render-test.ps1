@@ -201,6 +201,10 @@ try {
         # Later the tower stands, the game goes on and 9 sends a ghost after the runner (checked in the log below).
         'physics-rewind-ghost' = @('--scene', 'physics', '--frames', '360', '--input-script',
             '"wait 0.1;key Comma down;wait 0.05;key Comma up;wait 0.6;key Number7 down;wait 0.05;key Number7 up;wait 1.4;key Number8 down;wait 0.05;key Number8 up;wait 2.9;key Number9 down;wait 0.05;key Number9 up"')
+        # Period opens the bowling lane, 7 starts the scene over and records, the arrows and Space play, 8 ends the recording
+        # and 9 replays it in a scene that starts over again; the picture is after its end (checked in the log below).
+        'physics-session' = @('--scene', 'physics', '--frames', '340', '--input-script',
+            '"wait 0.1;key Period down;wait 0.05;key Period up;wait 0.1;key Number7 down;wait 0.05;key Number7 up;wait 0.3;key Right down;wait 0.5;key Space down;wait 0.05;key Space up;wait 0.6;key Down down;wait 0.4;key Down up;key Right up;wait 0.3;key Number8 down;wait 0.05;key Number8 up;wait 0.2;key Number9 down;wait 0.05;key Number9 up"')
         'animation'   = @('--scene', 'animation', '--frames', '75')
         # T makes the mannequin run and G lets it wave with the upper body (checked in the log below).
         'animation-run' = @('--scene', 'animation', '--frames', '240', '--input-script',
@@ -663,6 +667,11 @@ try {
                 ($name -eq 'physics-rewind-ghost') -ne ($output -match 'Rewind demo: time went back 2\.\d s, 10 of 10 crates stand and 0 balls were thrown\.' -and
                     $output -match 'Rewind demo: a ghost repeats \d\.\d s of the runner'))) {
             Write-Host "FAIL $name : expected the ball to knock crates down, time to put all of them back up, and a ghost when 9 is pressed"
+            return $false
+        }
+        if ($name -eq 'physics-session' -and ($output -notmatch 'Session demo: Behaviour recorded 1\d\d frames in \d+ bytes\.' -or
+                $output -notmatch 'Session demo: the replay did exactly the same over 1\d\d frames\.')) {
+            Write-Host "FAIL $name : expected the recorded round to replay to the same checksums"
             return $false
         }
         if ($name -eq 'physics-bodies' -and ($output -notmatch 'Body settings demo: the bullet stopped at the wall \(Continuous\)' -or

@@ -3,7 +3,7 @@ using Vultured;
 using Vultured.Editor;
 
 // The log of these goes to the process that started them.
-if (args is not ["run-test" or "capture-views", ..]) EditorLogFile.Open();
+if (args is not ["run-test" or "run-session" or "capture-views", ..]) EditorLogFile.Open();
 Log.Sink = (level, message) =>
 {
     Console.Error.WriteLine($"[{level}] {message}");
@@ -55,10 +55,12 @@ try
             if (EditorTools.NeedsProject(args[2])) _ = workspace.Settings;
             var output = await new EditorTools(workspace).Execute(args[2], json.RootElement, cancel.Token);
             Output(output);
-            return output is GameTestReport { Failed: > 0 } ? 1 : 0;
+            return output is GameTestReport { Failed: > 0 } or SessionReport { Matches: false } ? 1 : 0;
         }
         case "run-test" when args.Length == 3:
             return TestApp.RunSpec(new Workspace(args[1]), args[2]);
+        case "run-session" when args.Length == 3:
+            return SessionRunner.RunSpec(new Workspace(args[1]), args[2]);
         case "capture-views" when args.Length == 3:
             return await CaptureApp.RunSpec(new Workspace(args[1]), args[2]);
         case "mcp" when args.Length == 2:
@@ -117,7 +119,8 @@ try
                 using var editor = new EditorApp(workspace, startup, console,
                     LaunchOptions.Create($"{settings.Name} — Vultured Editor", flags, settings.Window, maximized: true) with { ConfigureDebugFontAtlas = EditorFonts.Load },
                     AdditiveScenes(flags), playOnStart: flags.ContainsKey("--play-on-start"),
-                    bakeReflections: flags.GetValueOrDefault("--bake-reflections"), language: flags.GetValueOrDefault("--language"));
+                    bakeReflections: flags.GetValueOrDefault("--bake-reflections"), language: flags.GetValueOrDefault("--language"))
+                { SessionFile = flags.GetValueOrDefault("--record") };
                 var result = editor.Run();
                 if (result != 0 || editor.NextProject is null) return result;
                 workspace = editor.NextProject;
@@ -143,15 +146,18 @@ try
             }
             file.Update(artifact.Problems, ProblemOrigin.Compile);
             var assets = new ProjectAssets(workspace.Assets);
+            PlayerSession? session = flags.GetValueOrDefault("--replay") is { } replay ? new(Replay: SessionFiles.Read(replay))
+                : flags.GetValueOrDefault("--record") is { } record ? new(record) : null;
             using var player = new PlayerApp(assets, scene ?? settings.StartupScene, workspace.ListScenes(), name => PlayableScene.Load(workspace, assets, name), artifact.Assembly,
                 LaunchOptions.Create(settings.Name, flags, settings.Window), EditorTools.SaveStorage(settings), layers: settings.Layers, additive: AdditiveScenes(flags), input: settings.Input,
                 actions: workspace.ReadInputMap(settings),
                 window: flags.ContainsKey("--frames") || flags.ContainsKey("--size") ? null : settings.Window ?? new(),
-                audio: settings.Audio, playerOptions: settings.Options, localization: workspace.ReadLocalization(settings, flags.GetValueOrDefault("--language")));
+                audio: settings.Audio, playerOptions: settings.Options, localization: workspace.ReadLocalization(settings, flags.GetValueOrDefault("--language")),
+                session: session);
             var problems = new ProblemList();
             using var watched = new PlayProblems(workspace, problems);
             watched.Begin(player.Player);
-            try { return player.Run(); }
+            try { return player.Run() is var code && session?.Replay is null || player.Session.Result is { Matches: true } ? code : 1; }
             catch (Exception error)
             {
                 watched.Fail(error);
@@ -170,8 +176,9 @@ try
                   templates
                   launcher [--frames N] [--screenshot PATH] [--size WIDTHxHEIGHT] [--validation]
                   ide <project-directory>
-                  edit <project-directory> [scene] [--additive Scene2,Scene3] [--play-on-start] [--input-script SCRIPT]
+                  edit <project-directory> [scene] [--additive Scene2,Scene3] [--play-on-start] [--input-script SCRIPT] [--record FILE]
                   play <project-directory> [scene] [--additive Scene2,Scene3]
+                  play <project-directory> [--record FILE | --replay FILE]
                   edit/play also accept [--frames N] [--screenshot PATH | --capture-dir FOLDER] [--size WIDTHxHEIGHT] [--debug-view NAME] [--validation]
                   tools
                   call <project-directory> <operation> ['{"argument":"value"}']
@@ -206,6 +213,10 @@ static (string? Scene, Dictionary<string, string?> Flags) ReadOptions(string[] a
                 flags.Add(value, null);
                 break;
             case "--bake-reflections" when editor && index + 1 < args.Length:
+                flags.Add(value, args[++index]);
+                break;
+            case "--replay" when !editor && args[0] == "play" && index + 1 < args.Length:
+            case "--record" when args[0] is "edit" or "play" && index + 1 < args.Length:
                 flags.Add(value, args[++index]);
                 break;
             case "--update-ready" when args is ["launcher", ..] && index + 1 < args.Length:

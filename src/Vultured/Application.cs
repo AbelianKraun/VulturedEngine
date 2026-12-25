@@ -98,7 +98,7 @@ public abstract partial class Application : IDisposable
     internal void FlushWindow() => _desktopWindow.Flush();
     public IInputContext Input { get; }
     /// <summary>The input behaviours receive as <see cref="Behaviour.Input"/>. The editor narrows it so Play cannot keep its cursor.</summary>
-    internal virtual IInputContext ScriptInput => Input;
+    internal virtual IInputContext ScriptInput => Session.Input ?? Input;
     public GraphicsDevice Device { get; }
     public Renderer Renderer { get; }
     public Scene Scene { get; protected set; } = new();
@@ -140,7 +140,7 @@ public abstract partial class Application : IDisposable
     /// <summary>Dear ImGui overlay. Build windows with the <c>ImGui</c> API inside <see cref="OnUpdate"/>.</summary>
     private readonly DebugUi? _debugUi = null;
     public DebugUi Ui => _debugUi ?? throw new InvalidOperationException("The debug overlay is disabled.");
-    internal bool DebugUiWantsKeyboard => _debugUi?.WantsKeyboard == true;
+    internal bool DebugUiWantsKeyboard => Session.Blocks(SessionBlocks.DebugKeyboard, _debugUi?.WantsKeyboard == true);
     protected virtual IReadOnlyList<Scene> AdditiveScenes => Array.Empty<Scene>();
     private readonly List<Scene> _waterScenes = [];
     private Scene[] _loadedScenes = [];
@@ -317,27 +317,31 @@ public abstract partial class Application : IDisposable
             var lap = System.Diagnostics.Stopwatch.GetTimestamp();
             if (_previousFrame != 0) Renderer.Timings.Lap("Frame (wall)", _previousFrame);
             _previousFrame = lap;
+            deltaSeconds = BeginSessionFrame(deltaSeconds);
             Time.Advance(deltaSeconds);
             AdvanceQuality(deltaSeconds);
             if (AdvanceTimeOfDay) Scene.Rendering.TimeOfDay?.Advance(Time.Total - _previousSimulationTime);
             _previousSimulationTime = Time.Total;
             Renderer.SimulatedSeconds = Time.Total;
-            if (_options.ScreenshotPath is { } shot && Time.FrameCount + 1 == _options.FrameLimit)
+            if (_options.ScreenshotPath is { } shot && FramesRun + 1 == _options.FrameLimit)
                 Renderer.RequestScreenshot(shot);
             if (_options.CaptureDirectory is { } frames)
-                Renderer.RequestScreenshot(CaptureFramePath(frames, Time.FrameCount + 1));
+                Renderer.RequestScreenshot(CaptureFramePath(frames, FramesRun + 1));
             _debugUi?.BeginFrame((float)deltaSeconds);
             _stage = FrameStage.Update;
             BeginCanvasFrame();
+            FitCanvasToSession();
             CaptureHost.Update(GameTime.UnscaledDelta);
             OnBeforeUpdate();
             // The debug UI is drawn above the GUI, so it gets the pointer and keyboard first.
             var simulationDelta = SimulationDelta;
             // A repeatable run takes only scripted input: the real devices would change it.
-            var unrepeatable = _options.Deterministic && Input is not ScriptedInput;
-            _guiDevices.PollGamepads(Gui.WantsGamepad && !unrepeatable && !GuiGamepadBlocked, GameTime.UnscaledDelta);
-            _guiDevices.Drain(_guiInput, pointerBlocked: unrepeatable || GuiPointerBlocked,
-                keyboardBlocked: unrepeatable || GuiKeyboardBlocked, GuiPointerOrigin);
+            var unrepeatable = _options.Deterministic && Input is not ScriptedInput && Session.Tape is null;
+            var guiDevices = _sessionGui ?? _guiDevices;
+            guiDevices.PollGamepads(Gui.WantsGamepad && !unrepeatable && !Session.Blocks(SessionBlocks.GuiGamepad, GuiGamepadBlocked), GameTime.UnscaledDelta);
+            guiDevices.Drain(_guiInput, pointerBlocked: unrepeatable || Session.Blocks(SessionBlocks.GuiPointer, GuiPointerBlocked),
+                keyboardBlocked: unrepeatable || Session.Blocks(SessionBlocks.GuiKeyboard, GuiKeyboardBlocked), _sessionGui is null ? GuiPointerOrigin : Vector2.Zero);
+            if (_sessionGui is not null) _guiDevices.Restart();
             // Menus and videos keep their pace while Time.Scale slows or pauses the game.
             if (simulationDelta is not null)
             {
@@ -377,12 +381,12 @@ public abstract partial class Application : IDisposable
             Renderer.ApplySceneWater(_waterScenes, SimulationDelta);
             Renderer.ApplySceneGrass(Scene);
             var fluidDelta = SimulationDelta ?? 0;
-            Scene.FluidsHoldFrameRate = !_options.Deterministic;
+            Scene.FluidsHoldFrameRate = !_options.Deterministic && Session.Tape is null;
             Scene.UpdateFluids(fluidDelta, Scene.Landscape is { Collision: true } ? Renderer.Terrain?.Heightfield : null);
             var fluidMilliseconds = Scene.FluidFrameMilliseconds;
             foreach (var scene in AdditiveScenes)
             {
-                scene.FluidsHoldFrameRate = !_options.Deterministic;
+                scene.FluidsHoldFrameRate = !_options.Deterministic && Session.Tape is null;
                 scene.UpdateFluids(fluidDelta);
                 fluidMilliseconds += scene.FluidFrameMilliseconds;
             }
@@ -425,6 +429,13 @@ public abstract partial class Application : IDisposable
             if (Scene.Wind.ShowArrows) Scene.Wind.DrawArrows(camera);
             SceneAnimation.Look(_waterScenes, camera, RenderViews, (float)Renderer.PictureSize.Width / Math.Max(1, Renderer.PictureSize.Height), PlayerOptions.Graphics.Active);
             SceneLods.Choose(_waterScenes, camera, RenderViews, PlayerOptions.Graphics.Active);
+            if (SkipsDrawing)
+            {
+                _stage = FrameStage.None;
+                Scene.Cameras.Restore();
+                CountFrame(presented: true);
+                return;
+            }
             Scene.CollectRenderItems(_renderItems, AdditiveScenes);
             _renderDecals.Clear();
             Scene.CollectDecals(_renderDecals);
@@ -467,13 +478,13 @@ public abstract partial class Application : IDisposable
                     CollectionsMarshal.AsSpan(_renderProjectors)))
             {
                 _stage = FrameStage.None;
+                CountFrame(presented: false);
                 Thread.Sleep(16); // Nothing to present (minimized): don't spin the CPU.
                 return;
             }
             _stage = FrameStage.None;
             Scene.Cameras.Restore();
-            Time.CountFrame();
-            if (Time.FrameCount == _options.FrameLimit) OnFrameLimit();
+            CountFrame(presented: true);
         }
         // Read the camera before OnUnload: an app may empty the scene there and reset the camera.
         var camera = "";
@@ -484,7 +495,7 @@ public abstract partial class Application : IDisposable
             Window.Run(() =>
             {
                 _desktopWindow.Flush();
-                if (!_options.Deterministic) _pacer.Wait(_desktopWindow.Request.FrameRateCap);
+                if (!_options.Deterministic && !Session.Skipping) _pacer.Wait(_desktopWindow.Request.FrameRateCap);
                 Window.DoEvents();
                 if (!Window.IsClosing) Window.DoUpdate();
                 if (!Window.IsClosing) Window.DoRender();

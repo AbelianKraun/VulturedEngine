@@ -81,7 +81,7 @@ internal sealed partial class EditorApp : Application
         ShowStats = false;
     }
 
-    internal override Silk.NET.Input.IInputContext ScriptInput => _playInput ?? Input;
+    internal override Silk.NET.Input.IInputContext ScriptInput => Session.Input ?? _playInput ?? Input;
     protected override Camera RenderCamera => _play is null ? _viewCamera : PlayCamera;
 
     internal override void UpdateUnderwater(IReadOnlyList<Scene> scenes, Vector3 camera)
@@ -237,6 +237,7 @@ internal sealed partial class EditorApp : Application
         DrawConsole();
         DrawProblems();
         DrawTests();
+        DrawSessions();
         DrawMixer();
         DrawStrings();
         DrawDialogue();
@@ -251,9 +252,9 @@ internal sealed partial class EditorApp : Application
         ImGui.PopStyleVar();
 
         Audio.SetPaused(_playClock?.Paused == true);
-        _advancePlay = _playClock?.Advance(Time.Delta) == true;
+        _advancePlay = AdvancePlay();
         if (_advancePlay || _play is null) Canvas.BeginFrame();
-        if (_play is not null) Canvas.SetFrameSize(new Vector2(_gameTexture.Width, _gameTexture.Height));
+        if (_play is not null) Canvas.SetFrameSize(GameSize);
         if (SimulationDelta is { } delta) Scene.Rendering.TimeOfDay?.Advance(delta);
         Renderer.SimulatedSeconds = SimulationSeconds;
     }
@@ -285,12 +286,13 @@ internal sealed partial class EditorApp : Application
             // The filter runs before the script's context ends, so the problem can name the node.
             catch (Exception error) when (ScriptContext.Blame(error))
             {
+                Session.Fail(error);
                 _playProblems.Fail(error);
                 StopPlay();
                 ReportFailure(error);
             }
         }
-        else _play?.SkipInput();
+        else if (Session.Input is null) _play?.SkipInput();
         Try(() => UpdateCanvasPreview(_play is null ? _editScene : null));
         if (_play is null)
         {
@@ -338,6 +340,7 @@ internal sealed partial class EditorApp : Application
 
         StopAudioPreview();
         _shutdown.Cancel();
+        CloseSessions();
         foreach (var task in new Task?[] { _job, _scriptJob, _bakeJob?.Task })
         {
             try { task?.GetAwaiter().GetResult(); }
@@ -346,6 +349,7 @@ internal sealed partial class EditorApp : Application
         }
         _bakeJob?.Cancel.Dispose();
         _shutdown.Dispose();
+        EndSession();
         if (_automated && _playClock is { } clock)
             Log.Info($"Play frames: {clock.Time.FrameCount}, paused: {clock.Paused}");
         _play?.Dispose();
@@ -597,13 +601,13 @@ internal sealed partial class EditorApp : Application
         _playClock = new PlayClock(Time.FixedStep);
         var window = settings.Window ?? new();
         _playWindow = new PlayWindow(new() { Title = settings.Name, Resolution = new(window.Width, window.Height), VSync = window.VSync },
-            _gameFullscreen, () => new(_gameTexture.Width, _gameTexture.Height), base.WindowBackend, message => Report(message));
-        ScenePlayer? session = null;
+            _gameFullscreen, () => GameSize / Canvas.Scale, base.WindowBackend, message => Report(message));
+        var saves = EditorTools.SaveStorage(settings);
         Scene Read(string name) => snapshots.TryGetValue(name, out var saved)
             ? _project.Prefabs.Resolve(Workspace.Decode(saved)) : _project.Load(name).Scene;
-        try
+        ScenePlayer Create()
         {
-            session = new ScenePlayer(this, _assets, _project.ListScenes(), name =>
+            var session = new ScenePlayer(this, _assets, _project.ListScenes(), name =>
             {
                 var scene = Read(name);
                 if (snapshots.ContainsKey(name)) _project.LoadBakes(scene);
@@ -615,11 +619,20 @@ internal sealed partial class EditorApp : Application
                 // Its scripts have started and may show the arrows themselves.
                 if (_showWind) ShowWind(scene);
                 Renderer.ResetScreenSpaceHistory();
-            }, EditorTools.SaveStorage(settings), settings.Layers, settings.Input, actions, window, settings.Audio,
+            }, saves, settings.Layers, settings.Input, actions, window, settings.Audio,
                 settings.Quality?.Over(settings.Options ?? new(), web: false) ?? settings.Options, settings.Quality?.Tiers, localization: _project.ReadLocalization(settings, _previewLanguage));
-            _playWindow.Begin(session.Window.Saved);
+            _playWindow!.Begin(session.Window.Saved);
             _playProblems.Begin(session);
-            session.Start(_sceneName, AdditiveSceneFiles().Select(file => file.Name));
+            return session;
+        }
+
+        ScenePlayer? session = null;
+        try
+        {
+            BeginPlaySession(new(settings.Name, saves, Create));
+            session = Create();
+            if (Session.Tape is { } tape) session.Start(tape.Start);
+            else session.Start(_sceneName, AdditiveSceneFiles().Select(file => file.Name));
             if (PlayerOptions.AutoQuality) Log.Info("Automatic quality does not run in the editor, whose panels share the frame with the game. The exported game has it.");
         }
         catch (Exception error)
@@ -628,6 +641,7 @@ internal sealed partial class EditorApp : Application
             _playProblems.Collect();
             _playProblems.Player = null;
             ShowProblems();
+            EndSession();
             session?.Dispose();
             _playInput.Dispose();
             _playInput = null;
@@ -649,6 +663,7 @@ internal sealed partial class EditorApp : Application
     {
         CommitTransformDrag();
         _playProblems.Collect();
+        EndSession();
         _play?.Dispose();
         _play = null;
         _playProblems.Player = null;

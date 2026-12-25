@@ -44,6 +44,7 @@ internal sealed partial class EditorApp
         _consoleOpen = _preferences.ConsoleOpen;
         _problemsOpen = _preferences.ProblemsOpen;
         _testsOpen = _preferences.TestsOpen;
+        _sessionsOpen = _preferences.SessionsOpen;
         _mixerOpen = _preferences.MixerOpen;
         _stringsOpen = _preferences.StringsOpen;
         _dialogueOpen = _preferences.DialogueOpen;
@@ -77,6 +78,7 @@ internal sealed partial class EditorApp
         _preferences.ConsoleOpen = _consoleOpen;
         _preferences.ProblemsOpen = _problemsOpen;
         _preferences.TestsOpen = _testsOpen;
+        _preferences.SessionsOpen = _sessionsOpen;
         _preferences.MixerOpen = _mixerOpen;
         _preferences.StringsOpen = _stringsOpen;
         _preferences.DialogueOpen = _dialogueOpen;
@@ -136,7 +138,7 @@ internal sealed partial class EditorApp
     private void ResetLayout()
     {
         _hierarchyOpen = _inspectorOpen = _assetsOpen = _viewportOpen = _historyOpen = _bakeOpen = _sourceControlOpen = true;
-        _profilerOpen = _consoleOpen = _problemsOpen = _testsOpen = _mixerOpen = _stringsOpen = _dialogueOpen = _logicOpen = false;
+        _profilerOpen = _consoleOpen = _problemsOpen = _testsOpen = _sessionsOpen = _mixerOpen = _stringsOpen = _dialogueOpen = _logicOpen = false;
         _assetTreeWidth = 220;
         _resetDock = true;
     }
@@ -153,6 +155,7 @@ internal sealed partial class EditorApp
         ImGui.MenuItem("Console", ShortcutLabel(EditorCommand.ShowConsole), ref _consoleOpen);
         ImGui.MenuItem(ProblemsWindow, "", ref _problemsOpen);
         ImGui.MenuItem(TestsWindow, "", ref _testsOpen);
+        ImGui.MenuItem(SessionsWindow, "", ref _sessionsOpen);
         ImGui.MenuItem(MixerWindow, "", ref _mixerOpen);
         ImGui.MenuItem(StringsWindow, "", ref _stringsOpen);
         ImGui.MenuItem(DialogueWindow, "", ref _dialogueOpen);

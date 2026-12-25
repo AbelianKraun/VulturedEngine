@@ -23,14 +23,16 @@ public static partial class BrowserPlayer
         WebGpuRenderer.BlockCompression = blockCompression;
         var settings = JsonSerializer.Deserialize(manifest, PlayerJson.Default.PlayerSettings)
             ?? throw new InvalidDataException("Missing player settings.");
-        _session?.Dispose();
-        _session = null;
-        _session = new BrowserSession(pack, settings, font, _device);
-        return _session.Window.Title;
+        EndSession();
+        var play = _play;
+        play.Stage = new Stage();
+        _create = () => new BrowserSession(pack, settings, font, _device, play);
+        Begin();
+        return _session!.Window.Title;
     }
 
     [JSExport]
-    public static void Frame(double seconds, int width, int height, float scale) => _session!.Frame(seconds, width, height, scale);
+    public static void Frame(double seconds, int width, int height, float scale) => RunFrame(seconds, width, height, scale);
 
     /// <summary>A picture or clip of the game went to the downloads, or an error says why not.</summary>
     [JSExport]
@@ -44,12 +46,12 @@ public static partial class BrowserPlayer
     /// <summary>Whether a script captured the mouse (raw or disabled cursor): the page then holds a pointer lock on the canvas.</summary>
     [JSExport]
     public static bool WantsPointerLock() =>
-        _session?.Input.Mice[0].Cursor.CursorMode is CursorMode.Raw or CursorMode.Disabled;
+        _play.State != PlaySessionState.Replaying && _session?.Input.Mice[0].Cursor.CursorMode is CursorMode.Raw or CursorMode.Disabled;
 
     /// <summary>The page captured or released the pointer: scripts see the mouse cursor as raw or normal.</summary>
     [JSExport]
     public static void PointerLocked(bool locked) =>
-        _session!.Input.Mice[0].Cursor.CursorMode = locked ? CursorMode.Raw : CursorMode.Normal;
+        _session!.Input.Apply(new InputStep.CursorChange(locked ? CursorMode.Raw : CursorMode.Normal));
 
     [JSExport]
     public static void Keyboard(string name, bool down)
@@ -99,11 +101,18 @@ public static partial class BrowserPlayer
 
     /// <param name="motors">Whether the browser can shake this pad.</param>
     [JSExport]
-    public static void GamepadConnected(int index, string name, bool motors) =>
+    public static void GamepadConnected(int index, string name, bool motors)
+    {
+        _pads[index] = (name, motors);
         _session!.Input.ConnectGamepad(index, name, (low, high) => BrowserSession.Rumble(index, low, high), motors);
+    }
 
     [JSExport]
-    public static void GamepadDisconnected(int index) => _session!.Input.DisconnectGamepad(index);
+    public static void GamepadDisconnected(int index)
+    {
+        _pads.Remove(index);
+        _session!.Input.DisconnectGamepad(index);
+    }
 
     /// <summary>A pad with the standard mapping: its buttons, held ones as bits in the order of the Gamepad API, sticks and triggers.</summary>
     [JSExport]
@@ -132,6 +141,9 @@ public static partial class BrowserPlayer
     [JSExport]
     public static void Unload()
     {
+        EndSession();
+        _pads.Clear();
+        _create = null;
         _session?.Dispose();
         _session = null;
     }
@@ -225,11 +237,13 @@ internal sealed partial class BrowserSession : IDisposable
     private string? _loadingName;
     /// <summary>The scene being loaded, which its scripts' Start already sees before it joins the running scenes.</summary>
     private RunningScene? _activating;
-    internal ScriptedInput Input { get; } = new();
+    internal ScriptedInput Input { get; }
 
-    internal BrowserSession(byte[] pack, PlayerSettings settings, byte[] font, DeviceTraits device)
+    internal BrowserSession(byte[] pack, PlayerSettings settings, byte[] font, DeviceTraits device, PlaySession play)
     {
-        Input.HasTouch = device.Touch;
+        (_play, _settings) = (play, settings);
+        var tape = play.Tape;
+        Input = play.Input ?? new() { HasTouch = device.Touch };
         var web = settings.Web ?? new();
         _pack = new AssetPack(new MemoryStream(pack, writable: false));
         _project = new PackedAssets(_pack);
@@ -247,11 +261,13 @@ internal sealed partial class BrowserSession : IDisposable
         MeshRenderer.ResolveMaterial = KeyMaterial;
         Material.ResolveShader = key => (_activating ?? _running.Values.First()).Renderer.ShaderAsset(key);
         Material.ResolveShaderTexture = key => PackageImage(key, _project.ColorKind(key));
-        _loading = new SceneLoading(settings.Scenes, Read, Activate, Remove);
+        _loading = new SceneLoading(settings.Scenes, Read, Activate, Remove) { Session = play };
         _sorting = (settings.Layers ?? ProjectLayers.Default).Sorting();
         _collisions = (settings.Layers ?? ProjectLayers.Default).Matrix();
         GltfExport.Download = DownloadFile;
-        _saves = new SaveGames(new WebSaveStorage(settings.Company, settings.Name), _loading);
+        SaveFiles = new WebSaveStorage(settings.Company, settings.Name);
+        _saves = new SaveGames(tape?.Storage ?? SaveFiles, _loading) { Now = () => play.Tape?.Now ?? DateTimeOffset.UtcNow };
+        _time.FixedStep = tape?.Start.FixedStep;
         _ = _saves.Settings; // Read now, so damaged settings are reported at startup.
         _physics = new WebPhysics(() => _running.Values.Select(item => item.Scene)) {
             Surfaces = { Resolve = PackageSurfaceType }, Decompose = _project.SplitConvex,
@@ -272,14 +288,14 @@ internal sealed partial class BrowserSession : IDisposable
         });
         _browserWindow = new BrowserWindow(settings.Name, device.Handheld, _gui);
         // The size and mode of the project are the desktop window's; here the canvas fills the page until a script says otherwise.
-        Window = new GameWindow(_browserWindow, web.Over(_browserWindow.Request, device.Handheld, device.Mobile) with { FrameRateCap = settings.Window?.FrameRateCap ?? 0 }, () => _saves.Settings);
+        Window = new GameWindow(tape is SessionReader ? new SessionWindow(play, _browserWindow) : _browserWindow, web.Over(_browserWindow.Request, device.Handheld, device.Mobile) with { FrameRateCap = settings.Window?.FrameRateCap ?? 0 }, () => _saves.Settings);
         _browserWindow.Begin(Window.Saved);
         Window.Settle();
         _options.Attach(_gui);
-        _options.Start(web.Over(settings.Options ?? new(), settings.QualityTiers, device.Mobile), () => _saves.Settings, settings.QualityTiers);
+        _options.Start(web.Over(settings.Options ?? new(), settings.QualityTiers, device.Mobile), tape?.Start.PlayerSettings == false ? null : () => _saves.Settings, settings.QualityTiers);
         _actions.Options = _options;
         FontFallbacks.Shared.Start(settings.Localization?.Fonts, _project.Open);
-        _localization.Start(settings.Localization, _project.Open, () => _saves.Settings, BrowserLanguage());
+        _localization.Start(settings.Localization, _project.Open, tape?.Start.PlayerSettings == false ? null : () => _saves.Settings, tape is null ? BrowserLanguage() : tape.Start.Language);
         _localization.Changed += ShowLanguage;
         _menu = new SettingsMenu(_gui, _options, Window, _audio.Mixer, _actions, () => _saves.Settings, browser: true, _localization);
         CaptureHost = new WebCaptures(settings.Name);
@@ -291,19 +307,13 @@ internal sealed partial class BrowserSession : IDisposable
         foreach (var (name, key) in settings.Input ?? []) _bindings.Set(name, key);
         try
         {
-            Start(_loading.Load(settings.Scene));
-            foreach (var name in settings.Additive ?? []) Start(_loading.Load(name, SceneLoadMode.Additive));
+            if (tape is not null) StartScenes(tape.Start.Scene, tape.Start.Additive, tape.Start.State);
+            else StartScenes(settings.Scene, settings.Additive ?? [], null);
         }
         catch
         {
             Dispose();
             throw;
-        }
-
-        void Start(Task request)
-        {
-            _loading.Update();
-            request.GetAwaiter().GetResult();
         }
     }
 
@@ -373,7 +383,7 @@ internal sealed partial class BrowserSession : IDisposable
             item.App = new AppServices(scene, assets, item.Owned.Add, () => item.Scripts!, _audio, _canvas, _gui,
                 item.Renderer.MaterialAsset, _project.Open, _project.OpenTexture)
             {
-                Window = Window, Options = _options, SettingsMenu = _menu, Localization = _localization, WorldUi = _worldUi, Captures = _captures, PhotoMode = _photo,
+                Session = _play, Window = Window, Options = _options, SettingsMenu = _menu, Localization = _localization, WorldUi = _worldUi, Captures = _captures, PhotoMode = _photo,
                 InputBindings = _bindings, Input = _actions, Problems = _problems, Scenes = _loading, Physics = _physics, Ground = _physics.ProbeGround, Clearance = _physics.CameraRoom, Shakes = _shakes, Videos = item.Videos, Nodes = new(nodes => AddNodes(item, nodes), nodes => RemoveNodes(item, nodes), ReadPrefab), Time = _time, SaveStore = _saves,
                 SceneAudio = item.Sounds, OpenStream = OpenAudioStream, SharedSurfaces = _physics.Surfaces, SurfaceProbe = _physics.ProbeSurface,
                 TerrainGround = item.Terrain.Current, ApplyLandscape = () => item.Terrain.Current(),
@@ -643,12 +653,18 @@ internal sealed partial class BrowserSession : IDisposable
     private float _frameWork;
     private readonly List<View> _seenViews = [];
 
-    internal void Frame(double seconds, int width, int height, float scale)
+    /// <param name="draw">False for a frame of a replay that nobody has to see.</param>
+    internal void Frame(double seconds, int width, int height, float scale, bool draw = true)
     {
         var started = Stopwatch.GetTimestamp();
+        seconds = _play.BeginFrame(Math.Clamp(seconds, 0, 0.1), SessionBlocks.None, Math.Max(1, width), Math.Max(1, height)) ?? Math.Clamp(seconds, 0, 0.1);
+        if (_play.Resumed) _actions.Skip();
+        // The game of a replay has the size of its recording. The page shows it as large as the canvas is.
+        var (pictureWidth, pictureHeight) = (Math.Max(1, width), Math.Max(1, height));
+        if (_play.Tape is SessionReader tape) (width, height, scale) = (tape.Width, tape.Height, tape.Start.Scale);
         // The browser does not say when the graphics card finished, so a frame's time comes from its interval. The work of the
         // previous frame here tells the automatic quality when the scripts are what is slow.
-        _options.Graphics.Advance(new((float)seconds, _frameWork, null), hold: _loading.HasPending);
+        if (_play.Tape is null) _options.Graphics.Advance(new((float)seconds, _frameWork, null), hold: _loading.HasPending);
         _canvas.Geometry.BeginFrame(new(Math.Max(1, width), Math.Max(1, height)), scale);
         _loading.Update();
         if (_loadingName != _loading.Loading)
@@ -656,7 +672,7 @@ internal sealed partial class BrowserSession : IDisposable
             _loadingName = _loading.Loading;
             LoadingStatus(_loadingName ?? "");
         }
-        _time.Advance(Math.Clamp(seconds, 0, 0.1));
+        _time.Advance(seconds);
         UpdateGui(scale);
         _actions.Update(_time.UnscaledDelta);
         _browserWindow.Size = new(Math.Max(1, width), Math.Max(1, height));
@@ -718,8 +734,8 @@ internal sealed partial class BrowserSession : IDisposable
         }
         if (_gui.OnlyDialogs) _canvas.Geometry.BeginFrame(_canvas.Size, _canvas.Scale);
         _gui.Draw(_canvas);
-        var (drawnWidth, drawnHeight) = CaptureHost.Begin(Math.Max(1, width), Math.Max(1, height));
-        CaptureHost.Draw(_canvas);
+        var (drawnWidth, drawnHeight) = draw ? CaptureHost.Begin(pictureWidth, pictureHeight) : (pictureWidth, pictureHeight);
+        if (draw) CaptureHost.Draw(_canvas);
         var camera = active.MainCamera;
         CameraUnderwater.Update([.. _running.Values.Select(item => item.Scene)], camera.Position);
         active.Weather?.RaiseEvents();
@@ -736,6 +752,11 @@ internal sealed partial class BrowserSession : IDisposable
             System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_seenViews), (float)sceneWidth / sceneHeight, _options.Graphics.Active, picture: true);
         SceneLods.Choose([active, .. _running.Values.Select(item => item.Scene).Where(scene => scene != active)], camera,
             System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_seenViews), _options.Graphics.Active, picture: true);
+        if (!draw)
+        {
+            _time.CountFrame();
+            return;
+        }
         WebGpuRenderer.BeginFrame(_project, active, _running.Values.Select(item => item.Scene), camera, sceneWidth,
             sceneHeight, _time.Total);
         _worldUi.Draw([camera, .. _running.Values.SelectMany(item => item.Scene.Views).Select(view => view.Camera)], _canvas.Size);

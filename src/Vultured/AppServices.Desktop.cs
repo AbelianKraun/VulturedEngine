@@ -73,8 +73,8 @@ public sealed partial class AppServices
     public bool SupportsTessellation => _application?.Device.SupportsTessellation ?? false;
     /// <summary>Whether the renderer can shade ray-traced reflections and diffuse GI with scene materials.</summary>
     public bool SupportsRayMaterials => _application?.Device.SupportsRayMaterials ?? false;
-    /// <summary>Whether this session uses fixed timing for reproducible captures.</summary>
-    public bool IsDeterministic => _application?.IsDeterministic ?? false;
+    /// <summary>Whether this session uses fixed timing for reproducible captures, or is recorded or replayed by <see cref="Session"/>.</summary>
+    public bool IsDeterministic => _application is { } application && (application.IsDeterministic || application.Session.Tape is not null);
     private TextureStreaming FindTextures() => _application?.Device.Streaming.Api ?? new(null);
 
     public PhysicsWorld Physics => _physics();

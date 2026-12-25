@@ -966,6 +966,10 @@ From a script, `App.AddBehaviour<Pinwheel>(node, wheel => wheel.Speed = 200)` se
 
 `App.Recorder` keeps the last minute of the game. `Rewind` runs it back and `Resume` lets the game go on from there, `App.Replay` plays a recording as a ghost or as the whole scene, and `App.SaveClip` writes it as an animation clip. See [Rewind, replay and motion recording](REWIND.md).
 
+### Record a play session
+
+The film button beside **Play** records what you do in the game, and **View → Sessions** plays a recording again with the same result, up to a second you choose if you like, and turns it into a test. `App.Session` does the same from a script, and `--record` and `--replay` on the command line and in the exported player. See [Record a play session and replay it](SESSIONS.md).
+
 The `Vultured` project contains `SceneRuntime`, the serializable components, the loading of the behaviour assembly and the lifecycle. A class derived from `Application` can create `new SceneRuntime(this, Scene, assemblyBytes)` and call `Update(Time)` every frame. The `SceneRuntimeResources` parameter lets you resolve paths, textures and instances the application has already loaded.
 
 The editor compiles the sources and edits the components saved in the scene. During the game, use `App.AddBehaviour<T>(node)`, `App.GetBehaviour<T>(node)` and `App.RemoveBehaviour(behaviour)` to change the active behaviours. For ECS components, use `App.Entities.Add<T>` and `App.Entities.Remove<T>`. The runtime loads the declarative components when the scene starts and when a script adds a node, as described in [Spawn nodes at runtime](#spawn-nodes-at-runtime).
@@ -1045,6 +1049,8 @@ Start the server with `Vultured.Editor.exe mcp <project-folder>`. Sample configu
 `nodes_transform` applies the gizmo's group transform to the nodes listed in `nodeIds`. Pass `tool`, `axis` and `amount`. Use world units for `move`, degrees for `rotate` and a factor change for `scale`. With `local: true`, the last distinct ID provides the axes. `scene_view_bookmarks` reads the four slots of a scene.
 
 Use the absolute paths of your checkout and of the project. The stdio server works with the window closed and offers the same operations as `call`, including `script_read`, `script_write`, `script_compile`, `script_bind` and `build_export`.
+
+`session_list`, `session_info`, `session_replay`, `session_trim` and `session_test` work with [recorded play sessions](SESSIONS.md#record-from-the-command-line).
 
 `tests_list` and `tests_run` list and run the [tests of the game](TESTING.md) in the project's `Tests` folder. `call … tests_run` ends with exit code 1 when a test does not pass.
 

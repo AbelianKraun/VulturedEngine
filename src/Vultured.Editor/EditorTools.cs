@@ -357,6 +357,7 @@ internal sealed partial class EditorTools(Workspace project)
         .. ScriptFieldTools(),
         .. ProblemOperations(),
         .. TestOperations(),
+        .. SessionOperations(),
         Change("script_bind", "Attach or detach a compiled Behaviour type on a node.", (scene, a) =>
             SceneEditing.Describe(SceneEditing.Bind(scene, a.Id("nodeId"), a.Text("type"), a.Flag("attached") ?? true)),
             [NodeId(), Value("type", "Fully qualified C# type, e.g. MyGame.Rotate. The namespace is the scriptNamespace of the project settings, or Scripts without one."), Flag("attached", "False detaches the behaviour.", false)]),

@@ -4,9 +4,13 @@ using Silk.NET.Input;
 
 namespace Vultured.Player;
 
-internal class PlayerApp : Application
+internal partial class PlayerApp : Application, ISessionStage
 {
-    private readonly ScenePlayer _player;
+    private readonly Func<ScenePlayer> _createPlayer;
+    private readonly ISaveStorage _saves;
+    private readonly string _game;
+    private readonly PlayerSession? _launch;
+    private ScenePlayer _player;
     private readonly string _startup;
     private readonly string[] _additive;
     private Texture? _splash;
@@ -17,11 +21,16 @@ internal class PlayerApp : Application
         byte[]? assembly, ApplicationOptions options, ISaveStorage saves, string? icon = null, ProjectLayers? layers = null,
         string[]? additive = null, string? splash = null, Dictionary<string, Key>? input = null, InputActionMap? actions = null,
         ProjectWindow? window = null, AudioMixerSettings? audio = null, PlayerOptionSettings? playerOptions = null, IReadOnlyList<QualityTier>? quality = null,
-        LocalizationSettings? localization = null) : base(options with { DebugOverlay = false })
+        LocalizationSettings? localization = null, PlayerSession? session = null) : base(options with { DebugOverlay = false })
     {
         _startup = startup;
         _additive = additive ?? [];
-        _player = Own(new ScenePlayer(this, assets, names, read, assembly, scene => Scene = scene, saves, layers, input, actions, window, audio, playerOptions, quality, localization));
+        (_saves, _game, _launch) = (saves, options.Title, session);
+        _createPlayer = () => new ScenePlayer(this, assets, names, read, assembly, scene => Scene = scene, saves, layers, input, actions, window, audio, playerOptions, quality, localization, KeepsScripts ? _player?.Scripts : null);
+        Session.Stage = this;
+        if (session is not null) BeginLaunch(session);
+        _player = _createPlayer();
+        Own(new Running(this));
         // Before the scripts start, so they already see the size they will draw at. An automated run or a requested size
         // keeps the window it opened with, the same on every machine.
         if (window is not null)
@@ -45,6 +54,12 @@ internal class PlayerApp : Application
         ShowStats = false;
     }
 
+    /// <summary>Ends whichever game runs last.</summary>
+    private sealed class Running(PlayerApp app) : IDisposable
+    {
+        public void Dispose() => app._player.Dispose();
+    }
+
     internal ScenePlayer Player => _player;
 
     protected override IReadOnlyList<Scene> AdditiveScenes => _player.Additive;
@@ -54,6 +69,13 @@ internal class PlayerApp : Application
 
     protected override void OnLoad()
     {
+        if (Session.Tape is { } tape)
+        {
+            _splash?.Dispose();
+            _splash = null;
+            _player.Start(tape.Start);
+            return;
+        }
         if (_splash is null)
         {
             _player.Start(_startup, _additive);
@@ -100,12 +122,14 @@ internal class PlayerApp : Application
     protected virtual void Fail(Exception error)
     {
         _failure = error;
+        Session.Fail(error);
         Window.Close();
     }
 
     protected override void OnUnload()
     {
         _splash?.Dispose();
+        EndLaunch();
         _player.Dispose();
         if (_failure is not null) throw new InvalidOperationException("Player update failed.", _failure);
     }

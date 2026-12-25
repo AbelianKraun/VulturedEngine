@@ -22,8 +22,8 @@ internal sealed record InputHost
 #if !VULTURED_BROWSER
     public static InputHost Of(Application application) => new()
     {
-        KeyboardBlocked = () => application.Gui.WantsKeyboard || application.InputKeyboardBlocked,
-        PointerBlocked = () => application.Gui.WantsPointer || application.InputPointerBlocked,
+        KeyboardBlocked = () => application.Gui.WantsKeyboard || application.ActionKeysBlocked,
+        PointerBlocked = () => application.Gui.WantsPointer || application.ActionPointerBlocked,
         Gui = application.Gui,
         WorldUi = application.WorldUi,
     };

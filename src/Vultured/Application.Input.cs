@@ -9,6 +9,10 @@ public abstract partial class Application
     /// <summary>As <see cref="InputKeyboardBlocked"/>, for the mouse.</summary>
     internal virtual bool InputPointerBlocked => GuiPointerBlocked;
 
+    /// <summary>Whether the debug panel or the editor has the keys that the input actions would read.</summary>
+    internal bool ActionKeysBlocked => Session.Blocks(SessionBlocks.ActionKeyboard, InputKeyboardBlocked);
+    internal bool ActionPointerBlocked => Session.Blocks(SessionBlocks.ActionPointer, InputPointerBlocked);
+
     /// <summary>The game holds the mouse cursor, so the player points with the middle of the screen.</summary>
     private bool CursorCaptured => ScriptInput.Mice is [{ Cursor.CursorMode: Silk.NET.Input.CursorMode.Raw or Silk.NET.Input.CursorMode.Disabled }, ..];
 
