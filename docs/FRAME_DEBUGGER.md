@@ -55,7 +55,7 @@ A scene with several views has a pass for each, named after its camera's node, w
 & $editor call $project frame_capture '{"output":"Normals.png","pass":"Opaque","texture":"Normal map"}'
 ```
 
-`frame_capture` plays the scene to a frame in a process of its own, holds it there and returns the capture as JSON. The same scene and frame give the same draws every time. With `output` it also saves one image as a PNG: the one named by `target` or `texture`, after the draw given by `draw` or after the last draw of `pass` that has it. `images` in the result lists the targets. `channel`, `min`, `max`, `gamma` and `slice` work as in the window. A depth image spreads the range that it has unless you set `min` and `max`. The state and textures are listed for the draw of the image only.
+`frame_capture` plays the scene to a frame in a process of its own, holds it there and returns the capture as JSON. The same scene and frame give the same draws every time. With `output` it also saves one image as a PNG: the one named by `target` or `texture`, after the draw given by `draw` or after the last draw of `pass` that has it. `images` in the result lists the targets. `channel`, `min`, `max`, `gamma` and `slice` work as in the window. All of these need `output`. A depth image spreads the range that it has unless you set `min` and `max`. The state and textures are listed for the draw of the image only.
 
 ## How the picture after a draw is made
 

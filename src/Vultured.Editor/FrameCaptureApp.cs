@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Vultured.Editor;
 
@@ -24,6 +25,10 @@ internal sealed record FrameCaptureSpec(string Scene, string[] Additive, int Fra
     public float? Min { get; init; }
     public float? Max { get; init; }
     public bool? Gamma { get; init; }
+    /// <summary>Whether it chooses what the picture shows, which needs an <see cref="Output"/>.</summary>
+    [JsonIgnore]
+    public bool AsksForPicture => (Draw, Pass, Target, Texture) != (null, null, null, null) || (Min, Max, Gamma) != (null, null, null)
+        || (Slice, Channel) != (0, PictureChannel.Rgb);
 }
 
 /// <summary>Plays a scene to a frame, holds it there, captures it and writes an image of it.</summary>
@@ -154,7 +159,7 @@ internal static class FrameCaptureCommand
         if (spec.Frames is < 1 or > 600) throw new ArgumentException("Capture requires 1–600 frames.");
         foreach (var name in spec.Additive.Prepend(spec.Scene)) workspace.CheckScene(name);
         var output = spec.Output is { } asked ? Path.GetFullPath(asked, workspace.PathOnDisk) : null;
-        if (output is null && (spec.Draw, spec.Target, spec.Texture) != (null, null, null)) throw new ArgumentException("Give output, a .png file for the image.");
+        if (output is null && spec.AsksForPicture) throw new ArgumentException("Give output, a .png file for the image.");
         if (output is not null)
         {
             if (!Path.GetExtension(output).Equals(".png", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("Capture output must end with .png.");
