@@ -9,9 +9,19 @@ internal sealed partial class EditorApp
     private PhysicsQuery _physicsQuery = new();
     private PhysicsQuery? _queryDraw;
     private string? _queryResult;
+    private string? _queryScene;
+
+    /// <summary>A result belongs to the scene it ran in.</summary>
+    private void FollowQueryScene()
+    {
+        if (_queryScene == _sceneName) return;
+        (_queryScene, _queryDraw, _queryResult) = (_sceneName, null, null);
+        _physicsQuery = _physicsQuery with { Target = null };
+    }
 
     private void DrawPhysicsQuery()
     {
+        FollowQueryScene();
         var kind = _physicsQuery.Kind;
         var (origin, end, direction, radius, halfExtents, distance, triggers) =
             (_physicsQuery.Origin, _physicsQuery.End, _physicsQuery.Direction, _physicsQuery.Radius,
@@ -55,11 +65,15 @@ internal sealed partial class EditorApp
             _queryResult = JsonSerializer.Serialize(result, new JsonSerializerOptions(Workspace.Json) { WriteIndented = true });
             _queryDraw = _physicsQuery;
         });
-        if (_queryResult is { } json) EditorWidgets.WrappedText(json);
+        if (_queryResult is not { } json) return;
+        ImGui.SameLine();
+        if (EditorWidgets.Action("Clear")) (_queryDraw, _queryResult) = (null, null);
+        EditorWidgets.WrappedText(json);
     }
 
     private void DrawPhysicsProbe()
     {
+        FollowQueryScene();
         if (_queryDraw is not { } query) return;
         switch (query.Kind)
         {
