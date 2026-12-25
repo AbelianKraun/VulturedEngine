@@ -228,6 +228,17 @@ internal static partial class BuildExport
                     options.Version, settings.Window, icon, options.Configuration, settings.Layers, additive, splash, settings.Input, options.Company, inputActions, settings.Audio,
                     settings.StartOptions(web), settings.Quality?.Tiers, web ? webSettings : null, localization), Workspace.Json));
         }
+        finally { WorkFolder.Delete(staged); }
+    }
+
+    /// <summary>Refuses the names, version and images that an export would refuse, before its work starts.</summary>
+    /// <exception cref="ArgumentException">The version or the bundle identifier is wrong.</exception>
+    internal static void CheckOptions(Workspace project, BuildSettings options)
+    {
+        _ = new BuildBranding(options.Name ?? project.Settings.Name, options);
+        var assets = new ProjectAssets(project.Assets);
+        string?[] images = options.Runtime != PlayerPublish.WebRid ? [options.Icon, options.Splash] : options.Web?.Installable == true ? [options.Icon] : [];
+        foreach (var key in images.Select(AssetKey).OfType<string>()) assets.ValidateImage(key);
     }
 
     internal static void WriteWebBehaviourRegistry(string file, IReadOnlyCollection<string> types, IReadOnlyCollection<string> logic)

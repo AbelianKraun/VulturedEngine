@@ -93,11 +93,7 @@ internal static class GameTestRunner
             report.Write(workspace.Settings.Name);
             return report;
         }
-        finally
-        {
-            try { Directory.Delete(temporary, recursive: true); }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { Log.Warning($"Could not delete '{temporary}': {error.Message}"); }
-        }
+        finally { WorkFolder.Delete(temporary); }
     }
 
     private static FileStream Hold(string output)

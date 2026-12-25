@@ -90,11 +90,7 @@ internal static class SessionRunner
             if (File.Exists(spec.Result)) return JsonSerializer.Deserialize<SessionReport>(await File.ReadAllTextAsync(spec.Result, token), Workspace.Json)!;
             throw new InvalidOperationException((exitCode is null ? "The replay took too long and was stopped." : $"The replay ended with code {exitCode}.") + Environment.NewLine + log);
         }
-        finally
-        {
-            try { Directory.Delete(work, recursive: true); }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { Log.Warning($"Could not delete '{work}': {error.Message}"); }
-        }
+        finally { WorkFolder.Delete(work); }
     }
 
     /// <summary>Plays the recording in this process and writes how it ended.</summary>

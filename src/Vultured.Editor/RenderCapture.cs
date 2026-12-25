@@ -94,7 +94,7 @@ internal static class RenderCapture
             }
             return new(images[0].Output, spec.Scene, spec.Frames, false, Stats(diagnostics), images);
         }
-        finally { Directory.Delete(folder, recursive: true); }
+        finally { WorkFolder.Delete(folder); }
     }
 
     private static void CheckFree(string[] outputs)

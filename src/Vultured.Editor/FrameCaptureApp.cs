@@ -179,6 +179,6 @@ internal static class FrameCaptureCommand
             var stats = log.Split('\n').Select(line => line.Trim()).Where(line => line.Contains("validation errors:", StringComparison.Ordinal));
             return new { spec.Scene, spec.Frames, output, renderStats = stats.ToArray(), frame };
         }
-        finally { Directory.Delete(folder, recursive: true); }
+        finally { WorkFolder.Delete(folder); }
     }
 }

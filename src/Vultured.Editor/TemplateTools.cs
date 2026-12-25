@@ -18,7 +18,15 @@ internal static class TemplateTools
             await RenderCapture.Run(project, null, image, frames: 90, editor: false, validation: false, token);
             return templates.Save(project, manifest, image, output);
         }
-        finally { folder.Delete(recursive: true); }
+        finally { WorkFolder.Delete(folder.FullName); }
+    }
+
+    /// <summary>What the dialog's Save to means, or null for the user's own templates. A template cannot go into the project, so a relative path starts beside it.</summary>
+    public static string? OutputPath(Workspace project, string typed)
+    {
+        var path = typed.Trim().Trim('"');
+        var folder = Path.TrimEndingDirectorySeparator(project.PathOnDisk);
+        return path.Length == 0 ? null : Path.GetFullPath(path, Path.GetDirectoryName(folder) ?? folder);
     }
 
     public static object Describe(ProjectTemplate template) => new
