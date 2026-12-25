@@ -294,11 +294,15 @@ internal sealed partial class Workspace(string path)
 
     public string GetRevision(string name) => Revision(Read(ScenePath(name)));
 
+    /// <summary>Writes a scene. One whose file is gone is written again.</summary>
     /// <param name="expectedRevision">The revision being replaced, or null for a scene that has no file.</param>
     public string Save(string name, Scene scene, string? expectedRevision)
     {
         using var locked = Lock();
-        if (expectedRevision is null ? File.Exists(ScenePath(name)) : GetRevision(name) != expectedRevision) Conflict(name);
+        var path = ScenePath(name);
+        // A file that is gone holds nothing to lose. Git also removes a folder it leaves empty.
+        if (!File.Exists(path)) Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        else if (GetRevision(name) != expectedRevision) Conflict(name);
         return SaveCore(name, scene);
     }
 

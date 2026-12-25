@@ -32,9 +32,22 @@ internal sealed class EditHistory
     public bool Trimmed { get; private set; }
     public bool CanUndo => Position > 0;
     public bool CanRedo => Position < _steps.Count;
-    public bool IsDirty => _dirty.Count != 0;
+    /// <summary>Whether the scene differs from what was last loaded or saved.</summary>
+    public bool HasEdits => _dirty.Count != 0;
+    /// <summary>Whether the file of the scene is gone, which leaves only the scene in memory.</summary>
+    public bool FileMissing
+    {
+        get;
+        set
+        {
+            // What the disk held at this version is not there any more.
+            if (value && !field) Version++;
+            field = value;
+        }
+    }
+    public bool IsDirty => FileMissing || HasEdits;
 
-    /// <summary>Grows with every change to the scene, each step of a merged gesture included.</summary>
+    /// <summary>Grows with every change to the scene, each step of a merged gesture included, and when its file goes missing.</summary>
     public long Version { get; private set; }
 
     /// <summary>Counts edits, undos and redos; a merged gesture counts once.</summary>
@@ -139,6 +152,7 @@ internal sealed class EditHistory
     {
         EndGesture();
         _saved = SceneEditState.Capture(scene);
+        FileMissing = false;
         _dirty.Clear();
     }
 
