@@ -1,4 +1,5 @@
 using System.Numerics;
+using Vultured.Editor;
 
 namespace Vultured.Tests;
 
@@ -104,5 +105,27 @@ public sealed class TexturePaintTests
         var merged = default(TexelRect).Union(first).Union(disjoint).Union(overlap);
         Assert.Equal(new TexelRect(1, 1, 8, 7), merged);
         Assert.Equal(merged, merged.Union(default));
+    }
+
+    [Fact]
+    public void The_brush_circle_covers_the_ground_that_the_stroke_paints()
+    {
+        // Each side of the cube shows the whole texture on 2 x 2 m once it is scaled.
+        var node = new Node("Box", HostedCube(), null!);
+        var scene = new Scene();
+        scene.Root.Add(node);
+        foreach (var scale in new[] { 1f, 2f })
+        {
+            node.Transform.Scale = new(scale);
+            Assert.True(scene.Raycast(new Ray(new(0.1f, 0.1f, 9), -Vector3.UnitZ), out var hit));
+            Assert.Equal(0.25f * scale, TextureBrush.WorldRadius(hit, 0.25f)!.Value, 4);
+        }
+        Assert.Null(TextureBrush.WorldRadius(default(SceneHit) with { Node = node, Triangle = -1 }, 0.25f));
+    }
+
+    private static Mesh HostedCube()
+    {
+        var cube = MeshData.Cube();
+        return Mesh.CreateHosted([.. cube.Vertices], [.. cube.Indices], MeshUsage.Static);
     }
 }

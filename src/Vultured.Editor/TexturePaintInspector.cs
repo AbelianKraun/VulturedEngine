@@ -3,6 +3,25 @@ using ImGuiNET;
 
 namespace Vultured.Editor;
 
+internal static class TextureBrush
+{
+    /// <summary>
+    /// How far a brush reaches on the surface that was hit, from the size of its triangle in the world and in the texture.
+    /// Null when the triangle covers none of the texture. Where the texture is stretched to one side this is the average.
+    /// </summary>
+    /// <param name="radius">In the texture's own space, 1 for its whole side.</param>
+    public static float? WorldRadius(in SceneHit hit, float radius)
+    {
+        if (hit.Triangle < 0 || hit.Node.MeshRenderer?.Mesh?.Source is not { } mesh || 3 * hit.Triangle + 2 >= mesh.Indices.Count) return null;
+        var (indices, vertices, first, world) = (mesh.Indices, mesh.Vertices, 3 * hit.Triangle, hit.Node.WorldMatrix);
+        var (a, b, c) = (vertices[(int)indices[first]], vertices[(int)indices[first + 1]], vertices[(int)indices[first + 2]]);
+        var ground = Vector3.Cross(Vector3.TransformNormal(b.Position - a.Position, world), Vector3.TransformNormal(c.Position - a.Position, world)).Length();
+        var (u, v) = (b.TexCoord - a.TexCoord, c.TexCoord - a.TexCoord);
+        var image = MathF.Abs(u.X * v.Y - u.Y * v.X);
+        return image > 1e-12f && ground > 0 ? radius * MathF.Sqrt(ground / image) : null;
+    }
+}
+
 internal sealed partial class EditorApp
 {
     private bool _texturePaintEnabled;
@@ -41,7 +60,10 @@ internal sealed partial class EditorApp
             _textureSample = null;
             return true;
         }
-        draw.AddCircle(origin + mouse, Math.Clamp(_textureRadius * 0.5f, 4, 40) * Scale, Color(Accent), 24);
+        var circle = TextureBrush.WorldRadius(hit, _textureRadius / selected.Components.Paint.Resolution) is { } reach
+            ? Vector2.Distance(_viewCamera.WorldToScreenPoint(hit.Point, size).Position, _viewCamera.WorldToScreenPoint(hit.Point + _viewCamera.Right * reach, size).Position)
+            : 8 * Scale;
+        draw.AddCircle(origin + mouse, MathF.Max(circle, 2 * Scale), Color(Accent));
         var uv = Vector2.Clamp(hit.TexCoord, Vector2.Zero, Vector2.One);
         if (held && (_textureSample is not { } sample || Vector2.DistanceSquared(sample.Screen, mouse) > 4))
         {
