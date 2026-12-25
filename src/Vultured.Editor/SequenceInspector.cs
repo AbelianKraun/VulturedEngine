@@ -60,7 +60,7 @@ internal sealed partial class EditorApp
         {
             var z = zones[i];
             EditorWidgets.WrappedText($"{z.Scene} at {z.Center:F1} · {z.LoadRadius} / {z.UnloadRadius} m");
-            if (EditorWidgets.Action($"Remove zone##{i}"))
+            if (EditorWidgets.Action($"Remove zone##{i}", EditorTone.Danger))
                 Try(() => MutateSettings("Remove streaming zone", () => _editScene.StreamingZones = zones.Where((_, j) => j != i).ToArray()));
         }
 
@@ -78,7 +78,7 @@ internal sealed partial class EditorApp
             var key = keys[i];
             if (EditorWidgets.Action($"{seconds(key):0.###} s")) _keyTime = seconds(key);
             ImGui.SameLine();
-            if (EditorWidgets.Action("Delete key")) keep([.. keys.Where(k => !ReferenceEquals(k, key))]);
+            if (EditorWidgets.Action("Delete key", EditorTone.Danger)) keep([.. keys.Where(k => !ReferenceEquals(k, key))]);
             ImGui.PopID();
         }
         ImGui.PopID();

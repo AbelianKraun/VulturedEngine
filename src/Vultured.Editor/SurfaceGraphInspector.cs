@@ -41,7 +41,7 @@ internal sealed partial class EditorApp
             }
             if (nodes.Length < 64 && EditorWidgets.Action("Add node"))
                 nodes = [.. nodes, new(SurfaceOperator.Constant, Vector3.One)];
-            if (nodes.Length > 0 && EditorWidgets.Action("Remove last node"))
+            if (nodes.Length > 0 && EditorWidgets.Action("Remove last node", EditorTone.Danger))
                 nodes = nodes[..^1];
             var color = graph.Color < nodes.Length ? graph.Color : -1;
             var roughness = graph.Roughness < nodes.Length ? graph.Roughness : -1;
@@ -51,7 +51,7 @@ internal sealed partial class EditorApp
             if (color != graph.Color || roughness != graph.Roughness || !nodes.SequenceEqual(graph.Nodes)) Save(revised);
             try { _ = revised.Compile(); }
             catch (ArgumentException error) { EditorWidgets.WrappedText(error.Message); }
-            if (EditorWidgets.Action("Remove graph")) material.Remove("graph");
+            if (EditorWidgets.Action("Remove graph", EditorTone.Danger)) material.Remove("graph");
         }
         ImGui.TreePop();
 

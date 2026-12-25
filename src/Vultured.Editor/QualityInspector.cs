@@ -49,7 +49,7 @@ internal sealed partial class EditorApp
         }
         ImGui.SameLine();
         ImGui.BeginDisabled(tiers.Count < 2);
-        if (EditorWidgets.Action("Remove tier"))
+        if (EditorWidgets.Action("Remove tier", EditorTone.Danger))
         {
             tiers.RemoveAt(_qualityTier);
             _qualityDraft = _qualityDraft with { Desktop = Without(_qualityDraft.Desktop), Web = Without(_qualityDraft.Web) };
