@@ -30,7 +30,7 @@ Below the wizard, **Edited body** picks a bone. Its fields change the shape, the
 
 At the joint of the edited body the gizmo draws the orange cone of the swing, the blue arc of the twist, and in white where the bone is now. For a knee or an elbow the blue arc is the way it bends. **Middle** turns the cone and the arc away from the pose at rest.
 
-Nothing reaches the file before **Save ragdoll**. The same fields appear when you select the `.ragdoll` file in **Assets**.
+Nothing reaches the file before **Save ragdoll**. Your changes stay while you select other objects, and the editor asks about them before it closes. The same fields appear when you select the `.ragdoll` file in **Assets**.
 
 | Setting of the component | What it does |
 |---|---|

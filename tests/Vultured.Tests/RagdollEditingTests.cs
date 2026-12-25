@@ -38,6 +38,35 @@ public sealed class RagdollEditingTests : IDisposable
     private RagdollSettings Saved() => SceneEditing.Find(_project.Load("Main").Scene, _man).Components!.CharacterRagdoll!;
 
     [Fact]
+    public async Task Unsaved_changes_of_a_ragdoll_survive_another_one_and_a_write_from_outside()
+    {
+        await Call("ragdoll_create", new { scene = "Main", nodeId = _man, asset = "A.ragdoll" });
+        var a = _assets.ReadRagdoll("A.ragdoll");
+        var b = a with { SelfCollision = !a.SelfCollision };
+        var drafts = new RagdollDrafts();
+        var (first, second) = (new DateTime(2026, 1, 1), new DateTime(2026, 1, 2));
+        var edited = a.With(a.Bones[0] with { Mass = 42 });
+
+        Assert.Same(a, drafts.Open("A.ragdoll", first, () => a, out _));
+        drafts.Set("A.ragdoll", edited);
+        Assert.Same(b, drafts.Open("B.ragdoll", first, () => b, out _));
+        Assert.Same(edited, drafts.Open("A.ragdoll", first, () => a, out var conflict));
+        Assert.False(conflict);
+        Assert.Equal("A.ragdoll", Assert.Single(drafts.Unsaved()).Key);
+
+        // Someone else writes both files: the changed draft stays, the other follows.
+        Assert.Same(edited, drafts.Open("A.ragdoll", second, () => b, out conflict));
+        Assert.True(conflict);
+        Assert.Same(b, drafts.Saved("A.ragdoll"));
+        Assert.Same(a, drafts.Open("B.ragdoll", second, () => a, out conflict));
+        Assert.False(conflict);
+
+        drafts.Forget("A.ragdoll");
+        Assert.Empty(drafts.Unsaved());
+        Assert.Same(a, drafts.Open("A.ragdoll", second, () => a, out _));
+    }
+
+    [Fact]
     public async Task The_wizard_makes_an_asset_that_can_be_corrected_and_tuned()
     {
         var bones = (await Call("ragdoll_bones", new { asset = "Man.glb" })).GetProperty("bones");

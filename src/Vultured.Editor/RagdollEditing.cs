@@ -106,6 +106,40 @@ internal sealed partial class EditorTools
     ];
 }
 
+/// <summary>The .ragdoll files being edited, by asset key. Nothing reaches a file before it is saved, and nothing but a save or a discard drops a change.</summary>
+internal sealed class RagdollDrafts
+{
+    private readonly Dictionary<string, (DateTime Written, RagdollProfile Saved, RagdollProfile Draft, bool Changed)> _open = [];
+
+    /// <summary>The draft of a file, read when it is new here or was written since.</summary>
+    /// <param name="conflict">Whether the file was written under a changed draft. The draft stays, and discarding it gives the new file.</param>
+    public RagdollProfile Open(string key, DateTime written, Func<RagdollProfile> read, out bool conflict)
+    {
+        conflict = false;
+        if (_open.TryGetValue(key, out var open) && open.Written == written) return open.Draft;
+        var saved = read();
+        conflict = open.Changed && Differ(open.Draft, saved);
+        _open[key] = (written, saved, conflict ? open.Draft : saved, conflict);
+        return _open[key].Draft;
+    }
+
+    public RagdollProfile Saved(string key) => _open[key].Saved;
+
+    public void Set(string key, RagdollProfile draft)
+    {
+        if (_open.TryGetValue(key, out var open)) _open[key] = open with { Draft = draft, Changed = Differ(draft, open.Saved) };
+    }
+
+    public void Forget(string key) => _open.Remove(key);
+
+    public bool Changed(string key) => _open.TryGetValue(key, out var open) && open.Changed;
+
+    /// <summary>The files with changes that are not saved, and the changed profiles.</summary>
+    public (string Key, RagdollProfile Draft)[] Unsaved() => [.. _open.Where(entry => entry.Value.Changed).Select(entry => (entry.Key, entry.Value.Draft))];
+
+    private static bool Differ(RagdollProfile draft, RagdollProfile saved) => !ReferenceEquals(draft, saved) && draft.ToJson() != saved.ToJson();
+}
+
 internal sealed partial class EditorApp
 {
     private static readonly RagdollPart[][] RagdollParts =
@@ -118,8 +152,7 @@ internal sealed partial class EditorApp
     private bool _showRagdollHandles;
     /// <summary>The bone whose body has the handles.</summary>
     private string? _ragdollBone;
-    /// <summary>The .ragdoll file being edited. Nothing reaches it before Save.</summary>
-    private (string Key, DateTime Written, RagdollProfile Saved, RagdollProfile Draft, bool Changed)? _ragdollDraft;
+    private readonly RagdollDrafts _ragdollDrafts = new();
     private (string Key, DateTime Written)? _brokenRagdoll;
     /// <summary>What the wizard has for a model: the bones to use and the weight to reach.</summary>
     private (string Model, Dictionary<RagdollPart, string> Bones, float Mass)? _ragdollWizard;
@@ -129,13 +162,12 @@ internal sealed partial class EditorApp
     {
         if (key is null || !ProjectAssets.IsRagdoll(key)) return null;
         var written = File.GetLastWriteTimeUtc(_assets.TextureFile(key));
-        if (_ragdollDraft is { } open && open.Key == key && open.Written == written) return open.Draft;
         if (_brokenRagdoll == (key, written)) return null;
         try
         {
-            var saved = _assets.ReadRagdoll(key);
-            _ragdollDraft = (key, written, saved, saved, false);
-            return saved;
+            var draft = _ragdollDrafts.Open(key, written, () => _assets.ReadRagdoll(key), out var conflict);
+            if (conflict) Report($"{key} changed on disk. Your unsaved changes stay: save them over the file, or discard them for its new content.", error: true);
+            return draft;
         }
         catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or KeyNotFoundException)
         {
@@ -145,9 +177,18 @@ internal sealed partial class EditorApp
         }
     }
 
-    private void SetRagdollDraft(RagdollProfile profile)
+    /// <summary>The changed ragdolls whose files are still there.</summary>
+    private (string Key, RagdollProfile Draft)[] UnsavedRagdolls() => [.. _ragdollDrafts.Unsaved().Where(open => File.Exists(_assets.TextureFile(open.Key)))];
+
+    private void SaveRagdolls()
     {
-        if (_ragdollDraft is { } open) _ragdollDraft = open with { Draft = profile, Changed = profile.ToJson() != open.Saved.ToJson() };
+        foreach (var (key, draft) in UnsavedRagdolls()) SaveRagdoll(key, draft);
+    }
+
+    private void SaveRagdoll(string key, RagdollProfile profile)
+    {
+        using (_project.Lock()) _assets.WriteRagdoll(key, profile, overwrite: true);
+        _ragdollDrafts.Forget(key);
     }
 
     /// <summary>The fields of the Ragdoll component that need more than the general code. False leaves the field to it.</summary>
@@ -195,7 +236,7 @@ internal sealed partial class EditorApp
         if (RagdollDraft(key) is not { } profile) return;
         if (EditorWidgets.CheckProperty("Ragdoll gizmo", ref _showRagdollHandles) && _showRagdollHandles) (_showColliderHandles, _showHitboxHandles) = (false, false);
         if (_showRagdollHandles) EnumCombo("Ragdoll tool", ref _colliderMode);
-        DrawRagdollProfile(profile);
+        DrawRagdollProfile(key, profile);
     }
 
     private void DrawRagdollWizard(Node node, string asset, bool replaces)
@@ -230,16 +271,16 @@ internal sealed partial class EditorApp
             var key = "";
             var options = new RagdollFitOptions { Bones = wizard.Bones.Count >= 2 ? wizard.Bones : null, Mass = wizard.Mass > 0 ? wizard.Mass : null };
             using (_project.Lock()) MutateNode($"Create a ragdoll for {node.Name}", node, () => key = RagdollEditing.Create(node, _assets, options, null).Key);
-            (_ragdollDraft, _brokenRagdoll, _showRagdollHandles) = (null, null, true);
+            _ragdollDrafts.Forget(key);
+            (_brokenRagdoll, _showRagdollHandles) = (null, true);
             RefreshAssetResources();
             Report($"Saved {key}");
         });
     }
 
     /// <summary>The bodies, joints and collisions of the open .ragdoll file, for its asset and for the components that use it.</summary>
-    private void DrawRagdollProfile(RagdollProfile profile)
+    private void DrawRagdollProfile(string key, RagdollProfile profile)
     {
-        if (_ragdollDraft is not { } open) return;
         var next = profile;
         var chosen = profile.Bones.FirstOrDefault(bone => bone.Bone == _ragdollBone) ?? profile.Bones[0];
         if (EditorWidgets.BeginCombo("Edited body", chosen.Bone))
@@ -265,25 +306,24 @@ internal sealed partial class EditorApp
             ImGui.TextWrapped("Bones that a joint connects never collide.");
             ImGui.TreePop();
         }
-        if (!ReferenceEquals(next, profile)) SetRagdollDraft(next);
+        if (!ReferenceEquals(next, profile)) _ragdollDrafts.Set(key, next);
 
         string? problem = null;
         try { next.Validate(); }
         catch (ArgumentException error) { problem = error.Message; }
         if (problem is not null) EditorWidgets.ErrorText(problem);
-        var changed = _ragdollDraft.Value.Changed;
+        var changed = _ragdollDrafts.Changed(key);
         ImGui.BeginDisabled(problem is not null || !changed);
         if (EditorWidgets.Action("Save ragdoll", EditorTone.Primary)) Try(() =>
         {
-            using (_project.Lock()) _assets.WriteRagdoll(open.Key, next, overwrite: true);
-            _ragdollDraft = null;
+            SaveRagdoll(key, next);
             RefreshAssetResources();
-            Report($"Saved {open.Key}");
+            Report($"Saved {key}");
         });
         ImGui.EndDisabled();
         ImGui.SameLine();
         ImGui.BeginDisabled(!changed);
-        if (EditorWidgets.Action("Discard changes")) SetRagdollDraft(open.Saved);
+        if (EditorWidgets.Action("Discard changes")) _ragdollDrafts.Set(key, _ragdollDrafts.Saved(key));
         ImGui.EndDisabled();
     }
 
@@ -329,7 +369,7 @@ internal sealed partial class EditorApp
         EditorWidgets.Section(EditorIcon.PersonStanding, "Ragdoll");
         if (RagdollDraft(key) is not { } profile) return;
         EditorWidgets.WrappedText($"{profile.Bones.Length} bodies, {profile.Bones.Sum(static bone => bone.Mass):0.#} kg. Select a character that uses it to see and drag them in the scene.");
-        DrawRagdollProfile(profile);
+        DrawRagdollProfile(key, profile);
     }
 
     private bool HasRagdoll(Node? node) => node?.Components is { Animator.Asset: not null, CharacterRagdoll.Profile: var key } && ProjectAssets.IsRagdoll(key);
@@ -366,7 +406,7 @@ internal sealed partial class EditorApp
             var shape = Physics.ColliderGeometry.Shape(node, settings, new(scale), static _ => null, Physics.ConvexDecomposition.Cached);
             var placed = RagdollGizmo.Place(chosen, at, scale);
             captured = DrawColliderHandles(node, part, settings, shape, (new(scale), at.Rotation), placed.Center, placed.Rotation, mouse, windowSize, overView,
-                (edited, _) => SetRagdollDraft(profile.With(chosen.With(edited))));
+                (edited, _) => _ragdollDrafts.Set(node.Components!.CharacterRagdoll!.Profile, profile.With(chosen.With(edited))));
         }
         if (captured || !overView || !ImGui.IsMouseClicked(ImGuiMouseButton.Left)) return captured;
         var ray = _viewCamera.ScreenPointToRay(mouse, windowSize);
