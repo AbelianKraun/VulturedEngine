@@ -11,6 +11,7 @@ internal sealed partial class EditorTools(Workspace project)
     private ScriptSources Scripts => new(project);
     private const string ScriptFile = "Path relative to the project, under Assets or Tests, including the .cs extension, e.g. Assets/Scripts/Rotate.cs.";
 
+    /// <param name="Type">A type of JSON schema, or several, such as "string or integer".</param>
     private sealed record Parameter(string Name, string Type, string Description, bool Required = true, int? Length = null,
         string? ElementType = null);
 
@@ -30,15 +31,15 @@ internal sealed partial class EditorTools(Workspace project)
         .. PlayTools(),
         Sync("project_configure", "Save the launch window size, MSAA and VSync of the editor and exported player, and the window mode, frame-rate cap and minimum size of the player. sceneView2D makes the editor's scene view start in its 2D mode.", false, a =>
         {
-            if (a.Flag("sceneView2D") is { } flat) project.UpdateSceneView2D(flat);
-            return project.UpdateWindow(window => window with
+            var settings = project.UpdateWindow(window => window with
             {
                 Width = a.Index("width") ?? window.Width, Height = a.Index("height") ?? window.Height,
                 Samples = a.Index("samples") ?? window.Samples, VSync = a.Flag("vsync") ?? window.VSync,
-                Mode = a.TextOrNull("mode") is { } mode ? Enum.Parse<WindowMode>(mode, ignoreCase: true) : window.Mode,
+                Mode = Choice(a, "mode", window.Mode),
                 FrameRateCap = a.Index("frameRateCap") ?? window.FrameRateCap,
                 MinimumWidth = a.Index("minimumWidth") ?? window.MinimumWidth, MinimumHeight = a.Index("minimumHeight") ?? window.MinimumHeight,
             });
+            return a.Flag("sceneView2D") is { } flat ? project.UpdateSceneView2D(flat) : settings;
         }, [new Parameter("width", "integer", "Window width in logical pixels.", false),
                 new Parameter("height", "integer", "Window height in logical pixels.", false),
                 new Parameter("samples", "integer", "MSAA sample count: 1, 2, 4 or 8.", false),
@@ -364,7 +365,7 @@ internal sealed partial class EditorTools(Workspace project)
             [NodeId(), Value("type", "Fully qualified C# type, e.g. MyGame.Rotate. The namespace is the scriptNamespace of the project settings, or Scripts without one."), Flag("attached", "False detaches the behaviour.", false)]),
         Sync("build_web_check", "Check saved scenes for WebGPU omissions and fallbacks without publishing.", true,
             a => new { warnings = BuildReport.Preflight(project, a.Strings("scenes")) },
-            [new("scenes", "Scene names. Defaults to saved build scenes.", "array", false, ElementType: "string")]),
+            [new("scenes", "array", "Scene names. Defaults to saved build scenes.", false, ElementType: "string")]),
         Async("build_export", "Cook included scenes, export a standalone player and report asset sizes and compatibility.", false, (a, token) =>
         {
             var settings = project.Settings;
@@ -385,13 +386,12 @@ internal sealed partial class EditorTools(Workspace project)
                 Splash = a.TextOrNull("splash") ?? saved.Splash,
                 Configuration = a.TextOrNull("configuration") ?? saved.Configuration,
                 Runtime = a.TextOrNull("runtime") ?? saved.Runtime,
-                TextureQuality = a.TextOrNull("textureQuality") is { } quality
-                    ? Enum.Parse<Bc7Quality>(quality, ignoreCase: true) : saved.TextureQuality,
+                TextureQuality = Choice(a, "textureQuality", saved.TextureQuality),
             };
             return BuildExport.Build(project, a.Text("output"), scene, token, options);
         }, [Value("output", "New output directory, absolute or relative to this project."), Scene(required: false), Additive(),
-            new("scenes", "Included scenes, in startup order.", "array", false, ElementType: "string"),
-            new("extraAssets", "Assets opened by scripts, relative to Assets/.", "array", false, ElementType: "string"),
+            new("scenes", "array", "Included scenes, in startup order.", false, ElementType: "string"),
+            new("extraAssets", "array", "Assets opened by scripts, relative to Assets/.", false, ElementType: "string"),
             Value("name", "Product name.", false), Value("version", "Product version.", false),
             Value("company", "Company name.", false), Value("bundleId", "Reverse-DNS application identifier.", false),
             Value("copyright", "Copyright notice.", false), Value("description", "Product description.", false),
@@ -468,12 +468,37 @@ internal sealed partial class EditorTools(Workspace project)
         if (arguments.ValueKind != JsonValueKind.Object) throw new ArgumentException("Expected a JSON object.");
         var properties = operation.Schema.InputSchema.GetProperty("properties");
         foreach (var argument in arguments.EnumerateObject())
-            if (!properties.TryGetProperty(argument.Name, out _))
+        {
+            if (!properties.TryGetProperty(argument.Name, out var schema))
                 throw new ArgumentException($"Unknown argument '{argument.Name}' for '{name}'.");
+            if (argument.Value.ValueKind != JsonValueKind.Null) CheckType(argument.Name, argument.Value, schema);
+        }
         foreach (var required in operation.Schema.InputSchema.GetProperty("required").EnumerateArray())
             if (required.GetString() != implied && (!arguments.TryGetProperty(required.GetString()!, out var value) || value.ValueKind == JsonValueKind.Null))
                 throw new ArgumentException($"Missing argument '{required.GetString()}'.");
     }
+
+    private static void CheckType(string argument, JsonElement value, JsonElement schema)
+    {
+        var types = schema.GetProperty("type");
+        var expected = types.ValueKind == JsonValueKind.Array ? string.Join(" or ", types.EnumerateArray()) : types.GetString()!;
+        if (!expected.Split(" or ").Any(type => IsOfType(value, type)))
+            throw new ArgumentException($"Expected {(expected[0] is 'a' or 'i' or 'o' ? "an" : "a")} {expected} for '{argument}'.");
+        if (expected != "array" || !schema.TryGetProperty("items", out var items)) return;
+        var type = items.GetProperty("type").GetString()!;
+        if (!value.EnumerateArray().All(item => IsOfType(item, type))) throw new ArgumentException($"Expected only {type} values in '{argument}'.");
+    }
+
+    private static bool IsOfType(JsonElement value, string type) => type switch
+    {
+        "string" => value.ValueKind == JsonValueKind.String,
+        "boolean" => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+        "integer" => value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out _),
+        "number" => value.ValueKind == JsonValueKind.Number,
+        "array" => value.ValueKind == JsonValueKind.Array,
+        "object" => value.ValueKind == JsonValueKind.Object,
+        _ => true,
+    };
 
     public async Task Serve()
     {
@@ -540,7 +565,7 @@ internal sealed partial class EditorTools(Workspace project)
 
     private static Dictionary<string, object> ParameterSchema(Parameter parameter)
     {
-        var schema = new Dictionary<string, object> { ["type"] = parameter.Type, ["description"] = parameter.Description };
+        var schema = new Dictionary<string, object> { ["type"] = parameter.Type.Split(" or ") is { Length: > 1 } types ? types : parameter.Type, ["description"] = parameter.Description };
         if (parameter.ElementType is { } elementType) schema["items"] = new { type = elementType };
         if (parameter.Length is { } length) schema["minItems"] = schema["maxItems"] = length;
         return schema;
@@ -597,13 +622,15 @@ internal static class JsonArguments
     public static bool? Flag(this JsonElement a, string key) => a.Value(key)?.GetBoolean();
     public static Guid Id(this JsonElement a, string key) =>
         a.IdOrNull(key) ?? throw new ArgumentException($"Expected a UUID for '{key}'.");
-    public static Guid? IdOrNull(this JsonElement a, string key) => a.Value(key)?.GetGuid();
+    public static Guid? IdOrNull(this JsonElement a, string key) => a.Value(key) is not { } value ? null
+        : value.ValueKind == JsonValueKind.String && value.TryGetGuid(out var id) ? id : throw new ArgumentException($"Expected a UUID for '{key}'.");
     public static float[]? Vector(this JsonElement a, string key) =>
         a.Value(key)?.EnumerateArray().Select(value => value.GetSingle()).ToArray();
     public static string[]? Strings(this JsonElement a, string key) =>
         a.Value(key)?.EnumerateArray().Select(value => value.GetString() ?? throw new ArgumentException($"{key} requires strings.")).ToArray();
     public static float? Number(this JsonElement a, string key) => a.Value(key)?.GetSingle();
-    public static int? Index(this JsonElement a, string key) => a.Value(key)?.GetInt32();
+    public static int? Index(this JsonElement a, string key) => a.Value(key) is not { } value ? null
+        : value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number) ? number : throw new ArgumentException($"Expected an integer for '{key}'.");
 
     private static JsonElement? Value(this JsonElement a, string key) =>
         a.TryGetProperty(key, out var value) && value.ValueKind != JsonValueKind.Null ? value : null;

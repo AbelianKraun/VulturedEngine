@@ -7,9 +7,9 @@ internal sealed partial class EditorTools
 {
     private const int MaxTilemapRead = 1 << 18;
 
-    private static Parameter Layer() => new("layer", "string", "Layer index or name. Omit for the first layer.", false);
+    private static Parameter Layer() => new("layer", "string or integer", "Layer index or name. Omit for the first layer.", false);
     private static Parameter Cell(string name, string description, bool required = true) => new(name, "array", description, required, 2, "integer");
-    private static Parameter TileParameter() => new("tile", "string", "Tile ID or name. 0 empties the cells.");
+    private static Parameter TileParameter() => new("tile", "string or integer", "Tile ID or name. 0 empties the cells.");
 
     private Operation[] TilemapTools() =>
     [
@@ -107,7 +107,7 @@ internal sealed partial class EditorTools
                 Tilemap = settings with { Layers = [.. settings.Layers.Select((layer, index) => only is null || only == index ? layer with { Tiles = TileGrid.Empty } : layer)] },
             };
             return SceneEditing.Describe(node);
-        }, [NodeId(), new Parameter("layer", "string", "Layer index or name. Omit to empty every layer.", false)], destructive: true),
+        }, [NodeId(), new Parameter("layer", "string or integer", "Layer index or name. Omit to empty every layer.", false)], destructive: true),
     ];
 
     private object Paint(Scene scene, JsonElement a, Func<TilemapSettings, TileGrid, Tileset?, TileGrid> edit)
