@@ -38,11 +38,14 @@ internal sealed partial class EditorTools
             + "task (a part), conditions [parts of a guard], abort (None, Self, LowerPriority, Both), parallel (All, Any), count, until (Never, Success, Failure), seconds, position}]. "
             + "A part is {type, fields {name: value}, not}, with a type of logic_nodes. Boxes without any position are arranged.")]),
         Async("logic_nodes", "List the tasks and conditions that graphs can use, those of the project's scripts included, with their fields.", true, async (_, token) =>
-            (await LogicTypesOf(token) ?? LogicType.BuiltIn).Select(type => new
+            new
             {
-                type.Type, type.Label, type.Category, type.Description, use = type.IsCondition ? "condition" : "task",
-                fields = type.Fields.Select(field => new { name = field.Name, kind = field.Kind, @default = field.Default, values = field.Values, tooltip = field.Tooltip, blackboard = field.BlackboardKey is not null }),
-            }).ToArray()),
+                nodes = (await LogicTypesOf(token) ?? LogicType.BuiltIn).Select(type => new
+                {
+                    type.Type, type.Label, type.Category, type.Description, use = type.IsCondition ? "condition" : "task",
+                    fields = type.Fields.Select(field => new { name = field.Name, kind = field.Kind, @default = field.Default, values = field.Values, tooltip = field.Tooltip, blackboard = field.BlackboardKey is not null }),
+                }).ToArray(),
+            }),
     ];
 
     private static Parameter GraphPath() => Value("asset", $"Path relative to Assets, ending in {StateMachineGraph.Extension} or {BehaviourTreeGraph.Extension}.");

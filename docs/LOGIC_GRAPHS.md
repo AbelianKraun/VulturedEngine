@@ -194,7 +194,7 @@ The [Problems list](EDITOR.md) names what will not work, with the graph and the 
 
 ## From the command line
 
-- `logic_nodes` lists the tasks and conditions of the engine and the project, with their fields.
+- `logic_nodes` lists, in `nodes`, the tasks and conditions of the engine and the project, with their fields.
 - `logic_graph_read` returns a graph and its problems.
 - `logic_graph_set` creates a file or changes parts of one. Nodes without positions are laid out.
 - `component_set` with `stateMachine` or `behaviourTree` puts a graph on a node. In `values`, `null` removes one start value.

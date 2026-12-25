@@ -505,7 +505,7 @@ internal sealed partial class EditorTools(Workspace project)
         _ = project.Settings;
         var options = new McpServerOptions
         {
-            ServerInfo = new Implementation { Name = "vultured-editor", Version = "0.1.0" },
+            ServerInfo = new Implementation { Name = "vultured-editor", Version = PortableUpdateInstaller.CurrentVersion.ToString(3) },
             Handlers = new McpServerHandlers
             {
                 ListToolsHandler = (_, _) => ValueTask.FromResult(new ListToolsResult { Tools = Schemas() }),
@@ -522,7 +522,8 @@ internal sealed partial class EditorTools(Workspace project)
                         if (value is RenderCaptureResult capture && arguments.Flag("includeImage") == true)
                             foreach (var image in capture.Images.Where(image => new FileInfo(image.Output).Length <= 8 * 1024 * 1024))
                                 content.Add(ImageContentBlock.FromBytes(await File.ReadAllBytesAsync(image.Output, token), "image/png"));
-                        return new CallToolResult { StructuredContent = result, Content = content };
+                        // The protocol only allows an object there.
+                        return new CallToolResult { StructuredContent = result.ValueKind == JsonValueKind.Object ? result : null, Content = content };
                     }
                     catch (Exception error) when (error is not OperationCanceledException)
                     {

@@ -257,7 +257,7 @@ public sealed class LogicEditingTests : IDisposable
     public async Task The_tools_write_a_graph_change_part_of_it_and_list_the_projects_own_nodes()
     {
         File.WriteAllText(Path.Combine(_project.Assets, "Hum.cs"), Script);
-        var nodes = (await Call("logic_nodes", new { })).EnumerateArray().ToDictionary(node => node.GetProperty("type").GetString()!);
+        var nodes = (await Call("logic_nodes", new { })).GetProperty("nodes").EnumerateArray().ToDictionary(node => node.GetProperty("type").GetString()!);
         Assert.Equal(("Hum", "Sounds", "task"), (nodes["Game.Hum"].GetProperty("label").GetString(), nodes["Game.Hum"].GetProperty("category").GetString(), nodes["Game.Hum"].GetProperty("use").GetString()));
         Assert.Equal("condition", nodes["Game.IsLate"].GetProperty("use").GetString());
         Assert.DoesNotContain("Game.Unlisted", nodes.Keys);
