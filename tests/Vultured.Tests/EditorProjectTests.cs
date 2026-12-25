@@ -68,6 +68,37 @@ public sealed class EditorProjectTests : IDisposable
     }
 
     [Fact]
+    public void Tags_and_sorting_layers_merge_by_name()
+    {
+        ProjectLayers opened = new(["Default"], ["Enemy", "Pickup"]) { SortingLayers = ["Back", "Default", "Front"] };
+        // One tag renamed here and one added there; both lists stay as long as before for one of them.
+        var merged = DraftMerge.Onto(opened, opened with { Tags = ["Foe", "Pickup"] }, opened with { Tags = ["Enemy", "Pickup", "Door"] });
+        Assert.Equal(["Foe", "Pickup", "Door"], merged.Tags);
+        merged = DraftMerge.Onto(opened, opened with { Tags = ["Enemy", "Coin"] }, opened with { Tags = ["Boss", "Pickup"] });
+        Assert.Equal(["Boss", "Coin"], merged.Tags.Order());
+
+        // A new order here, and a new layer there.
+        merged = DraftMerge.Onto(opened, opened with { SortingLayers = ["Default", "Back", "Front"] }, opened with { SortingLayers = ["Back", "Default", "Walls", "Front"] });
+        Assert.Equal(["Default", "Walls", "Back", "Front"], merged.SortingLayers!);
+        var plain = opened with { SortingLayers = null };
+        merged = DraftMerge.Onto(plain, plain with { SortingLayers = ["Default", "Front"] }, plain with { SortingLayers = ["Back", "Default"] });
+        Assert.Equal(["Back", "Default", "Front"], merged.SortingLayers!);
+    }
+
+    [Fact]
+    public void Quality_tiers_and_keys_merge_by_name()
+    {
+        var project = NewProject("Tiers", demo: false);
+        var settings = ProjectDraft.From(project.Settings);
+        QualityTier low = new("Low"), high = new("High");
+        var opened = settings with { Quality = new() { Tiers = [low, high] }, Bindings = "Jump=Space\nFire=F" };
+        var merged = DraftMerge.Onto(opened, opened with { Quality = new() { Tiers = [high, low] }, Bindings = "Jump=Enter\nFire=F" },
+            opened with { Quality = new() { Tiers = [low with { ResolutionScale = 0.5f }, high] }, Bindings = "Jump=Space\nFire=G\nOpen=E" });
+        Assert.Equal([("High", 1f), ("Low", 0.5f)], merged.Quality.Tiers!.Select(tier => (tier.Name, tier.ResolutionScale)));
+        Assert.Equal("Jump=Enter\nFire=G\nOpen=E", merged.Bindings);
+    }
+
+    [Fact]
     public void LauncherCanRecoverFromARejectedManifestWithoutTouchingIt()
     {
         var project = NewProject("Unsupported");

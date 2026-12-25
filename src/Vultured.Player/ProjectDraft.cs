@@ -43,13 +43,67 @@ internal static class DraftMerge
         {
             var merged = new JsonObject();
             foreach (var name in mine.Concat(theirs).Select(pair => pair.Key).Distinct().ToArray())
-                if (Merge(was[name], mine[name], theirs[name]) is { } value) merged[name] = value;
+                if ((IsText(mine[name], name) ? MergeText(was[name], mine[name], theirs[name]) : IsSlots(name) ? MergeSlots(was[name], mine[name], theirs[name])
+                    : Merge(was[name], mine[name], theirs[name])) is { } value) merged[name] = value;
             return merged;
         }
-        // The slots of a list of the same length, such as the names of the layers.
-        if (basis is JsonArray before && draft is JsonArray edited && file is JsonArray current && before.Count == edited.Count && before.Count == current.Count)
-            return new JsonArray([.. before.Select((item, index) => Merge(item, edited[index], current[index]))]);
-        return draft?.DeepClone();
+        return draft is JsonArray edited && file is JsonArray current && basis is null or JsonArray ? MergeNames(basis as JsonArray ?? [], edited, current) ?? draft.DeepClone() : draft?.DeepClone();
+    }
+
+    /// <summary>Whether a list has a fixed place for each value: a layer is its number.</summary>
+    private static bool IsSlots(string name) => name.Equals(nameof(ProjectLayers.Names), StringComparison.OrdinalIgnoreCase)
+        || name.Equals(nameof(ProjectLayers.CollisionMasks), StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsText(JsonNode? value, string name) => name.Equals(nameof(ProjectDraft.Bindings), StringComparison.OrdinalIgnoreCase) && value is JsonValue;
+
+    private static JsonNode? MergeSlots(JsonNode? basis, JsonNode? draft, JsonNode? file) =>
+        basis is JsonArray before && draft is JsonArray edited && file is JsonArray current && before.Count == edited.Count && before.Count == current.Count
+            ? new JsonArray([.. before.Select((item, index) => Merge(item, edited[index], current[index]))])
+            : JsonNode.DeepEquals(basis, draft) ? file?.DeepClone() : draft?.DeepClone();
+
+    /// <summary>The keys typed as lines of Action=Key, one action at a time.</summary>
+    private static JsonNode? MergeText(JsonNode? basis, JsonNode? draft, JsonNode? file)
+    {
+        static JsonArray Lines(JsonNode? text) => [.. (text?.GetValue<string>() ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(line => new JsonObject { ["name"] = line.Split('=')[0].Trim(), ["line"] = line })];
+        return JsonNode.DeepEquals(basis, draft) ? file?.DeepClone()
+            : MergeNames(Lines(basis), Lines(draft), Lines(file)) is { } merged ? string.Join('\n', merged.Select(line => line!["line"]!.GetValue<string>())) : draft?.DeepClone();
+    }
+
+    /// <summary>
+    /// Merges lists of names, or of things that have one. What the draft or the file added or removed is added or removed, and
+    /// the order is that of the draft when it changed there. Null when a name is missing or there twice.
+    /// </summary>
+    private static JsonArray? MergeNames(JsonArray basis, JsonArray draft, JsonArray file)
+    {
+        if (Named(basis) is not { } was || Named(draft) is not { } mine || Named(file) is not { } theirs) return null;
+        var moved = !was.Keys.Where(mine.ContainsKey).SequenceEqual(mine.Keys.Where(was.ContainsKey));
+        var (first, second) = moved ? (mine, theirs) : (theirs, mine);
+        List<string> order = [.. first.Keys];
+        string? previous = null;
+        foreach (var name in second.Keys)
+        {
+            // Next to what it follows in its own list.
+            if (!first.ContainsKey(name)) order.Insert(previous is null ? 0 : order.IndexOf(previous) + 1, name);
+            previous = name;
+        }
+        var merged = new JsonArray();
+        foreach (var name in order)
+        {
+            var (before, edited, current) = (was.GetValueOrDefault(name), mine.GetValueOrDefault(name), theirs.GetValueOrDefault(name));
+            // One side removed what the other left as it was.
+            if (before is not null && (edited is null || current is null && JsonNode.DeepEquals(before, edited))) continue;
+            merged.Add(current is null ? edited!.DeepClone() : edited is null ? current.DeepClone() : Merge(before, edited, current));
+        }
+        return merged;
+
+        static Dictionary<string, JsonNode>? Named(JsonArray items)
+        {
+            var named = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
+            foreach (var item in items)
+                if (((item is JsonObject thing ? thing["name"] : item) as JsonValue)?.TryGetValue<string>(out var name) != true || !named.TryAdd(name!, item!)) return null;
+            return named;
+        }
     }
 }
 
