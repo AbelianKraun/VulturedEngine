@@ -251,6 +251,41 @@ public sealed class EditorUnityControlsTests : IDisposable
     }
 
     [Fact]
+    public void Framing_and_zooming_out_keep_a_large_object_in_front_of_the_far_plane()
+    {
+        var size = new Vector2(1280, 720);
+        var game = new Camera { Near = 0.3f, Far = 100 };
+        var camera = new Camera { Position = new(0, 5, 10), Far = game.Far };
+        camera.LookAt(Vector3.Zero);
+        var ground = new Aabb(new Vector3(-1000, 0, -1000), new Vector3(1000, 0, 1000));
+
+        var pivot = SceneNavigation.Frame(camera, ground, size);
+        SceneNavigation.FitClipPlanes(camera, pivot, game);
+        AllVisible();
+        SceneNavigation.Zoom(camera, pivot, -10);
+        SceneNavigation.FitClipPlanes(camera, pivot, game);
+        AllVisible();
+        Assert.Equal(0.1f, camera.Near);
+
+        // An orthographic view stays where it is and shows more.
+        var flat = new Camera { Position = new(0, 5, 10), Projection = ProjectionMode.Orthographic };
+        flat.LookAt(Vector3.Zero);
+        SceneNavigation.Zoom(flat, Vector3.Zero, -40);
+        SceneNavigation.FitClipPlanes(flat, Vector3.Zero, game);
+        Assert.True(flat.Far > 2 * flat.OrthographicSize);
+
+        // A game that sees farther than that keeps its reach.
+        SceneNavigation.FitClipPlanes(flat, Vector3.Zero, new Camera { Far = 50000 });
+        Assert.Equal(50000, flat.Far);
+
+        void AllVisible()
+        {
+            for (var corner = 0; corner < 4; corner++)
+                Assert.True(camera.WorldToScreenPoint(new((corner & 1) * 2000 - 1000, 0, (corner >> 1) * 2000 - 1000), size).InDepthRange);
+        }
+    }
+
+    [Fact]
     public void Arrow_keys_move_on_the_ground_along_the_heading_and_toward_the_top_of_a_top_view()
     {
         var camera = new Camera { Position = new(0, 5, 5) };

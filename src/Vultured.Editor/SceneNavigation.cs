@@ -16,6 +16,18 @@ internal static class SceneNavigation
     public const float ZoomNotchesPerPixel = 0.02f;
     public const float MinimumDistance = 0.05f;
 
+    /// <summary>
+    /// Gives the view clip planes of its own, so that what it frames or zooms out from does not fall behind the far plane of
+    /// the game. They follow the distance to the pivot, or what an orthographic view shows of the scene, and reach at least as far as <paramref name="game"/>.
+    /// </summary>
+    public static void FitClipPlanes(Camera camera, Vector3 pivot, Camera game)
+    {
+        var reach = Vector3.Distance(camera.Position, pivot);
+        if (camera.Projection == ProjectionMode.Orthographic) reach = MathF.Max(reach, camera.OrthographicSize);
+        camera.Near = MathF.Min(0.1f, game.Near);
+        camera.Far = MathF.Max(MathF.Max(1000, game.Far), 4 * reach);
+    }
+
     /// <summary>Turns the view around <paramref name="pivot"/>, keeping its distance; a drag to the right turns the view right.</summary>
     public static void Orbit(Camera camera, Vector3 pivot, Vector2 pixels)
     {

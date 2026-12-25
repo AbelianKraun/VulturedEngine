@@ -219,6 +219,7 @@ internal sealed partial class EditorApp
         _sceneViewSize = size;
         FramePrefab();
         UpdateView2D(min, size);
+        SceneNavigation.FitClipPlanes(_viewCamera, _viewPivot, Scene.MainCamera);
         // Any button focuses the Scene View, so its keys (tools, F, arrows) work after a right-click or middle-click too.
         if (_sceneHovered && (ImGui.IsMouseClicked(ImGuiMouseButton.Left) || ImGui.IsMouseClicked(ImGuiMouseButton.Right)
             || ImGui.IsMouseClicked(ImGuiMouseButton.Middle))) ImGui.SetWindowFocus();
