@@ -122,6 +122,11 @@ internal sealed partial class EditorApp
             if (_projectForm.Cancelled) ImGui.CloseCurrentPopup();
             ImGui.EndPopup();
         }
+        else if (_projectForm is { } closed)
+        {
+            closed.Close();
+            _projectForm = null;
+        }
         DrawTemplateDialog();
         DrawExportDialog();
         if (_showNewScene)

@@ -61,6 +61,9 @@ internal sealed class ProjectForm(TemplatePicker? picker, string location)
 
     private bool _focus = true;
 
+    /// <summary>Ends what the form still does, when it goes away.</summary>
+    public void Close() => picker?.Close();
+
     /// <summary>Whether the user pressed Cancel.</summary>
     public bool Cancelled { get; private set; }
 
@@ -438,6 +441,7 @@ internal sealed class ProjectLauncher(ApplicationOptions options, RecentProjects
     {
         if (_panel == panel) return;
         _panel = panel;
+        _form?.Close();
         _form = panel == Panel.None ? null : new ProjectForm(panel == Panel.Open ? null
             : new TemplatePicker(ProjectTemplates.ForUser(), _previews ??= Own(new TemplatePreviews(Device, Ui)), _closing.Token), DefaultLocation(panel == Panel.Create));
     }

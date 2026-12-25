@@ -95,9 +95,27 @@ internal static partial class TemplateTree
             throw new TemplateSourceException($"The template contains the symbolic link '{link.Path}'. A template cannot have links, since they can point outside the project.");
         foreach (var entry in entries)
             if (Problem(entry.Path) is { } problem) throw new TemplateSourceException($"The template contains the path '{entry.Path}', which {problem}.");
+        if (Clash(entries.Select(entry => entry.Path)) is var (one, other))
+            throw new TemplateSourceException($"The template contains '{one}' and '{other}', which are the same file on Windows and macOS.");
         if (entries.Length > limits.Files) throw new TemplateSourceException($"The template has {entries.Length:N0} files. The limit is {limits.Files:N0}.");
         var submodules = entries.ToLookup(entry => entry.Mode == "160000");
         return ([.. submodules[true].Select(entry => entry.Path)], [.. submodules[false].Select(entry => entry.Object).Distinct()]);
+    }
+
+    /// <summary>Two files or folders whose paths differ only in upper and lower case, or null.</summary>
+    private static (string, string)? Clash(IEnumerable<string> paths)
+    {
+        var known = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in paths)
+            for (var end = path.Length; end > 0; end = path.LastIndexOf('/', end - 1))
+            {
+                var part = path[..end];
+                if (known.TryAdd(part, part)) continue;
+                if (known[part] != part) return (known[part], part);
+                // The folders above were seen with this one.
+                break;
+            }
+        return null;
     }
 
     /// <summary>Why a relative path with '/' separators must not be written on some computer, or null when it is safe.</summary>
@@ -230,8 +248,17 @@ internal sealed partial class TemplateSources(string root)
             foreach (var some in objects.Chunk(ObjectsPerFetch))
                 await Run(Limits.Bytes, ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--filter=blob:none", "--", "origin", .. some]);
 
-            // Through the index, so the .gitattributes above a subfolder count too.
-            Read(await Run(Limits.Bytes, "read-tree", commit));
+            // Only the names that were checked go into the index, so what else the repository holds does not matter.
+            if (source.Folder is { } only)
+            {
+                Read(await Run(Limits.Bytes, "read-tree", $"--prefix={only}/", $"{commit}:{only}"));
+                // The .gitattributes above the subfolder count too.
+                string[] above = [.. Enumerable.Range(0, only.Split('/').Length).Select(depth => string.Join('/', only.Split('/').Take(depth).Append(".gitattributes")))];
+                foreach (var line in Read(await Run(Limits.Bytes, ["ls-tree", "-z", commit, "--", .. above])).Split('\0', StringSplitOptions.RemoveEmptyEntries))
+                    if (line.Split(' ', '\t') is ["100644" or "100755", "blob", var blob, var path])
+                        Read(await Run(Limits.Bytes, "update-index", "--add", "--cacheinfo", $"100644,{blob},{path}"));
+            }
+            else Read(await Run(Limits.Bytes, "read-tree", commit));
             // Files in Git LFS arrive only now, once in its store and once in the checkout.
             var checkout = await Run(SizeOf(staging) + 2 * Limits.Bytes, "checkout", "--quiet", "--", source.Folder ?? ".");
             if (checkout.ExitCode != 0) throw Explain(source, checkout.Error);

@@ -26,6 +26,9 @@ internal sealed class TemplatePicker
     private Task<TemplateCheckout>? _reading;
     private string _readingAddress = "";
     private CancellationTokenSource? _cancelReading;
+    /// <summary>The template that was chosen when a new repository began to be read, or null while one is read again.</summary>
+    private string? _before;
+    private bool _added;
 
     public TemplatePicker(ProjectTemplates store, TemplatePreviews previews, CancellationToken closing)
     {
@@ -139,16 +142,26 @@ internal sealed class TemplatePicker
         EditorWidgets.InputTextWithHint("##templateFolder", "Subfolder", ref _folder, 1024, ImGuiInputTextFlags.None);
         ImGui.SameLine();
         if (EditorWidgets.Dialog("Add##source", enabled: _address.Trim().Length > 0 && _reading is null))
-            Try(() => Read(TemplateSource.At(_address, _reference, _folder)));
+            Try(() => Read(TemplateSource.At(_address, _reference, _folder), added: true));
         ImGui.EndDisabled();
         if (_reading is null) return;
         EditorWidgets.EmptyState($"Reading {_readingAddress}…");
         if (EditorWidgets.Action("Cancel##source")) _cancelReading!.Cancel();
     }
 
-    private void Read(TemplateSource source)
+    /// <summary>Stops a repository that is being read, for a form that closes.</summary>
+    public void Close()
+    {
+        if (_reading is null) return;
+        _reading = null;
+        // The task may still look at the token, and there is nothing else to dispose of.
+        _cancelReading!.Cancel();
+    }
+
+    private void Read(TemplateSource source, bool added = false)
     {
         _error = "";
+        (_added, _before) = (added, Selected?.Id);
         _readingAddress = source.Address;
         _cancelReading = CancellationTokenSource.CreateLinkedTokenSource(_closing);
         var token = _cancelReading.Token;
@@ -163,10 +176,15 @@ internal sealed class TemplatePicker
         if (done.IsCanceled) return;
         Try(() =>
         {
-            Refresh(done.GetAwaiter().GetResult().Id);
-            _address = _reference = _folder = "";
+            var id = done.GetAwaiter().GetResult().Id;
+            // The user may have chosen another card meanwhile.
+            Refresh(Chosen(id, _added, _before, Selected?.Id));
+            if (_added) _address = _reference = _folder = "";
         });
     }
+
+    /// <summary>The card to select once a repository has been read.</summary>
+    internal static string? Chosen(string read, bool added, string? before, string? now) => added && before == now ? read : now;
 
     private void Try(Action action)
     {

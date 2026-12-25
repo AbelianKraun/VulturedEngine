@@ -135,9 +135,9 @@ internal static class TemplateProject
         var ids = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var meta in Metadata(project).ToArray())
         {
-            var data = JsonNode.Parse(Workspace.Read(meta))!.AsObject();
+            var data = ReadMetadata(meta);
             var id = Guid.NewGuid().ToString("D");
-            ids[(string)data["guid"]!] = id;
+            ids[data["guid"] is JsonValue old && old.TryGetValue<string>(out var text) ? text : throw new InvalidDataException($"'{Path.GetFileName(meta)}' has no asset GUID.")] = id;
             data["guid"] = id;
             Workspace.Write(meta, data.ToJsonString(Indented));
         }
@@ -146,10 +146,13 @@ internal static class TemplateProject
             Rewrite(file, text => Regex.Replace(text, @"(?<=\bguid:)[0-9a-fA-F-]{36}", match => ids.GetValueOrDefault(match.Value, match.Value)));
     }
 
+    private static JsonObject ReadMetadata(string meta) =>
+        JsonNode.Parse(Workspace.Read(meta)) as JsonObject ?? throw new InvalidDataException($"'{Path.GetFileName(meta)}' is not the metadata of an asset.");
+
     /// <summary>The path an asset was imported from says nothing on another computer, except about its author.</summary>
     private static void ForgetImportSource(string meta)
     {
-        var data = JsonNode.Parse(Workspace.Read(meta))!.AsObject();
+        var data = ReadMetadata(meta);
         if (data["settings"] is JsonObject settings && settings.Remove("source")) Workspace.Write(meta, data.ToJsonString(Indented));
     }
 

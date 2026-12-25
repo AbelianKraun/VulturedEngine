@@ -193,11 +193,50 @@ public sealed class TemplateSourceTests : IAsyncLifetime
     [Fact]
     public async Task ATemplateWithADamagedAssetLeavesNoProject()
     {
-        Write("kits/walk/Assets/Mannequin.gltf.meta", "[1]");
-        await Commit("Damaged");
+        foreach (var damaged in new[] { "[1]", "null", "{}", "{\"guid\":null}", "{\"guid\":7}" })
+        {
+            Write("kits/walk/Assets/Mannequin.gltf.meta", damaged);
+            await Commit("Damaged");
+            await Push();
+            await Assert.ThrowsAsync<InvalidDataException>(() => Templates().Create(Remote, null, "kits/walk", At("game"), "Game", Token));
+            Assert.DoesNotContain(_root.GetDirectories(), folder => folder.Name.StartsWith("game", StringComparison.Ordinal));
+        }
+    }
+
+    [Theory]
+    [InlineData("Readme.txt", "README.txt")]
+    [InlineData("Docs/a.txt", "docs/b.txt")]
+    public async Task PathsThatDifferOnlyInCaseAreRefused(string one, string other)
+    {
+        var blob = await Blob("text");
+        foreach (var path in new[] { one, other }) await Git(Work, "update-index", "--add", "--cacheinfo", $"100644,{blob},kits/walk/{path}");
+        await Git(Work, "commit", "--quiet", "-m", "Case");
         await Push();
-        await Assert.ThrowsAsync<InvalidDataException>(() => Templates().Create(Remote, null, "kits/walk", At("game"), "Game", Token));
-        Assert.DoesNotContain(_root.GetDirectories(), folder => folder.Name.StartsWith("game", StringComparison.Ordinal));
+        var message = (await Refused(Source())).Message;
+        Assert.Contains("the same file on Windows", message);
+    }
+
+    [Fact]
+    public async Task ASubfolderCanBeUsedWhateverTheRestOfTheRepositoryHolds()
+    {
+        // The rest has a name that Git on Windows refuses to check out, and the attributes above the subfolder still count.
+        Write(".gitattributes", "*.txt text eol=crlf\n");
+        Write("kits/walk/Docs/lines.txt", "a\nb\n");
+        await Commit("Attributes");
+        var tree = await Git(Work, "ls-tree", "HEAD");
+        var evil = await Tree([.. tree.Split('\n', StringSplitOptions.RemoveEmptyEntries), $"100644 blob {await Blob("x")}\tC:evil"]);
+        var commit = (await Git(Work, "commit-tree", evil, "-m", "Evil")).Trim();
+        await Git(Work, "push", "--quiet", Remote, commit + ":refs/heads/crafted");
+        var folder = (await Templates().Sources.Fetch(Source("crafted"), Token)).TemplateFolder;
+        Assert.Equal("a\r\nb\r\n", File.ReadAllText(Path.Combine(folder, "Docs", "lines.txt")));
+    }
+
+    [Fact]
+    public void ARepositoryThatWasReadIsChosenOnlyWhenItIsNewAndNothingElseWasChosen()
+    {
+        Assert.Equal("new", TemplatePicker.Chosen("new", added: true, "empty", "empty"));
+        Assert.Equal("walk", TemplatePicker.Chosen("new", added: true, "empty", "walk"));
+        Assert.Equal("empty", TemplatePicker.Chosen("kit", added: false, "empty", "empty"));
     }
 
     [Theory]
