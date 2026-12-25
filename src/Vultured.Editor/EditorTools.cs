@@ -167,7 +167,7 @@ internal sealed partial class EditorTools(Workspace project)
             Flag("cameraPreview", "Show the selected camera's picture in the corner of the scene view.", false),
             Value("pinnedCamera", "UUID of the camera node whose preview stays when the selection changes. Empty unpins it.", false),
             new Parameter("previewWidth", "number", "Width of the camera preview in points.", false),
-            Value("mode2D", "On, Off or Project: an orthographic view locked to the XY plane. Project follows project_configure sceneView2D.", false),
+            new Parameter("mode2D", "string or boolean", "On, Off or Project, or true or false: an orthographic view locked to the XY plane. Project follows project_configure sceneView2D.", false),
             new Parameter("pixelsPerUnit", "number", "Pixels per unit of the 2D zoom and pixel grid. 0 follows the sprites of the scene.", false),
             Value("snap2D", "What moves and points snap to in the 2D mode: None, Pixel or Tile.", false),
             Flag("pixelGrid", "Draw the image pixels when zoomed in.", false), Flag("tileGrid", "Draw the cells of the tilemap.", false),
@@ -435,7 +435,7 @@ internal sealed partial class EditorTools(Workspace project)
                 Target = a.TextOrNull("target"), Texture = a.TextOrNull("texture"), Slice = a.Index("slice") ?? 0, Channel = Choice(a, "channel", PictureChannel.Rgb),
                 Min = a.Number("min"), Max = a.Number("max"), Gamma = a.Flag("gamma"),
             }, token),
-            [Scene(required: false), Additive(), new Parameter("frames", "integer", "Deterministic frame from 1 to 600 to stop the scene at.", false),
+            [SceneOnly(), Additive(), new Parameter("frames", "integer", "Deterministic frame from 1 to 600 to stop the scene at.", false),
                 Flag("passesOnly", "Leave out the draw calls, which can be thousands.", false),
                 Value("output", "New .png path for an image of the frame, absolute or relative to this project.", false),
                 new Parameter("draw", "integer", "Index of the draw to show the image after. Defaults to the last one that wrote it.", false),
@@ -582,6 +582,7 @@ internal sealed partial class EditorTools(Workspace project)
         new(name, "array", description, required, length, "number");
     private static System.Numerics.Vector3? Place(JsonElement a, string name) => a.Vector(name) is { } value ? SceneEditing.Vector(value, name) : null;
     private static Parameter Scene(bool required = true) => Value("scene", "Scene name without .scene.json, or the Assets path of a prefab.", required);
+    private static Parameter SceneOnly() => Value("scene", "Scene name without .scene.json. A prefab has no camera to capture.", false);
     private static Parameter NodeId() => Value("nodeId", "Node UUID from scene_inspect.");
     private static Parameter Parent() => Value("parentId", "Parent UUID. Omit for the scene root.", false);
     private static Parameter Additive() => new("additive", "array", "Scene names to load beside the primary scene.", false, ElementType: "string");

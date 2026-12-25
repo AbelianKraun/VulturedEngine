@@ -191,6 +191,13 @@ public sealed class SpriteRigEditorTests : IDisposable
         Assert.Equal((new Vector2(5, 5), 45f), (shown.Position, shown.Rotation));
         await Call("sprite_rig_part", new { asset = "arm.rig2d", part = "Arm", shows = "" });
         await Assert.ThrowsAnyAsync<ArgumentException>(() => Call("sprite_rig_part", new { asset = "arm.rig2d", part = "Arm", rotation = 10 }));
+
+        // The sprite that the same call shows is the one that moves.
+        await Call("sprite_rig_part", new { asset = "arm.rig2d", part = "Arm", shows = "arm", position = new[] { 3f, 4 } });
+        await Call("sprite_rig_part", new { asset = "arm.rig2d", part = "Arm", shows = "hand", rotation = 30 });
+        part = _assets.ReadSpriteRig("arm.rig2d").FindPart("Arm")!;
+        Assert.Equal(("hand", 30f, new Vector2(3, 4), 45f), (part.Sprite, part.Sprites.Single(sprite => sprite.Region == "hand").Rotation,
+            part.Sprites.Single(sprite => sprite.Region == "arm").Position, part.Sprites.Single(sprite => sprite.Region == "arm").Rotation));
     }
 
     [Fact]

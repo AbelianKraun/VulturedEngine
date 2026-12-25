@@ -103,6 +103,7 @@ public sealed class EditorCliTests : IDisposable
             ("render_capture", new { output = "a.png", scene = "Nope", angles = new[] { "front" } }), ("frame_capture", new { scene = "Nope" }),
         }) Assert.Equal(message, await Refusal(name, arguments));
         Assert.Equal("There is no prefab 'Nope.prefab.json'.", await Refusal("render_capture", new { output = "a.png", scene = "Nope.prefab.json" }));
+        Assert.Equal("'Crate.prefab.json' is a prefab, and this needs a scene. Scenes: Main.", await Refusal("frame_capture", new { scene = "Crate.prefab.json" }));
 
         var play = await Run("play", _project.PathOnDisk, "Nope", "--frames", "1");
         Assert.Equal((1, message), (play.Code, play.Error.Trim()));

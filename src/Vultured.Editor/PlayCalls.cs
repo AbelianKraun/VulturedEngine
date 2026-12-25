@@ -61,6 +61,8 @@ internal sealed partial class EditorApp
         var action = args.TextOrNull("action");
         if (action is not (null or "start" or "stop" or "pause" or "resume" or "step" or "step_fixed"))
             throw new ArgumentException("action is start, stop, pause, resume, step or step_fixed.");
+        // Before the game starts: a call that fails must not leave it running.
+        var (position, target) = (Point("cameraPosition"), Point("cameraTarget"));
         if (action == "start" && !Tuning)
         {
             if (!call.Starting)
@@ -83,7 +85,6 @@ internal sealed partial class EditorApp
         if (_playClock is not { } clock || !Tuning) throw new InvalidOperationException("The game is not running. Use action=start.");
         if (call.StartedAt is not { } frame)
         {
-            var (position, target) = (Point("cameraPosition"), Point("cameraTarget"));
             if (args.Number("timeScale") is { } scale) SetPlayScale(clock, scale);
             if (args.Flag("freeCamera") is { } free ? free != _freeCamera is not null : (position ?? target) is not null && _freeCamera is null) ToggleFreeCamera();
             if (_freeCamera is { } camera)

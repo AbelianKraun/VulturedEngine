@@ -66,7 +66,7 @@ internal sealed partial class EditorTools
                 // The place of an image is in the space of the bone it ends up on.
                 if (a.TextOrNull("bone") is { } bone) rig = RigEditing.AttachPart(rig, name, bone);
                 var (position, rotation) = (RigPoint(a, "position"), a.Number("rotation"));
-                if ((a.TextOrNull("region") ?? (position is null && rotation is null ? null : RigEditing.SpriteOf(rig, name).Key)) is { } region)
+                if ((a.TextOrNull("region") ?? (position is null && rotation is null ? null : RigEditing.SpriteOf(rig, name, a.TextOrNull("shows")).Key)) is { } region)
                     rig = RigEditing.SetSprite(rig, name, region, sprite => sprite with { Position = position ?? sprite.Position, Rotation = rotation ?? sprite.Rotation });
             }
             return RigEditing.SetPart(rig, name, part => part with

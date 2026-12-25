@@ -35,6 +35,8 @@ public sealed class SpriteToolsTests : IDisposable
         Assert.Equal((false, SceneSnap2D.Tile, true, true), (view.Mode2D, view.Snap2D, view.Physics2D, view.Hides("Default")));
         await Assert.ThrowsAnyAsync<ArgumentException>(() => Call("scene_view", new { lockedLayers = new[] { "Nope" } }));
         Assert.True((await Call("scene_view", new { mode2D = "Project", hiddenLayers = Array.Empty<string>() })).GetProperty("mode2D").GetBoolean());
+        Assert.False((await Call("scene_view", new { mode2D = false })).GetProperty("mode2D").GetBoolean());
+        Assert.True((await Call("scene_view", new { mode2D = true })).GetProperty("mode2D").GetBoolean());
     }
 
     [Fact]

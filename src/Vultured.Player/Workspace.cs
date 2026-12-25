@@ -130,7 +130,8 @@ internal sealed partial class Workspace(string path)
     /// <exception cref="FileNotFoundException">There is no such scene.</exception>
     internal void CheckScene(string name, bool orPrefab = false)
     {
-        if (!(orPrefab && ProjectAssets.IsPrefab(name) ? File.Exists(ScenePath(name)) : ListScenes().Contains(name, StringComparer.Ordinal))) throw Missing(name);
+        if (!(orPrefab && ProjectAssets.IsPrefab(name) ? File.Exists(ScenePath(name)) : ListScenes().Contains(name, StringComparer.Ordinal)))
+            throw !orPrefab && ProjectAssets.IsPrefab(name) ? new ArgumentException($"'{name}' is a prefab, and this needs a scene. Scenes: {string.Join(", ", ListScenes())}.") : Missing(name);
     }
 
     private FileNotFoundException Missing(string name) =>
