@@ -21,7 +21,8 @@ public sealed record FrameTarget(string Name, int Width, int Height, string Form
 
 /// <summary>An image that a draw could read.</summary>
 /// <param name="Slot">Where the shader finds it, such as <c>Base colour</c> or <c>set 0, binding 13</c>.</param>
-public sealed record FrameTexture(string Slot, string Name, int Width, int Height, string Format = "");
+/// <param name="MissingLevels">How many of its larger mip levels are not in memory while it streams; 0 when it is whole.</param>
+public sealed record FrameTexture(string Slot, string Name, int Width, int Height, string Format = "", int MissingLevels = 0);
 
 /// <summary>The fixed state of the pipeline a draw used.</summary>
 /// <param name="Shaders">The shader files.</param>

@@ -320,6 +320,8 @@ internal sealed partial class EditorApp
             Row("Culled faces", state.Cull);
             Row("Topology", state.Wireframe ? $"{state.Topology}, wireframe" : state.Topology);
         }
+        foreach (var texture in draw.Textures)
+            if (texture.MissingLevels > 0) Row("Streaming", $"{texture.Slot}: {texture.Name} without its {(texture.MissingLevels == 1 ? "largest mip level" : $"{texture.MissingLevels} largest mip levels")}");
         foreach (var target in draw.Targets) Row("Target", $"{target.Name}, {target.Width}x{target.Height} {target.Format}{(target.Samples > 1 ? $", {target.Samples} samples" : "")}");
 
         static void Row(string label, string value)

@@ -68,6 +68,37 @@ public sealed class RecorderTests : IDisposable
     private static void Near(Vector3 expected, Vector3 actual, float tolerance = 1e-4f) =>
         Assert.True(Vector3.Distance(expected, actual) <= tolerance, $"expected {expected}, got {actual}");
 
+    /// <summary>Graphs are not a part of the past: they wait while it is shown and go on from the present.</summary>
+    [Fact]
+    public void A_rewind_leaves_the_graphs_where_they_are()
+    {
+        App.RegisterGraph("lamp", new Vultured.Logic.StateMachineGraph
+        {
+            Blackboard = [new("lit", Vultured.Logic.BlackboardType.Int)],
+            Machine = new() { States = [new("Off"), new("On")], Transitions = [new("Off", "On") { After = 0.5f }, new("On", "Off") { Event = "off" }] },
+        });
+        var node = Add("Lamp", default, new() { StateMachine = new() { Graph = "lamp" } });
+        App.Recorder.Start();
+        Run(20);
+        var then = App.Recorder.End;
+        Run(40);
+        var graph = App.GetStateMachine(node)!;
+        graph.Blackboard.Set("lit", 7);
+        Assert.Equal("On", graph.ActiveState);
+        var seconds = graph.StateSeconds;
+
+        App.Recorder.Seek(then);
+        Run(30);
+        Assert.Equal(("On", 7), (graph.ActiveState, graph.Blackboard.Get<int>("lit")));
+        Assert.Equal(seconds, graph.StateSeconds, 0.05);
+        App.Recorder.Resume();
+        graph.Send("off");
+        Run(2);
+        Assert.Equal("Off", graph.ActiveState);
+        Run(40);
+        Assert.Equal("On", graph.ActiveState);
+    }
+
     // ---- The log ----------------------------------------------------------------------------------------------
 
     [Fact]

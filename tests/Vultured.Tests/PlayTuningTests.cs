@@ -71,7 +71,7 @@ public sealed class PlayTuningTests : IDisposable
             Clock = new(fixedStep);
             Scene = test._project.Load("Main").Scene;
             Runtime = new SceneRuntime(null!, Scene, null,
-                new() { ReadPrefab = key => test._project.Prefabs.ReadSpawnable(key), Saves = new(new SaveGames(new FileSaveStorage(Path.Combine(test._directory, "saves")))) },
+                new() { ReadPrefab = key => test._project.Prefabs.ReadSpawnable(key), ReadModel = _ => RagdollHumanoid.Create(Vector4.One), Saves = new(new SaveGames(new FileSaveStorage(Path.Combine(test._directory, "saves")))) },
                 isolatedWidgets: true, sharedScripts: test._scripts);
             Changes = new(name => test._project.Load(name).Scene, key => ProjectAssets.DescribeMaterial(new ProjectAssets(test._project.Assets).ReadMaterial(key)));
             _live = new(Changes, test._scripts.DescribeFields());
@@ -242,6 +242,38 @@ public sealed class PlayTuningTests : IDisposable
         Assert.Equal(50, play.Scene.Emitters[0].Rate);
         play.Stop(_ => true);
         Assert.Equal(50, SavedGuard.Components!.Particles!.Rate);
+    }
+
+    [Fact]
+    public void Paths_rigs_graphs_animators_ragdolls_and_ground_layers_are_tuned_like_everything_else()
+    {
+        _project.Edit("Main", null, scene =>
+        {
+            var guard = scene.Root.Children.First(node => node.Name == "Guard");
+            guard.Components = guard.Components! with { Path = new(), SpriteRig = new(), StateMachine = new(), BehaviourTree = new(), CharacterRagdoll = new(), Animator = new() { Asset = "Man.glb" } };
+            scene.Landscape = new() { Height = 0, EditLayers = [new() { Name = "Hill" }] };
+            return 0;
+        });
+        using var play = new Play(this);
+        play.Frame(3);
+        // The game turns a graph off by itself.
+        play.Guard.Components = play.Guard.Components! with { BehaviourTree = play.Guard.Components.BehaviourTree! with { AutoStart = false } };
+        play.Edit(play.Guard, () => play.Guard.Components = play.Guard.Components! with
+        {
+            Path = play.Guard.Components!.Path! with { Width = 4 }, SpriteRig = play.Guard.Components.SpriteRig! with { OrderInLayer = 3 },
+            StateMachine = play.Guard.Components.StateMachine! with { AutoStart = false }, CharacterRagdoll = play.Guard.Components.CharacterRagdoll! with { GetUpAfter = 2 },
+            Animator = play.Guard.Components.Animator! with { Clip = "Man.glb#Walk" },
+        });
+        play.EditSettings(() => play.Scene.Landscape = play.Scene.Landscape! with { EditLayers = [play.Scene.Landscape.EditLayers![0] with { Enabled = false }] });
+        play.Frame(3);
+        Assert.DoesNotContain(Paths(play.Changes), path => path.Contains("behaviourTree"));
+
+        play.Stop(_ => true);
+
+        var kept = SavedGuard.Components!;
+        Assert.Equal((4f, (short)3, false, 2f, "Man.glb#Walk"), (kept.Path!.Width, kept.SpriteRig!.OrderInLayer, kept.StateMachine!.AutoStart, kept.CharacterRagdoll!.GetUpAfter, kept.Animator!.Clip));
+        Assert.True(kept.BehaviourTree!.AutoStart);
+        Assert.False(Saved.Landscape!.EditLayers![0].Enabled);
     }
 
     [Fact]

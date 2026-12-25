@@ -188,16 +188,19 @@ internal sealed unsafe class FrameRecorder(GraphicsDevice gd, CommandBuffer cmd,
         {
             Nodes = nodes, Mesh = settings?.Mesh, Material = settings?.Material,
             SplitReason = _previous is { } previous ? DrawBatching.SplitReason(previous, item) : null,
-            Textures = gd.Objects.Tracking ? draw.Textures : MaterialTextures(item),
+            Textures = Textures(draw.Textures, MaterialTextures(item)),
         };
 
         static Node? NodeOf(in RenderItem item) => item.MotionKey as Node ?? (item.MotionKey as WorldCanvas)?.Node;
     }
 
-    /// <summary>For a game, where bindings are not tracked.</summary>
+    /// <summary>What was bound, with what the material knows of its own textures. That is all of it in a game, where bindings are not tracked.</summary>
+    private IReadOnlyList<FrameTexture> Textures(IReadOnlyList<FrameTexture> bound, FrameTexture[] material) => !gd.Objects.Tracking ? material
+        : [.. bound.Select(texture => Array.Find(material, map => map.Slot == texture.Slot) is { MissingLevels: > 0 } map ? texture with { MissingLevels = map.MissingLevels } : texture)];
+
     private static FrameTexture[] MaterialTextures(in RenderItem item) =>
         [.. new[] { (0u, (Texture?)item.Albedo), (1u, item.NormalMap), (2u, item.MetallicRoughnessMap), (4u, item.EmissiveMap) }
-            .Where(map => map.Item2 is not null).Select(map => new FrameTexture(MaterialSlot(map.Item1), map.Item2!.Name, map.Item2.Width, map.Item2.Height))];
+            .Where(map => map.Item2 is not null).Select(map => new FrameTexture(MaterialSlot(map.Item1), map.Item2!.Name, map.Item2.Width, map.Item2.Height, MissingLevels: map.Item2.Streaming?.Loaded ?? 0))];
 
     private static string MaterialSlot(uint binding) => binding switch
     {

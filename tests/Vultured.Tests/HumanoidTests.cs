@@ -382,6 +382,17 @@ public sealed class HumanoidTests
     }
 
     [Fact]
+    public void A_step_of_a_cutscene_plays_a_clip_of_another_character()
+    {
+        using var scene = new TestScene(this);
+        var node = scene.Add(_stout, new() { Asset = "stout" });
+        var animator = scene.App.GetAnimator(node)!;
+        scene.App.Cutscenes.Play(new CutsceneSettings { Steps = [new() { Action = CutsceneAction.Animate, Clip = "mannequin#Wave" }] }, node);
+        scene.Step();
+        Assert.Equal("mannequin#Wave", animator.Model.Clips[animator.ClipIndex].Name);
+    }
+
+    [Fact]
     public void A_state_machine_plays_clips_of_another_character()
     {
         using var scene = new TestScene(this);
@@ -435,6 +446,12 @@ public sealed class HumanoidTests
         private SceneRuntime? _runtime;
 
         public AppServices App => _runtime!.App;
+
+        public void Step()
+        {
+            App.Time.Advance(1 / 60f);
+            _runtime!.Update(App.Time);
+        }
 
         public Node Add(ImportedModel model, AnimatorSettings settings)
         {

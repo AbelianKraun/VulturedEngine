@@ -36,8 +36,8 @@ public sealed class Breakdown : Behaviour
 | `FrameReport.GpuMs`, `DrawCalls`, `Triangles` | Totals of the frame |
 | `FramePass.GpuMs` | Milliseconds with the passes inside, or null when it was not measured |
 | `FramePass.Passes`, `Draws`, `AllDraws` | The passes inside, its own draws, and both together |
-| `FrameDraw.Nodes`, `Mesh`, `Material` | The nodes it drew, one per instance, and the asset keys of the first one |
-| `FrameDraw.Pipeline`, `State`, `Targets`, `Textures` | How and where it drew. A game sees the material's textures; the editor sees every binding |
+| `FrameDraw.Nodes`, `Mesh`, `Material` | The nodes it drew, one per instance, and the asset keys of the first one. Draws of sprites, sprite rigs, tilemaps and water name none |
+| `FrameDraw.Pipeline`, `State`, `Targets`, `Textures` | How and where it drew. A game sees the material's textures; the editor sees every binding. `MissingLevels` counts the larger mip levels that a [streamed](TEXTURE_STREAMING.md) texture did not have in memory |
 | `FrameDraw.Instances`, `Triangles`, `IsIndirect` | The size of the draw. For an indirect one, such as grass, only the graphics card knows |
 | `FrameDraw.SplitReason` | Why it is not part of the draw before it |
 

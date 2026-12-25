@@ -234,7 +234,7 @@ internal static partial class BuildExport
         }
     }
 
-    private static void WriteWebBehaviourRegistry(string file, IEnumerable<string> types, IEnumerable<string> logic)
+    internal static void WriteWebBehaviourRegistry(string file, IReadOnlyCollection<string> types, IReadOnlyCollection<string> logic)
     {
         using var writer = File.CreateText(file);
         writer.WriteLine("""
@@ -248,8 +248,10 @@ internal static partial class BuildExport
         Write("CreatePublishedLogic", "Vultured.Logic.LogicPart", logic);
         writer.WriteLine("}");
 
-        void Write(string method, string result, IEnumerable<string> names)
+        void Write(string method, string result, IReadOnlyCollection<string> names)
         {
+            // A switch without cases is a warning, which stops a build for the web. The player goes without the method.
+            if (names.Count == 0) return;
             writer.WriteLine($$"""
                     static partial void {{method}}(string name, ref {{result}}? made)
                     {

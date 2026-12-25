@@ -1,12 +1,14 @@
 # Makes a project from each 2D template and runs it for real: compiles the scripts, checks the Problems list, runs its tests, plays
 # 300 frames with validation, exports it for the desktop and runs the exported game. The platformer is also played to
 # the end with tests/templates/2d-platformer.input, compared with its reference image and exported for the web.
+# -FromGit makes the projects from a Git repository with the same templates, as a user's own template would.
 # Build first: dotnet build Vultured.slnx
 param(
     [string[]]$Template = @('2d-empty', '2d-platformer'),
     [string]$OutDir = (Join-Path ([IO.Path]::GetTempPath()) 'vultured-template-test'),
     [switch]$Update,
-    [switch]$SkipExport
+    [switch]$SkipExport,
+    [switch]$FromGit
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -35,10 +37,20 @@ try { $null = $guiLock.WaitOne() } catch [System.Threading.AbandonedMutexExcepti
 $muted = $env:VULTURED_MUTE
 try {
     $env:VULTURED_MUTE = '1'
+    if ($FromGit) {
+        $source = Join-Path $OutDir "source-$([Guid]::NewGuid().ToString('N').Substring(0, 8))"
+        New-Item -ItemType Directory -Force $source | Out-Null
+        foreach ($id in $Template) { Copy-Item (Join-Path $root "templates/$id") $source -Recurse }
+        git -C $source init --quiet
+        git -C $source add --all
+        git -C $source -c user.name=Test -c user.email=test@localhost commit --quiet -m Templates
+        if ($LASTEXITCODE -ne 0) { throw 'The repository with the templates could not be made.' }
+    }
     foreach ($id in $Template) {
         # A new folder each run, so nothing has to be deleted first.
         $project = Join-Path $OutDir "$id-$([Guid]::NewGuid().ToString('N').Substring(0, 8))"
-        $log = Invoke-Editor init $project 'Template Test' --template $id
+        $from = $FromGit ? @('--template', $source, '--folder', $id) : @('--template', $id)
+        $log = Invoke-Editor init $project 'Template Test' @from
         if ($LASTEXITCODE -ne 0) { throw $log }
 
         $log = Invoke-Editor call $project script_compile '{}'
