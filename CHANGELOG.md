@@ -2,7 +2,7 @@
 
 Notable changes to Vultured, newest first. Each release on GitHub carries its section of this file as its notes. Add new entries under **Unreleased**; when you tag a version, rename that heading to the version and its date.
 
-## Unreleased
+## v0.2.0 — 2026-12-25
 
 ### Terrain sculpting
 - **Scene > Terrain > Sculpt the ground** has brushes to raise, lower, smooth, flatten, set a height, draw a ramp, add noise, sharpen and stamp, with a radius, a strength and a falloff curve. Ctrl does the opposite and Shift smooths. A stroke is one undo step. See [Sculpting](docs/TERRAIN.md#sculpting).
