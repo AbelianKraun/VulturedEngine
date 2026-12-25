@@ -80,6 +80,25 @@ public sealed class AssetDraftTests
     }
 
     [Fact]
+    public void A_number_too_large_for_a_file_is_a_problem_of_the_draft()
+    {
+        var material = new AssetDraft<JsonObject>(static material => ProjectAssets.MaterialDocument(ProjectAssets.ParseMaterial(material)).ToJsonString());
+        material.Open(ProjectAssets.DescribeMaterial(new SurfaceSettings()));
+        material.Value!["roughness"] = JsonValue.Create(float.PositiveInfinity);
+        Assert.True(material.Edited);
+        Assert.NotNull(material.Problem(static value => ProjectAssets.ValidateValues(ProjectAssets.ParseMaterial(value))));
+
+        var stone = Open(Stone);
+        stone.Value = Stone with { Tint = new(float.PositiveInfinity, 0, 0, 1) };
+        Assert.True(stone.Edited);
+        Assert.NotNull(stone.Problem(static _ => { }));
+        stone.Follow(Stone with { Tint = new(1, 0, 0, 1) });
+        Assert.True(stone.ChangedOnDisk);
+        stone.Value = Stone;
+        Assert.Null(stone.Problem(static _ => { }));
+    }
+
+    [Fact]
     public void Import_settings_are_checked_before_they_are_saved()
     {
         Assert.Throws<ArgumentException>(() => ProjectAssets.ValidateImportSettings("beep.wav", new() { NormalMap = true }));

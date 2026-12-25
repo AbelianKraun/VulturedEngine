@@ -13,6 +13,8 @@ internal sealed class AssetDraft<T>(Func<T, string> text) where T : class
     private string? _text;
     private string? _checked;
     private string? _problem;
+    /// <summary>Begins the text of a draft that the file cannot hold, such as an infinite number. The reason follows.</summary>
+    private const string Unwritable = "\0";
 
     public T? Value { get; set; }
 
@@ -49,8 +51,9 @@ internal sealed class AssetDraft<T>(Func<T, string> text) where T : class
     public string? Problem(Action<T> validate)
     {
         var now = Text(Value!);
-        if (now == _checked) return _problem;
-        (_checked, _problem) = (now, null);
+        var writable = !now.StartsWith(Unwritable, StringComparison.Ordinal);
+        if (writable && now == _checked) return _problem;
+        (_checked, _problem) = (now, writable ? null : now[Unwritable.Length..]);
         try { validate(Value!); }
         catch (Exception error) when (error is ArgumentException or InvalidDataException) { _problem = error.Message; }
         return _problem;
@@ -60,7 +63,9 @@ internal sealed class AssetDraft<T>(Func<T, string> text) where T : class
     {
         // A record that equals the last one reads the same; a JSON document changes in place.
         if (value is not JsonNode && value.Equals(_written)) return _text!;
-        (_written, _text) = (value, text(value));
+        _written = value;
+        try { _text = text(value); }
+        catch (Exception error) when (error is ArgumentException or InvalidDataException or InvalidOperationException) { _text = Unwritable + error.Message; }
         return _text;
     }
 }
