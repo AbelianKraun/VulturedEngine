@@ -473,7 +473,7 @@ internal sealed partial class EditorApp : Application
     private void Restore(string json)
     {
         ResetAnimationPreviews();
-        _colliderEdit = null;
+        DropHandles();
         _colliderMeshes.Clear();
         _transformDrag = null;
         _dropPreview = null;
@@ -548,7 +548,7 @@ internal sealed partial class EditorApp : Application
         _transformDrag = null;
         _dropPreview = null;
         _marquee = null;
-        _colliderEdit = null;
+        DropHandles();
         _colliderMeshes.Clear();
         RefreshOverlays();
         RefreshLists();
@@ -663,7 +663,7 @@ internal sealed partial class EditorApp : Application
         BeginTuning(session, Read);
         _viewportOpen = _focusViewport = true;
         _transformDrag = null;
-        _colliderEdit = null;
+        DropHandles();
         Report("Edits change the running game. Stop asks which to keep.");
     }
 

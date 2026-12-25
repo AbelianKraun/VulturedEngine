@@ -68,7 +68,7 @@ internal sealed partial class EditorApp
         _transformDrag = null;
         _marquee = null;
         _draggedNode = null;
-        _colliderEdit = null;
+        DropHandles();
         _colliderMeshes.Clear();
         RefreshOverlays();
         Report($"Opened {name}");

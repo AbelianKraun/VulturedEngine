@@ -274,7 +274,7 @@ The picture button of the view bar, or key **2**, turns on the **2D mode**: an o
 - **Sorting in hierarchy** shows the order of every sprite beside its name, with the layer when it is not `Default`. Click it to change both. **Sprite order** in the node's menu, and the shortcuts below, bring the selection forward, send it back, or move it to the front or back of its layer.
 - **2D physics** outlines the colliders of all bodies and tilemaps, and during Play also the joints and contacts.
 
-Polygon and edge colliders, freeform lights and polygon shadow casters have handles for their points when you turn on **Collider gizmo** or **Edit in the scene view** in their component. See [2D lights and shadows](LIGHTS2D.md) and [2D physics](PHYSICS_2D.md). To cut images and animate sprites, see [Sprites](SPRITES.md#cut-an-image-into-regions).
+Polygon and edge colliders, freeform lights and polygon shadow casters have handles for their points when you turn on **Collider gizmo** or **Edit in the scene view** in their component. **Esc** during a drag puts the point back, and choosing a tool such as **Move** (**W**) ends the editing of points. See [2D lights and shadows](LIGHTS2D.md) and [2D physics](PHYSICS_2D.md). To cut images and animate sprites, see [Sprites](SPRITES.md#cut-an-image-into-regions).
 
 The same work from the command line:
 

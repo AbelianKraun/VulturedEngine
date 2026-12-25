@@ -18,6 +18,9 @@ internal sealed partial class EditorApp
     private Collider2DEdit? _collider2DEdit;
     private readonly List<DebugLine2D> _collider2DLines = [];
 
+    /// <summary>Ends the drags of handles and the tile stroke in the scene view, which hold values of the scene as it was.</summary>
+    private void DropHandles() => (_colliderEdit, _collider2DEdit, _outlineDrag, _tileStroke) = (null, null, null, null);
+
     private static bool HasCollider(Node? node) => node?.Components is { Body: not null } or { Colliders: not null } or { RigidBody2D: not null };
 
     /// <summary>The Rigid body 2D, Character 2D and Joint 2D fields that need more than their type.</summary>
@@ -170,6 +173,11 @@ internal sealed partial class EditorApp
             else if (Collider2DEditing.Remove(settings.Colliders[hit.Collider], hit.Handle.Index) is { } fewer) SetCollider(hit.Collider, fewer, merge: false);
             else Report("The collider needs all of its points.");
         }
+        if (_collider2DEdit is { } held && ImGui.IsKeyPressed(ImGuiKey.Escape, repeat: false))
+        {
+            _cancelEdit |= held.Changed;
+            _collider2DEdit = null;
+        }
         if (_collider2DEdit is { } edit && pointer is { } target)
         {
             var next = Collider2DEditing.Drag(edit.Initial.Colliders[edit.Collider], edit.Handle,
@@ -182,13 +190,13 @@ internal sealed partial class EditorApp
             foreach (var handle in Collider2DEditing.Handles(settings.Colliders[index], place.Scale))
             {
                 // The point that a drag adds is the one it holds from then on.
-                var held = _collider2DEdit is { } drag
+                var lit = _collider2DEdit is { } drag
                     ? drag.Collider == index && drag.Handle.Index == handle.Index && handle.Kind == (drag is { Changed: true, Handle.Kind: Collider2DHandleKind.Insert } ? Collider2DHandleKind.Point : drag.Handle.Kind)
                     : hover is { } over && over.Collider == index && over.Handle == handle;
                 var pixel = _viewCamera.WorldToScreenPoint(new(place.Pose.Apply(handle.Position), depth), windowSize);
                 if (!pixel.InDepthRange) continue;
                 var center = origin + pixel.Position;
-                var ink = Color(held ? Vector4.One : handle.Kind == Collider2DHandleKind.Insert ? ColliderColor with { W = 0.6f } : ColliderColor);
+                var ink = Color(lit ? Vector4.One : handle.Kind == Collider2DHandleKind.Insert ? ColliderColor with { W = 0.6f } : ColliderColor);
                 var radius = (handle.Kind == Collider2DHandleKind.Insert ? 2.5f : 4.5f) * Scale;
                 if (handle.Kind == Collider2DHandleKind.Move) draw.AddCircle(center, radius, ink, 16, 1.5f * Scale);
                 else draw.AddRectFilled(center - new Vector2(radius), center + new Vector2(radius), ink);
