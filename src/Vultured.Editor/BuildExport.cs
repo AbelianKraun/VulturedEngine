@@ -226,11 +226,7 @@ internal static partial class BuildExport
             void WriteManifest() => File.WriteAllText(Path.Combine(payload, PlayerPackage.Manifest),
                 JsonSerializer.Serialize(new PlayerSettings(branding.Name, startup, scenes.Select(scene => scene.Name).ToArray(),
                     options.Version, settings.Window, icon, options.Configuration, settings.Layers, additive, splash, settings.Input, options.Company, inputActions, settings.Audio,
-                    settings.Quality?.Over(settings.Options ?? new(), web) ?? settings.Options, settings.Quality?.Tiers, web ? webSettings : null, localization), Workspace.Json));
-        }
-        finally
-        {
-            if (Directory.Exists(staged)) Directory.Delete(staged, recursive: true);
+                    settings.StartOptions(web), settings.Quality?.Tiers, web ? webSettings : null, localization), Workspace.Json));
         }
     }
 

@@ -203,6 +203,30 @@ public sealed class GameTestRunnerTests : GameTestProject
         Assert.True(File.Exists(Path.Combine(output, GameTestReport.JUnitFile)));
     }
 
+    [Fact]
+    public async Task A_time_limit_of_nothing_is_refused_with_the_right_range() => Assert.Equal("The time limit must be above 0 and up to 86400 seconds.",
+        (await Assert.ThrowsAsync<ArgumentException>(() => GameTestRunner.Run(Project(null), new(TimeLimit: 0), CancellationToken.None))).Message);
+
+    [Fact]
+    public void A_work_folder_that_is_in_use_does_not_hide_the_result()
+    {
+        var folder = _root.CreateSubdirectory("work");
+        using (File.Create(Path.Combine(folder.FullName, "busy")))
+            WorkFolder.Delete(folder.FullName);
+        WorkFolder.Delete(folder.FullName);
+        Assert.False(Directory.Exists(folder.FullName));
+        WorkFolder.Delete(folder.FullName);
+    }
+
+    [GraphicsFact]
+    public async Task A_test_plays_on_the_quality_tier_of_the_project()
+    {
+        var project = Project("    [Test] public void Tier() => Assert.Equal(\"Handheld\", App.Options.Quality);");
+        await Call(project, "project_quality_set", new { tier = "Handheld", position = 0, desktop = "Handheld" });
+        var result = Assert.Single((await GameTestRunner.Run(project, new(), CancellationToken.None)).Tests);
+        Assert.True(result.Passed, result.Message);
+    }
+
     [GraphicsFact]
     public async Task A_picture_has_the_size_the_test_asks_for_on_any_screen()
     {

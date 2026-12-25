@@ -360,6 +360,7 @@ public sealed class QualityTests
             var quality = new Workspace(path).Settings.Quality!;
             Assert.Equal(["Handheld", "Low", "Medium", "High"], quality.Tiers!.Select(tier => tier.Name));
             Assert.Equal(new QualityTier("Handheld") { ResolutionScale = 0.5f, SoftShadows = SoftShadowQuality.Low, Fog = FogDetail.Half, Bloom = false }, quality.Tiers![0]);
+            Assert.Equal(("handheld", "High"), (new Workspace(path).Settings.StartOptions(web: true)!.Quality, new Workspace(path).Settings.StartOptions()?.Quality ?? "High"));
             Assert.Equal(("handheld", "High"), (quality.Over(new(), web: true).Quality, quality.Over(new(), web: false).Quality));
 
             // The options and the platforms follow a tier to its new name, and the options leave one that goes.

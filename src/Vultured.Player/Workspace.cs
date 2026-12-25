@@ -35,6 +35,8 @@ internal sealed record ProjectSettings(string Name, string StartupScene, int Ver
     /// <summary>The string tables, the languages and the fonts of the game. Null takes every table and the first one's first language.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public LocalizationSettings? Localization { get; init; }
+    /// <summary>The options a new player starts with, on the quality tier of the platform. The tiers themselves are in <see cref="Quality"/>.</summary>
+    internal PlayerOptionSettings? StartOptions(bool web = false) => Quality?.Over(Options ?? new(), web) ?? Options;
     [JsonIgnore]
     public string ReleaseVersion => ProjectVersion ?? Build?.Version ?? "1.0.0";
 }

@@ -127,7 +127,7 @@ internal static class SessionRunner
         var settings = project.Settings;
         var assets = new ProjectAssets(project.Assets);
         return new(assets, scene, project.ListScenes(), name => PlayableScene.Load(project, assets, name), scripts, options, saves, layers: settings.Layers, input: settings.Input,
-            actions: project.ReadInputMap(settings), audio: settings.Audio, playerOptions: settings.Quality?.Over(settings.Options ?? new(), web: false) ?? settings.Options,
+            actions: project.ReadInputMap(settings), audio: settings.Audio, playerOptions: settings.StartOptions(),
             quality: settings.Quality?.Tiers, localization: project.ReadLocalization(settings), session: session);
     }
 }

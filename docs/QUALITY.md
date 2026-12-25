@@ -50,7 +50,7 @@ Each step is logged, for example `Automatic quality: High at 90 % resolution (ov
 
 ## Define the project's tiers
 
-Open **Quality** in the **Project** tab of the inspector. You can change the four tiers, add and remove tiers, and pick the tier that new players of the desktop and of the web export start with. Without a choice there, a platform starts with the quality of **Player options**. Both follow a tier that you rename; when you remove the tier of the player options, they take the last one.
+Open **Quality** in the **Project** tab of the inspector. You can change the four tiers, add and remove tiers, and pick the tier that new players of the desktop and of the web export start with. Without a choice there, a platform starts with the quality of **Player options**. Play in the editor, `play`, the [tests](TESTING.md) and the captures use the tier of the desktop. Both follow a tier that you rename; when you remove the tier of the player options, they take the last one.
 
 The CLI and MCP commands are `project_quality` and `project_quality_set`. The second changes one tier, or adds it when the name is new:
 

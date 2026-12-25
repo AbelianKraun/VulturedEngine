@@ -54,7 +54,7 @@ internal sealed class FrameCaptureApp : PlayerApp
             FrameDebugger = true, DebugOverlay = false,
         },
         EditorTools.SaveStorage(settings), layers: settings.Layers, additive: spec.Additive, input: settings.Input, actions: workspace.ReadInputMap(settings),
-        audio: settings.Audio, playerOptions: settings.Options, localization: workspace.ReadLocalization(settings, spec.Language)) => _spec = spec;
+        audio: settings.Audio, playerOptions: settings.StartOptions(), quality: settings.Quality?.Tiers, localization: workspace.ReadLocalization(settings, spec.Language)) => _spec = spec;
 
     internal override float? SimulationDelta => _held < 0 ? base.SimulationDelta : null;
 
