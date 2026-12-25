@@ -178,12 +178,18 @@ internal sealed partial class EditorApp
     private void FinishBake()
     {
         if (_bakeJob is not { Task.IsCompleted: true } job) return;
+        // Play, a drop or a background task holds the scene. The result waits for it, and the comparison below tells whether the scene changed.
+        if (!Editing && job.Task.IsCompletedSuccessfully && !job.Cancel.IsCancellationRequested)
+        {
+            _bakeStatus = $"{job.Kind} baked. The result goes into {job.Name} when you are back to editing.";
+            return;
+        }
         _bakeJob = null;
         try
         {
             var (result, bytes) = job.Task.GetAwaiter().GetResult();
             job.Cancel.Token.ThrowIfCancellationRequested();
-            if (job.Scene != _editScene || !Editing || job.Snapshot != SceneSerializer.Save(_editScene))
+            if (job.Scene != _editScene || job.Snapshot != SceneSerializer.Save(_editScene))
             {
                 _bakeStatus = "Scene changed while baking. Bake again to use the current scene.";
                 return;

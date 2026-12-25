@@ -43,7 +43,13 @@ internal sealed partial class EditorApp
     {
         if (_reflectionOutput is not null && _reflectionBake is null && Time.FrameCount == 1) StartReflectionBake();
         if (_reflectionBake is not { } run) return;
-        var changed = run.Scene != _editScene || !Editing;
+        if (!Editing)
+        {
+            // The pictures come from the scene view, which shows another scene now or one in motion.
+            CancelReflectionBake("Play or another task stopped the bake. Bake again when you are back to editing.");
+            return;
+        }
+        var changed = run.Scene != _editScene;
         if (!changed && run.Progress < 1) return;
         if (changed || run.Snapshot != SceneSerializer.Save(_editScene))
         {
