@@ -45,17 +45,17 @@ internal sealed partial class EditorApp
             switch (SculptBrush)
             {
                 case TerrainBrushMode.Raise or TerrainBrushMode.Lower:
-                    EditorWidgets.DragFloat("Metres per second", ref _sculptSpeed, 0.05f, 0, 1000);
+                    EditorWidgets.DragFloat("Metres per second", ref _sculptSpeed, 0.05f, 0, 1000, flags: ImGuiSliderFlags.AlwaysClamp);
                     ImGui.TextWrapped("Hold left mouse. Ctrl does the opposite, Shift smooths.");
                     break;
                 case TerrainBrushMode.Noise:
-                    EditorWidgets.DragFloat("Metres per second", ref _sculptSpeed, 0.05f, 0, 1000);
-                    EditorWidgets.DragFloat("Noise scale (m)", ref _noiseScale, 0.1f, 0.01f, 10000);
+                    EditorWidgets.DragFloat("Metres per second", ref _sculptSpeed, 0.05f, 0, 1000, flags: ImGuiSliderFlags.AlwaysClamp);
+                    EditorWidgets.DragFloat("Noise scale (m)", ref _noiseScale, 0.1f, 0.01f, 10000, flags: ImGuiSliderFlags.AlwaysClamp);
                     EditorWidgets.InputInt("Noise seed", ref _noiseSeed);
                     ImGui.TextWrapped("Hold left mouse. Shift smooths.");
                     break;
                 case TerrainBrushMode.SetHeight:
-                    EditorWidgets.DragFloat("Height (m)", ref _sculptHeight, 0.05f, -100000, 100000);
+                    EditorWidgets.DragFloat("Height (m)", ref _sculptHeight, 0.05f, -100000, 100000, flags: ImGuiSliderFlags.AlwaysClamp);
                     ImGui.TextWrapped("Hold left mouse. Ctrl+click takes the height under the pointer, Shift smooths.");
                     break;
                 case TerrainBrushMode.Flatten:
@@ -67,8 +67,8 @@ internal sealed partial class EditorApp
                 case TerrainBrushMode.Stamp:
                     PickAsset("Stamp image", "None", ref _stampImage,
                         _assetFiles.Where(key => key.EndsWith(".raw", StringComparison.OrdinalIgnoreCase) || key.EndsWith(".png", StringComparison.OrdinalIgnoreCase)));
-                    EditorWidgets.DragFloat("Stamp height (m)", ref _stampHeight, 0.05f, -10000, 10000);
-                    EditorWidgets.DragFloat("Stamp rotation (°)", ref _stampRotation, 1, -360, 360);
+                    EditorWidgets.DragFloat("Stamp height (m)", ref _stampHeight, 0.05f, -10000, 10000, flags: ImGuiSliderFlags.AlwaysClamp);
+                    EditorWidgets.DragFloat("Stamp rotation (°)", ref _stampRotation, 1, -360, 360, flags: ImGuiSliderFlags.AlwaysClamp);
                     ImGui.TextWrapped("Each click stamps once.");
                     break;
                 default:
@@ -90,7 +90,7 @@ internal sealed partial class EditorApp
             var samples = _resizeSamples > 0 ? _resizeSamples : Renderer.Terrain?.Heightfield.Samples ?? current.Samples;
             var size = _resizeSize > 0 ? _resizeSize : current.Size;
             if (EditorWidgets.InputInt("New samples", ref samples)) _resizeSamples = samples;
-            if (EditorWidgets.DragFloat("New size (m)", ref size, 1, 1, 100000)) _resizeSize = size;
+            if (EditorWidgets.DragFloat("New size (m)", ref size, 1, 1, 100000, flags: ImGuiSliderFlags.AlwaysClamp)) _resizeSize = size;
             EditorWidgets.CheckProperty("Keep the ground in place", ref _keepGround);
             ImGui.SetItemTooltip("Cuts the ground off or carries its edge on. Off, the landscape stretches with the size.");
             if (EditorWidgets.Action("Resize")) Try(() =>

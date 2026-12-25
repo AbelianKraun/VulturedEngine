@@ -135,23 +135,24 @@ internal sealed partial class EditorApp
     {
         var (name, opacity, blend) = (layer.Name, layer.Opacity, layer.Blend);
         if (CommitText("Name", ref name) && !string.IsNullOrWhiteSpace(name)) layer = layer with { Name = name.Trim() };
-        EditorWidgets.DragFloat("Opacity", ref opacity, 0.01f, 0, 1);
+        EditorWidgets.DragFloat("Opacity", ref opacity, 0.01f, 0, 1, flags: ImGuiSliderFlags.AlwaysClamp);
         EnumCombo("Blend", ref blend);
         ImGui.SetItemTooltip("Add raises and lowers what lies below. Max only lifts it, Min only cuts it, and Replace takes this layer's height.");
         layer = layer with { Opacity = opacity, Blend = blend };
         if (layer.Noise is { } noise)
         {
             var (amount, scale, seed, level, center, whole, radius, falloff) = (noise.Amount, noise.Scale, noise.Seed, noise.Level, noise.Center, noise.Radius is null, noise.Radius ?? 50, noise.Falloff);
-            EditorWidgets.DragFloat("Amount (m)", ref amount, 0.05f, -10000, 10000);
-            EditorWidgets.DragFloat("Hill distance (m)", ref scale, 0.1f, 0.01f, 100000);
+            EditorWidgets.DragFloat("Amount (m)", ref amount, 0.05f, -10000, 10000, flags: ImGuiSliderFlags.AlwaysClamp);
+            EditorWidgets.DragFloat("Hill distance (m)", ref scale, 0.1f, 0.01f, 100000, flags: ImGuiSliderFlags.AlwaysClamp);
             EditorWidgets.InputInt("Seed", ref seed);
-            if (blend != TerrainLayerBlend.Add) EditorWidgets.DragFloat("Level (m)", ref level, 0.1f, -100000, 100000);
+            if (blend != TerrainLayerBlend.Add) EditorWidgets.DragFloat("Level (m)", ref level, 0.1f, -100000, 100000, flags: ImGuiSliderFlags.AlwaysClamp);
             EditorWidgets.CheckProperty("Whole terrain", ref whole);
             if (!whole)
             {
                 EditorWidgets.DragFloat2("Center (X, Z)", ref center, 0.2f);
-                EditorWidgets.DragFloat("Radius (m)", ref radius, 0.2f, 0.01f, 100000);
-                EditorWidgets.DragFloat("Falloff", ref falloff, 0.01f, 0, 1);
+                center = Vector2.Clamp(center, new(-100000), new(100000));
+                EditorWidgets.DragFloat("Radius (m)", ref radius, 0.2f, 0.01f, 100000, flags: ImGuiSliderFlags.AlwaysClamp);
+                EditorWidgets.DragFloat("Falloff", ref falloff, 0.01f, 0, 1, flags: ImGuiSliderFlags.AlwaysClamp);
             }
             return layer with { Noise = noise with { Amount = amount, Scale = scale, Seed = seed, Level = level, Center = center, Radius = whole ? null : radius, Falloff = falloff } };
         }
@@ -161,11 +162,12 @@ internal sealed partial class EditorApp
             var (center, size, height, rotation, falloff, level) = (stamp.Center, stamp.Size, stamp.Height, stamp.RotationDegrees, stamp.Falloff, stamp.Level);
             PickAsset("Image", null, ref image!, _assetFiles.Where(key => key.EndsWith(".raw", StringComparison.OrdinalIgnoreCase) || key.EndsWith(".png", StringComparison.OrdinalIgnoreCase)));
             EditorWidgets.DragFloat2("Center (X, Z)", ref center, 0.2f);
-            EditorWidgets.DragFloat("Size (m)", ref size, 0.2f, 0.01f, 100000);
-            EditorWidgets.DragFloat("Height (m)", ref height, 0.05f, -10000, 10000);
-            EditorWidgets.DragFloat("Rotation (°)", ref rotation, 1, -360, 360);
-            EditorWidgets.DragFloat("Falloff", ref falloff, 0.01f, 0, 1);
-            if (blend != TerrainLayerBlend.Add) EditorWidgets.DragFloat("Level (m)", ref level, 0.1f, -100000, 100000);
+            center = Vector2.Clamp(center, new(-100000), new(100000));
+            EditorWidgets.DragFloat("Size (m)", ref size, 0.2f, 0.01f, 100000, flags: ImGuiSliderFlags.AlwaysClamp);
+            EditorWidgets.DragFloat("Height (m)", ref height, 0.05f, -10000, 10000, flags: ImGuiSliderFlags.AlwaysClamp);
+            EditorWidgets.DragFloat("Rotation (°)", ref rotation, 1, -360, 360, flags: ImGuiSliderFlags.AlwaysClamp);
+            EditorWidgets.DragFloat("Falloff", ref falloff, 0.01f, 0, 1, flags: ImGuiSliderFlags.AlwaysClamp);
+            if (blend != TerrainLayerBlend.Add) EditorWidgets.DragFloat("Level (m)", ref level, 0.1f, -100000, 100000, flags: ImGuiSliderFlags.AlwaysClamp);
             return layer with { Stamp = stamp with { Image = image ?? stamp.Image, Center = center, Size = size, Height = height, RotationDegrees = rotation, Falloff = falloff, Level = level } };
         }
         if (layer.Spline is not { } spline)
@@ -185,22 +187,22 @@ internal sealed partial class EditorApp
         else if (EditorWidgets.Action("Select the spline")) _selection.Replace(node.Id);
         var river = spline.Kind == TerrainSplineKind.River;
         var (shoulder, fade, depth, bank) = (spline.Shoulder, spline.Falloff, spline.Depth, spline.Bank);
-        EditorWidgets.DragFloat(river ? "Bank slope (m)" : "Shoulder (m)", ref shoulder, 0.05f, 0, 1000);
-        EditorWidgets.DragFloat("Falloff (m)", ref fade, 0.1f, 0, 1000);
-        EditorWidgets.DragFloat(river ? "Depth (m)" : "Below the road (m)", ref depth, 0.02f, -1000, 1000);
-        if (river) EditorWidgets.DragFloat("Bank height (m)", ref bank, 0.02f, 0, 1000);
+        EditorWidgets.DragFloat(river ? "Bank slope (m)" : "Shoulder (m)", ref shoulder, 0.05f, 0, 1000, flags: ImGuiSliderFlags.AlwaysClamp);
+        EditorWidgets.DragFloat("Falloff (m)", ref fade, 0.1f, 0, 1000, flags: ImGuiSliderFlags.AlwaysClamp);
+        EditorWidgets.DragFloat(river ? "Depth (m)" : "Below the road (m)", ref depth, 0.02f, -1000, 1000, flags: ImGuiSliderFlags.AlwaysClamp);
+        if (river) EditorWidgets.DragFloat("Bank height (m)", ref bank, 0.02f, 0, 1000, flags: ImGuiSliderFlags.AlwaysClamp);
         var paints = spline.Layer is not null;
         var (material, strength, margin) = (spline.Layer ?? 0, spline.Strength, spline.PaintMargin);
         EditorWidgets.CheckProperty("Paint the ground", ref paints);
         if (paints)
         {
             LayerCombo("Paint with", ref material, settings);
-            EditorWidgets.DragFloat("Paint strength", ref strength, 0.01f, 0, 1);
-            EditorWidgets.DragFloat("Paint margin (m)", ref margin, 0.05f, 0, 1000);
+            EditorWidgets.DragFloat("Paint strength", ref strength, 0.01f, 0, 1, flags: ImGuiSliderFlags.AlwaysClamp);
+            EditorWidgets.DragFloat("Paint margin (m)", ref margin, 0.05f, 0, 1000, flags: ImGuiSliderFlags.AlwaysClamp);
         }
         var (clear, clearMargin) = (spline.ClearFoliage, spline.ClearMargin);
         EditorWidgets.CheckProperty("Clear foliage", ref clear);
-        if (clear) EditorWidgets.DragFloat("Clear margin (m)", ref clearMargin, 0.05f, 0, 1000);
+        if (clear) EditorWidgets.DragFloat("Clear margin (m)", ref clearMargin, 0.05f, 0, 1000, flags: ImGuiSliderFlags.AlwaysClamp);
         return layer with
         {
             Spline = spline with

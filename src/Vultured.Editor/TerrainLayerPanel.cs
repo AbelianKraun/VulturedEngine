@@ -125,11 +125,11 @@ internal sealed partial class EditorApp
         EditorWidgets.Section(EditorIcon.Image, "Terrain brush");
         if (EditorWidgets.CheckProperty("Paint with left mouse", ref _terrainPaint) && _terrainPaint) (_texturePaintEnabled, _tileTool) = (false, null);
         LayerCombo("Paint layer", ref _paintLayer, current);
-        EditorWidgets.DragFloat("Brush radius (m)", ref _brushRadius, 0.1f, 0.01f, 1000);
+        EditorWidgets.DragFloat("Brush radius (m)", ref _brushRadius, 0.1f, 0.01f, 1000, flags: ImGuiSliderFlags.AlwaysClamp);
         if (!_holeMode)
         {
-            EditorWidgets.DragFloat("Brush strength", ref _brushStrength, 0.01f, 0, 1);
-            EditorWidgets.DragFloat("Brush falloff", ref _brushFalloff, 0.01f, 0, 1);
+            EditorWidgets.DragFloat("Brush strength", ref _brushStrength, 0.01f, 0, 1, flags: ImGuiSliderFlags.AlwaysClamp);
+            EditorWidgets.DragFloat("Brush falloff", ref _brushFalloff, 0.01f, 0, 1, flags: ImGuiSliderFlags.AlwaysClamp);
         }
         if (EditorWidgets.CheckProperty("Cut holes", ref _holeMode) && _holeMode) (_scatterMode, _sculptMode) = (false, false);
         if (!_holeMode && current.Holes is null) return;

@@ -38,9 +38,9 @@ internal sealed partial class EditorApp
         if (EditorWidgets.CheckProperty("Paint texture in viewport", ref _texturePaintEnabled) && _texturePaintEnabled) (_terrainPaint, _tileTool) = (false, null);
         EditorWidgets.ColorEdit4("Brush color", ref _textureColor);
         EnumCombo("Blend", ref _textureBlend);
-        EditorWidgets.DragFloat("Radius in texels", ref _textureRadius, 0.25f, 1, settings.Resolution);
-        EditorWidgets.DragFloat("Hardness", ref _textureHardness, 0.01f, 0, 1);
-        EditorWidgets.DragFloat("Opacity", ref _textureOpacity, 0.01f, 0, 1);
+        EditorWidgets.DragFloat("Radius in texels", ref _textureRadius, 0.25f, 1, settings.Resolution, flags: ImGuiSliderFlags.AlwaysClamp);
+        EditorWidgets.DragFloat("Hardness", ref _textureHardness, 0.01f, 0, 1, flags: ImGuiSliderFlags.AlwaysClamp);
+        EditorWidgets.DragFloat("Opacity", ref _textureOpacity, 0.01f, 0, 1, flags: ImGuiSliderFlags.AlwaysClamp);
         if (settings.Strokes is { Length: > 0 } && EditorWidgets.Action("Clear texture strokes", EditorTone.Danger))
             Try(() => MutateNode($"Clear texture strokes on {node.Name}", node, () =>
             {

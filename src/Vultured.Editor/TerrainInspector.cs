@@ -209,11 +209,11 @@ internal sealed partial class EditorApp
             var brush = current.Scatter ?? new ScatterBrush();
             var (scatterSeed, spacing, density, slope, minScale, maxScale, align) = brush;
             EditorWidgets.InputInt("Scatter seed", ref scatterSeed);
-            EditorWidgets.DragFloat("Plant spacing (m)", ref spacing, 0.1f, 0.1f, 1000);
-            EditorWidgets.DragFloat("Scatter density", ref density, 0.01f, 0, 1);
-            EditorWidgets.DragFloat("Maximum slope (°)", ref slope, 0.5f, 0, 90);
-            EditorWidgets.DragFloat("Minimum scale", ref minScale, 0.01f, 0.01f, 100);
-            EditorWidgets.DragFloat("Maximum scale", ref maxScale, 0.01f, minScale, 100);
+            EditorWidgets.DragFloat("Plant spacing (m)", ref spacing, 0.1f, 0.1f, 1000, flags: ImGuiSliderFlags.AlwaysClamp);
+            EditorWidgets.DragFloat("Scatter density", ref density, 0.01f, 0, 1, flags: ImGuiSliderFlags.AlwaysClamp);
+            EditorWidgets.DragFloat("Maximum slope (°)", ref slope, 0.5f, 0, 90, flags: ImGuiSliderFlags.AlwaysClamp);
+            EditorWidgets.DragFloat("Minimum scale", ref minScale, 0.01f, 0.01f, 100, flags: ImGuiSliderFlags.AlwaysClamp);
+            EditorWidgets.DragFloat("Maximum scale", ref maxScale, 0.01f, minScale, 100, flags: ImGuiSliderFlags.AlwaysClamp);
             EditorWidgets.CheckProperty("Align to terrain normal", ref align);
             var revised = new ScatterBrush(scatterSeed, spacing, density, slope, minScale, Math.Max(minScale, maxScale), align);
             if (revised != brush) Try(() => MutateSettings("Scatter settings", () =>

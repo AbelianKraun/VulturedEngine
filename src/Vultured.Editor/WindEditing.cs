@@ -17,12 +17,12 @@ internal sealed partial class EditorApp
         ImGui.SetItemTooltip("Moves clouds, grass, plants and whatever follows the wind. Weather replaces it while the scene has weather.");
         var settings = _editScene.Wind.Settings;
         var gustiness = settings.Gustiness;
-        DragEdit("Wind gustiness", EditorWidgets.DragFloat("Gustiness", ref gustiness, 0.005f, 0, 1), () => Set(s => s with { Gustiness = gustiness }));
+        DragEdit("Wind gustiness", EditorWidgets.DragFloat("Gustiness", ref gustiness, 0.005f, 0, 1, flags: ImGuiSliderFlags.AlwaysClamp), () => Set(s => s with { Gustiness = gustiness }));
         ImGui.SetItemTooltip("How far gusts raise and lower the speed, as a share of it.");
         var frequency = settings.GustFrequency;
-        DragEdit("Wind gust frequency", EditorWidgets.DragFloat("Gusts per second", ref frequency, 0.01f, 0, 10), () => Set(s => s with { GustFrequency = frequency }));
+        DragEdit("Wind gust frequency", EditorWidgets.DragFloat("Gusts per second", ref frequency, 0.01f, 0, 10, flags: ImGuiSliderFlags.AlwaysClamp), () => Set(s => s with { GustFrequency = frequency }));
         var turbulence = settings.Turbulence;
-        DragEdit("Wind turbulence", EditorWidgets.DragFloat("Turbulence", ref turbulence, 0.005f, 0, 2), () => Set(s => s with { Turbulence = turbulence }));
+        DragEdit("Wind turbulence", EditorWidgets.DragFloat("Turbulence", ref turbulence, 0.005f, 0, 2, flags: ImGuiSliderFlags.AlwaysClamp), () => Set(s => s with { Turbulence = turbulence }));
         ImGui.SetItemTooltip("Speed of the eddies in every direction, as a share of the wind's speed.");
         if (EditorWidgets.CheckProperty("Show wind arrows", ref _showWind)) ShowWind(_editScene);
         ImGui.TextWrapped("Add a Wind zone component to a node for a fan, a blast or a whirlwind.");
