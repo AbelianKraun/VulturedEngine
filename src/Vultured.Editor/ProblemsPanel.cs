@@ -19,6 +19,11 @@ internal sealed partial class EditorApp
     private long _problemVersion = -1;
     private object? _expandedProblem;
 
+    /// <summary>A line of the list, with what is costly to work out on every frame.</summary>
+    private sealed record ProblemRow(Problem Problem, object Identity, string Text, string Place);
+    private (long Version, bool Errors, bool Warnings, string Search) _problemView = (-1, false, false, "");
+    private (ProblemSource Source, ProblemRow[] Rows)[] _problemGroups = [];
+
     // The file follows the list, and the list takes over what the command line or a player run writes to the file.
     private long _savedProblems;
     private DateTime _problemStamp;
@@ -176,14 +181,27 @@ internal sealed partial class EditorApp
             DrawProblemToolbar();
             ImGui.Separator();
             ImGui.BeginChild("##problemRows");
-            var shown = ProblemItems().Where(Shows).ToArray();
-            if (shown.Length == 0)
-                EditorWidgets.EmptyState(_problemItems.Length == 0 ? "No problems found." : "No problems match these filters.");
-            foreach (var group in shown.GroupBy(problem => problem.Source))
+            var items = ProblemItems();
+            var view = (_problemVersion, _problemErrors, _problemWarnings, _problemSearch);
+            if (view != _problemView)
+            {
+                _problemView = view;
+                _problemGroups = [.. items.Where(Shows).GroupBy(problem => problem.Source).Select(group => (group.Key, group.Select(Row).ToArray()))];
+            }
+            if (_problemGroups.Length == 0)
+                EditorWidgets.EmptyState(items.Length == 0 ? "No problems found." : "No problems match these filters.");
+            foreach (var (source, rows) in _problemGroups)
             {
                 ImGui.SetNextItemOpen(true, ImGuiCond.Once);
-                if (!EditorWidgets.TreeSection(Icon(group.Key), $"{Title(group.Key)} ({group.Count()})###{group.Key}")) continue;
-                foreach (var problem in group) DrawProblem(problem);
+                if (!EditorWidgets.TreeSection(Icon(source), $"{Title(source)} ({rows.Length})###{source}")) continue;
+                // The open row is higher than the others.
+                var open = _expandedProblem is null ? -1 : Array.FindIndex(rows, row => row.Identity.Equals(_expandedProblem));
+                EditorWidgets.VisibleRows(open < 0 ? rows.Length : open, -1, index => DrawProblem(rows[index], expanded: false));
+                if (open >= 0)
+                {
+                    DrawProblem(rows[open], expanded: true);
+                    EditorWidgets.VisibleRows(rows.Length - open - 1, -1, index => DrawProblem(rows[open + 1 + index], expanded: false));
+                }
                 ImGui.TreePop();
             }
             ImGui.EndChild();
@@ -193,6 +211,9 @@ internal sealed partial class EditorApp
         bool Shows(Problem problem) => (problem.Level >= LogLevel.Error ? _problemErrors : _problemWarnings)
             && (TextFilter.Matches(problem.Message, _problemSearch) || TextFilter.Matches(problem.Place, _problemSearch)
                 || TextFilter.Matches(problem.Code ?? "", _problemSearch));
+
+        static ProblemRow Row(Problem problem) => new(problem, problem.Identity, DisplayName((problem.Code is null ? "" : problem.Code + "  ")
+            + problem.Message.Split('\n')[0].TrimEnd('\r') + (problem.Count > 1 ? $"  ({problem.Count})" : "") + (problem.BlocksPlay ? "  (blocks Play)" : "")), DisplayName(problem.Place));
 
         static string Title(ProblemSource source) => source switch
         {
@@ -233,18 +254,14 @@ internal sealed partial class EditorApp
         EditorWidgets.Search("##problemSearch", "Search problems", ref _problemSearch, 256);
     }
 
-    private void DrawProblem(Problem problem)
+    private void DrawProblem(ProblemRow row, bool expanded)
     {
-        var identity = problem.Identity;
+        var (problem, identity, text, place) = row;
         ImGui.PushID(identity.GetHashCode());
-        var expanded = identity.Equals(_expandedProblem);
-        var text = (problem.Code is null ? "" : problem.Code + "  ") + problem.Message.Split('\n')[0].TrimEnd('\r')
-            + (problem.Count > 1 ? $"  ({problem.Count})" : "") + (problem.BlocksPlay ? "  (blocks Play)" : "");
-        var place = DisplayName(problem.Place);
         var width = ImGui.GetContentRegionAvail().X;
         var placeWidth = MathF.Min(ImGui.CalcTextSize(place).X, width * .45f);
         ImGui.PushStyleColor(ImGuiCol.Text, problem.Level >= LogLevel.Error ? Error : Warning);
-        var label = EditorWidgets.FitLabel(EditorWidgets.Label(problem.Level >= LogLevel.Error ? EditorIcon.CircleX : EditorIcon.TriangleAlert, DisplayName(text)),
+        var label = EditorWidgets.FitLabel(EditorWidgets.Label(problem.Level >= LogLevel.Error ? EditorIcon.CircleX : EditorIcon.TriangleAlert, text),
             width - placeWidth - 16 * Scale);
         var start = ImGui.GetCursorScreenPos();
         var clicked = EditorWidgets.SelectionRow(label + "###row", expanded);
@@ -282,6 +299,12 @@ internal sealed partial class EditorApp
         if (problem.NodeId is not null && (problem.Source == ProblemSource.Reported || problem.File is null)) SelectProblemNode(problem);
         else if (problem.Asset is { } dialogue && ProjectAssets.IsDialogue(dialogue) && _assetFiles.Contains(dialogue)) OpenDialogue(dialogue, problem.Line);
         else if (problem.Asset is { } graph && ProjectAssets.IsGraph(graph) && _assetFiles.Contains(graph)) OpenLogic(graph);
+        else if (problem.Asset is { } controller && ProjectAssets.IsAnimatorController(controller) && _assetFiles.Contains(controller))
+        {
+            // One that cannot be read does not open, so its inspector shows as well.
+            SelectAsset(controller);
+            OpenAnimator(controller);
+        }
         else if (problem.File is { } file) OpenSource(file, problem.Line, problem.Column);
         else if (problem.Asset is { } asset)
         {

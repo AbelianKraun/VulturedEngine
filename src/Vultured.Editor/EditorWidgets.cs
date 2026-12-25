@@ -232,6 +232,18 @@ internal static partial class EditorWidgets
             ImGui.GetColorU32(ImGuiCol.NavCursor));
     }
 
+    /// <summary>Draws the rows of a list that are on screen, and <paramref name="held"/> wherever it is. All rows are as high as the first.</summary>
+    internal static unsafe void VisibleRows(int count, int held, Action<int> draw)
+    {
+        var clipper = new ImGuiListClipperPtr(ImGuiNative.ImGuiListClipper_ImGuiListClipper());
+        clipper.Begin(count);
+        if (held >= 0 && held < count) clipper.IncludeItemByIndex(held);
+        while (clipper.Step())
+            for (var row = clipper.DisplayStart; row < clipper.DisplayEnd; row++) draw(row);
+        clipper.End();
+        clipper.Destroy();
+    }
+
     internal static bool SelectionRow(string label, bool selected = false,
         ImGuiSelectableFlags flags = ImGuiSelectableFlags.None, float height = (float)EditorDensity.Dense)
     {
