@@ -19,7 +19,10 @@ internal sealed partial class EditorApp
     private string? _stampImage;
     private float _stampHeight = 2;
     private float _stampRotation;
+    /// <summary>The stroke of a sculpting brush under way.</summary>
     private TerrainStroke? _terrainStroke;
+    /// <summary>The stroke under way of the brush that paints, cuts holes or scatters. Only one of the two is open at a time.</summary>
+    private BrushStroke? _brushStroke;
     private float _sculptTime;
     private float _flattenHeight;
     private (Vector2 From, Vector2 To)? _ramp;
@@ -126,13 +129,26 @@ internal sealed partial class EditorApp
         return _terrainStroke = new(scene, terrain.Heightfield, () => _graphics.ApplyTerrain(scene), layer);
     }
 
+    /// <summary>The stroke that a touch of the painting, hole or scatter brush belongs to. Another action begins another stroke.</summary>
+    private BrushStroke Touch(string name, bool settingsOnly = true)
+    {
+        if (_brushStroke is { } running && running.Owner == _editScene && running.Name == name) return running;
+        CommitTerrainStroke();
+        var start = Stopwatch.GetTimestamp();
+        _brushStroke = new(_editScene, name, settingsOnly);
+        RecordHistoryTime(start);
+        return _brushStroke;
+    }
+
     /// <summary>Ends the stroke under way, if there is one, with one step in the history.</summary>
     private void CommitTerrainStroke(string? name = null)
     {
-        if (_terrainStroke is not { } stroke) return;
-        _terrainStroke = null;
+        var (sculpted, brushed) = (_terrainStroke, _brushStroke);
+        if (sculpted is null && brushed is null) return;
+        (_terrainStroke, _brushStroke) = (null, null);
         var start = Stopwatch.GetTimestamp();
-        if (stroke.Owner == _editScene) stroke.Record(_history, name ?? $"Sculpt: {SculptModes[_sculptBrush].ToLowerInvariant()}");
+        if (sculpted?.Owner == _editScene) sculpted.Record(_history, name ?? $"Sculpt: {SculptModes[_sculptBrush].ToLowerInvariant()}");
+        if (brushed?.Owner == _editScene) brushed.Record(_history);
         RecordHistoryTime(start);
     }
 

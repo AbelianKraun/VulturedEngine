@@ -148,10 +148,17 @@ internal sealed class LandscapeEditing(ProjectAssets assets)
         foreach (var layer in layers)
         {
             if (layer is null || layer.Id == Guid.Empty || !ids.Add(layer.Id)) throw new ArgumentException("Every terrain edit layer needs an id of its own.");
-            layer.Validate(settings.ActiveLayers.Count);
-            foreach (var brush in layer.Brushes ?? []) CheckBrush(brush, settings.ActiveLayers.Count);
-            if (layer.Stamp is { } stamp) _ = assets.ReadStamp(stamp.Image);
+            ValidateEditLayer(layer, settings.ActiveLayers.Count);
         }
+    }
+
+    /// <summary>Checks one edit layer by itself, for an edit that leaves the others and the order as they are.</summary>
+    /// <param name="before">The layer before the edit. Its image is known to be good and is not read again.</param>
+    public void ValidateEditLayer(TerrainEditLayer layer, int materials, TerrainEditLayer? before = null)
+    {
+        layer.Validate(materials);
+        foreach (var brush in layer.Brushes ?? []) CheckBrush(brush, materials);
+        if (layer.Stamp is { } stamp && stamp.Image != before?.Stamp?.Image) _ = assets.ReadStamp(stamp.Image);
     }
 
     /// <param name="scene">Where the splines of the roads and rivers are.</param>

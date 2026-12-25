@@ -69,16 +69,19 @@ internal sealed partial class EditorApp
         var edited = DrawEditLayer(layer, current);
         ImGui.PopID();
         if (edited != layer && ReferenceEquals(_editScene.Landscape, current))
-            ChangeLayers("Edit terrain layer", TerrainEditLayers.Set(layers, edited), merge: _editLayerDrag);
+            ChangeLayers("Edit terrain layer", TerrainEditLayers.Set(layers, edited), merge: _editLayerDrag, change: (layer, edited));
         _editLayerDrag = ImGui.IsAnyItemActive() && (_editLayerDrag || edited != layer);
     }
 
     private bool _editLayerDrag;
 
-    private void ChangeLayers(string name, TerrainEditLayer[]? layers, bool merge = false) => Try(() => MutateSettings(name, () =>
+    /// <param name="change">The one layer that is another now, when the rest of the stack is as it was. A drag changes it in every frame, so nothing else is checked then.</param>
+    private void ChangeLayers(string name, TerrainEditLayer[]? layers, bool merge = false, (TerrainEditLayer Before, TerrainEditLayer After)? change = null) => Try(() => MutateSettings(name, () =>
     {
         var next = _editScene.Landscape! with { EditLayers = layers };
-        new LandscapeEditing(_assets).Validate(next);
+        var editing = new LandscapeEditing(_assets);
+        if (change is { } one) editing.ValidateEditLayer(one.After, next.ActiveLayers.Count, one.Before);
+        else editing.Validate(next);
         _editScene.Landscape = next;
         _graphics.ApplyTerrain(_editScene);
     }, mergeUndo: merge));

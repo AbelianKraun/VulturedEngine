@@ -330,27 +330,33 @@ internal sealed partial class EditorApp
             if (_scatterMode)
             {
                 var erase = ImGui.GetIO().KeyCtrl;
-                Try(() => Mutate(erase ? "Erase scatter" : "Paint scatter", () =>
+                Try(() =>
                 {
-                    if (erase) _editScene.EraseScatter(point, _brushRadius, _scatterSource);
-                    else
+                    Touch(erase ? "Erase scatter" : "Paint scatter", settingsOnly: false);
+                    if (erase)
                     {
-                        Func<Node> create = ProjectAssets.IsPrefab(_scatterSource) ? _project.Prefabs.InstanceFactory(_scatterSource)
-                            : () => new(_scatterSource) { Components = new() { MeshRenderer = new() { Mesh = "builtin:" + _scatterSource } } };
-                        _editScene.PaintScatter(terrain.Heightfield, point, _brushRadius, _scatterSource, create);
+                        _editScene.EraseScatter(point, _brushRadius, _scatterSource);
+                        return;
                     }
-                    _graphics.Bind(_editScene);
-                }, mergeUndo: _lastPaint is not null));
+                    Func<Node> create = ProjectAssets.IsPrefab(_scatterSource) ? _project.Prefabs.InstanceFactory(_scatterSource)
+                        : () => new(_scatterSource) { Components = new() { MeshRenderer = new() { Mesh = "builtin:" + _scatterSource } } };
+                    var placed = _editScene.PaintScatter(terrain.Heightfield, point, _brushRadius, _scatterSource, create);
+                    try { _graphics.Bind(_editScene); }
+                    catch
+                    {
+                        foreach (var node in placed) _editScene.Root.Remove(node);
+                        throw;
+                    }
+                });
                 _lastPaint = point;
                 return true;
             }
             var brush = new LandscapeBrush(_paintLayer, point, _brushRadius, _brushStrength, _brushFalloff);
-            Try(() => MutateSettings("Paint terrain", () =>
+            Try(() =>
             {
                 LandscapeEditing.CheckBrush(brush, settings.ActiveLayers.Count);
-                _editScene.Landscape = TerrainPathEditing.Painted(settings, ActiveEditLayer(settings), brush);
-                _graphics.ApplyTerrain(_editScene);
-            }, mergeUndo: _lastPaint is not null));
+                Touch("Paint terrain").Apply(TerrainPathEditing.Painted(settings, ActiveEditLayer(settings), brush), () => _graphics.ApplyTerrain(_editScene));
+            });
             _lastPaint = point;
         }
         return true;

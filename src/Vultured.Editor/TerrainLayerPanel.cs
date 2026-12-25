@@ -149,12 +149,11 @@ internal sealed partial class EditorApp
     private void StrokeHole(LandscapeSettings settings, Vector2 point)
     {
         var hole = new LandscapeHole(point, _brushRadius, ImGui.GetIO().KeyCtrl, _squareHole);
-        Try(() => MutateSettings(hole.Fill ? "Fill terrain hole" : "Cut terrain hole", () =>
+        Try(() =>
         {
             LandscapeEditing.CheckHole(hole);
-            _editScene.Landscape = settings with { Holes = [.. settings.Holes ?? [], hole] };
-            _graphics.ApplyTerrain(_editScene);
-        }, mergeUndo: _lastPaint is not null));
+            Touch(hole.Fill ? "Fill terrain hole" : "Cut terrain hole").Apply(settings with { Holes = [.. settings.Holes ?? [], hole] }, () => _graphics.ApplyTerrain(_editScene));
+        });
         _lastPaint = point;
     }
 }
