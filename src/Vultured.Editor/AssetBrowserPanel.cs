@@ -1022,6 +1022,7 @@ internal sealed partial class EditorApp
             {
                 _problems.Replace(ProblemOrigin.Import, finished.GetAwaiter().GetResult());
                 _scanProject = true;
+                _files.Retry();
                 // A save of the editor has shown its file already.
                 if (AssetState() != _boundAssets) RefreshAssetResources();
             });

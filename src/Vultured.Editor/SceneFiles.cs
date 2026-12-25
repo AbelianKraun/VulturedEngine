@@ -4,7 +4,10 @@ namespace Vultured.Editor;
 internal sealed class SceneFiles(Workspace project)
 {
     private readonly Dictionary<string, (DateTime Written, long Length, string Revision)> _known = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, string> _unreadable = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Failure> _unreadable = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <param name="Waits">Whether nothing changed since that could let the file load.</param>
+    private sealed record Failure(string Revision, string Message, bool Waits);
 
     public bool Exists(string name) => File.Exists(project.ScenePath(name));
 
@@ -20,16 +23,25 @@ internal sealed class SceneFiles(Workspace project)
         return revision;
     }
 
-    /// <summary>Loads a file that changed. After a failure it does nothing until the file changes again, so the failure is told once.</summary>
+    /// <summary>Loads a file that changed. After a failure it does nothing until the file or the assets change, and the same failure is told once.</summary>
     public void Follow(string name, string revision, Action load)
     {
-        if (_unreadable.GetValueOrDefault(name) == revision) return;
+        var last = _unreadable.GetValueOrDefault(name) is { } failure && failure.Revision == revision ? failure : null;
+        if (last is { Waits: true }) return;
         try { load(); }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
-            _unreadable[name] = revision;
-            throw new InvalidDataException($"{name} changed on disk and could not be read: {error.GetBaseException().Message}");
+            var message = $"{name} changed on disk and could not be read: {error.GetBaseException().Message}";
+            _unreadable[name] = new(revision, message, Waits: true);
+            if (message == last?.Message) return;
+            throw new InvalidDataException(message);
         }
         _unreadable.Remove(name);
+    }
+
+    /// <summary>The assets changed, so a scene that named a missing one may load now.</summary>
+    public void Retry()
+    {
+        foreach (var (name, failure) in _unreadable.ToArray()) _unreadable[name] = failure with { Waits = false };
     }
 }

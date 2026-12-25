@@ -559,7 +559,8 @@ internal sealed partial class EditorApp : Application
 
     private void CheckDisk()
     {
-        if (!Editing || _transformDrag is not null || Time.Total < _nextCheck) return;
+        // Loading the scene would drop the stroke that the pointer holds.
+        if (!Editing || _transformDrag is not null || _brushStroke is not null || _terrainStroke is not null || Time.Total < _nextCheck) return;
         _nextCheck = Time.Total + 1;
         Try(() => _projectHeader = _project.Settings);
         Try(() =>

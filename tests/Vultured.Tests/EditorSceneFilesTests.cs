@@ -122,6 +122,37 @@ public sealed class EditorSceneFilesTests : IDisposable
     }
 
     [Fact]
+    public void A_scene_that_names_a_missing_asset_loads_once_the_asset_is_there()
+    {
+        var missing = "one is missing";
+        var loads = 0;
+        void Load()
+        {
+            loads++;
+            if (missing.Length > 0) throw new FileNotFoundException(missing);
+        }
+        void Follow() => _files.Follow("Main", _files.Revision("Main")!, Load);
+
+        Assert.Throws<InvalidDataException>(Follow);
+        Follow();
+        Assert.Equal(1, loads);
+
+        // Another asset came: the scene is tried again, and the same reason is not told again.
+        _files.Retry();
+        Follow();
+        Follow();
+        Assert.Equal(2, loads);
+        missing = "two is missing";
+        _files.Retry();
+        Assert.Throws<InvalidDataException>(Follow);
+
+        missing = "";
+        _files.Retry();
+        Follow();
+        Assert.Equal(4, loads);
+    }
+
+    [Fact]
     public void One_scene_that_cannot_be_saved_does_not_stop_the_others()
     {
         var tried = new List<string>();
