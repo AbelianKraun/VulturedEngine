@@ -26,7 +26,7 @@ internal readonly record struct NodeBox(Vector2 Position, string Title)
 }
 
 /// <summary>
-/// The boxes and arrows shared by the Animator window and the Logic graph window: the view that pans and zooms, what the pointer
+/// The boxes and arrows shared by the Animator, the Logic graph and the Dialogue window: the view that pans and zooms, what the pointer
 /// is over, and the drawing. Places are in points of the canvas, which the zoom and the scale of the editor turn into pixels.
 /// </summary>
 internal sealed class NodeCanvas
@@ -50,7 +50,14 @@ internal sealed class NodeCanvas
     /// <summary>Whether a button pressed on the canvas is still down.</summary>
     public bool Held { get; private set; }
 
-    private float Unit => _zoom * EditorStyle.Scale;
+    /// <summary>The pixels of a point.</summary>
+    public float Unit => _zoom * EditorStyle.Scale;
+    /// <summary>The height of the text of a box.</summary>
+    public float FontSize => ImGui.GetFontSize() * _zoom;
+    /// <summary>The size of the view in points.</summary>
+    public Vector2 View => _size / Unit;
+    /// <summary>What a place is moved by to count from the upper left corner of the view.</summary>
+    public Vector2 Scroll { get => _pan + View / 2; set => _pan = value - View / 2; }
 
     /// <summary>Takes the rest of the window and reads the pointer.</summary>
     public void Begin(EditorPalette palette, IEnumerable<Vector2> boxes)
@@ -154,7 +161,7 @@ internal sealed class NodeCanvas
         return draw;
     }
 
-    private Vector2 OnScreen(Vector2 point) => _origin + _size / 2 + (point + _pan) * Unit;
+    public Vector2 OnScreen(Vector2 point) => _origin + _size / 2 + (point + _pan) * Unit;
 
     public void DrawArrow(ImDrawListPtr draw, NodeArrow arrow, uint color, float width, float? progress = null)
     {

@@ -151,7 +151,7 @@ The first press of any key, button or the screen shows a **Skip** button. Then *
 
 **View → Dialogue**, or a double-click on the file, opens the graph. Drag from the dot of a choice or a jump to a node to link it, and onto empty space to add a node there. The panel on the right edits speakers, variables and steps. **Text** shows the same file as text. Changes save by themselves and can be undone.
 
-During Play the current node and line are highlighted, and the graph follows the talk.
+The wheel zooms and a drag on empty space moves the view, as in the Animator and Logic graph windows. During Play the current node and line are highlighted, and the graph follows the talk.
 
 The Problems list reports links to missing nodes, unknown speakers and variables, missing voices and lines it cannot read, with the line of the file. It also names components and cutscene steps that point to a missing node or camera.
 
