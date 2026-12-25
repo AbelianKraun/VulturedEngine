@@ -79,6 +79,23 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 - Nothing of the template runs while the project is created. The editor says that the scripts are untrusted code before it opens and compiles them, and refuses links, names that clash on Windows or macOS, paths that leave the template's folder, and templates over 20,000 files or 2 GB.
 - `init` takes the address in `--template`, with `--ref` and `--folder`. The CLI and MCP `project_create` takes `ref` and `folder`, and `template_source_add`, `template_source_refresh` and `template_source_remove` are new.
 
+### Editor fixes
+- The editor no longer closes when a project name holds a percent sign, when you select a UI widget or a water body, or when a material gets a number that a file cannot hold.
+- **Saving.** **Ctrl+S** works while you type in a field and saves what you typed. **Save all** and closing name the scenes that could not be saved. A scene whose file was deleted counts as unsaved. A damaged preferences file is kept as `.bak`, and the layout survives a crash.
+- **Files that change on disk.** A scene that another program broke is reported once and read again when it or a missing asset arrives. The Project page, dialogues, logic graphs, animator controllers and sprite rigs keep both your edits and those of another program: the project merges them by name, and in the other windows **Undo** brings yours back.
+- **Undo.** Each drag of a setting is its own step, tone mapping can be undone, and **Ctrl+Z** in the Animator, Logic graph, Dialogue and Rig editor windows goes to that window. A typed name is kept when you click something else.
+- **Scene view.** A camera that was rolled while the view looks along an axis no longer leaves it tilted. The view menus open below their buttons with labels beside the fields. Objects dropped or snapped land on the terrain, a prefab can be dropped into an open prefab, **Esc** takes back the drag of every handle, a click inside the Rect tool selects, and the axis cross works during Play.
+- **Inspector.** It scrolls to a component you add. A rotation can go past 90 degrees, a tiny negative number reads 0, drafts of ragdolls and project settings are not lost when you select something else, and numbers use a point in every language. **Tag** and **Render layers** have the menu to copy, paste and match values.
+- **Scripts.** Renaming a script renames its class and constructors, and its type in every saved scene and prefab, from the editor and with `script_move`. The status bar names the file, the line and the object when a compile fails or an exception stops Play.
+- **Assets.** An asset can be renamed to other upper and lower case and moved with its folder, one that cannot be read can still be selected, and changing an image or a buffer imports the models that use it again. The import no longer holds up the editor. Prefabs without a mesh show an icon.
+- **Terrain, bakes and textures.** Undo in the middle of a stroke takes back that stroke, only one brush is active, a bake that ends during Play is kept, and the circle of the texture brush has the size it paints. A new cut of a breakable clears the anchors of every object that shares it.
+- **Sprites.** The slicer and the Rig editor follow changes of their image and ask before they close with edits. Tile layers, missing regions and the start clip of a Sprite animator are handled in the inspector.
+- **Windows.** The console, hierarchy, assets, problems and frame debugger draw only the rows on screen, so long lists stay fast. Windows open the first time where they do not cover the toolbar, and a refused shortcut says why. The Tests panel shows errors above the tests and forgets a test that is gone.
+- **Play, tests and captures.** They start on the quality tier that the project gives desktop players, so reference pictures of your tests can change. A replay follows the rules of Play and no longer gets stuck. Play and the export read each mesh, material and image of a scene once, however many objects use it.
+- **CLI and MCP.** Wrong arguments are named before anything runs. `project_configure` changes all of its fields or none, `session_trim` does not write over a file, `frame_capture` refuses a prefab and picture options without `output`, `logic_nodes` returns an object with `nodes`, `script_move` returns the scripts that still have the old name in `namedIn`, and output is UTF-8.
+- **Export.** Build settings refuse values that cannot be saved before a build starts, and an export that starts with the open scenes keeps the additive scenes of the project.
+- A sprite rig no longer allocates memory each time a node changes elsewhere in the game.
+
 ## v0.2.0 — 2026-12-25
 
 ### Terrain sculpting
