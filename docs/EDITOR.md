@@ -231,6 +231,8 @@ In **Shortcuts**, search by command or key combination. Click an assignment and 
 | **Ctrl+P** | Play / Stop | Global |
 | **Ctrl+Shift+P** | Pause / Resume | Global |
 | **Ctrl+Alt+P** | Step one frame while paused | Global |
+| **Ctrl+Shift+Alt+P** | Step one fixed step while paused | Global |
+| **F8** | Show the game through a free editor camera, or through its own again | Global |
 | **Ctrl+S** / **Ctrl+Z** / **Ctrl+Y** | Save, undo, redo | Global |
 | **Shift+F1** | Release the cursor during Play | Global |
 | **F11** | Full-window game during Play | Global |
@@ -781,9 +783,36 @@ Scripts are `.cs` files in any folder under `Assets/`, and they appear in the **
 
 To attach a script to a node, drag it from the **Assets** panel onto the node in the hierarchy or onto the **Add behaviour** button in the inspector. Alternatively, select the node, press **Add behaviour** in the **C# behaviours** section and choose `Rotate`: the menu lists the compiled types, with a search field, and disables those already on the node. You can also select the script and use **Attach to selection** in the **Asset** tab of the inspector or in the right-click menu. Dragging and **Attach to selection** use the class with the same name as the file, as in Unity. Each behaviour on the node is an accordion like the components: the class name, and below it the full type and the script file. The **⋯** menu offers **Edit script**, which opens the file in the IDE like double-clicking in the **Assets** panel, and **Remove behaviour**, which **Undo** reverts like **Remove component**. Double-clicking the header also opens the script. The editor finds the file from the class name; if no file under `Assets/` has that name, **Edit script** stays disabled. The collapsed or expanded state belongs to the type and applies to all nodes as long as the editor stays open. From a script or from MCP, `script_bind` with `attached: false` removes a behaviour with the same operation. **Compile**, at the bottom of the **Add behaviour** menu and in a script's **Asset** tab, shows the compilation errors or updates the available types. The editor also compiles when you save, rename or delete a C# file under `Assets/`. Changes to the other files in `Assets/` do not start a compilation. Turn off **Compile C# on save** in **Preferences** to compile only on demand. Errors and results appear in the console.
 
-Press **Play** or **Ctrl+P** to compile the sources and start a copy of the scene. The editor camera appears in **Scene**, and the game camera and its interface appear in **App**. Drag the divider to resize the two views. Click **App** to give focus to the game. A game can capture the cursor only while **App** has focus. Press **Shift+F1** to release the cursor and return to the editor interface without stopping Play. Scripts cannot intercept this key. Click **App** again to give the cursor back to the game. While the game holds the cursor, the status bar reminds you of the key, and a click outside **App** stays with the game. **Stop** always gives the normal cursor back to the editor, whatever the script asked for. You can change the key in **Preferences → Shortcuts → Release cursor**. **Pause** or **Ctrl+Shift+P** suspends the simulation. While paused, **Step** or **Ctrl+Alt+P** runs one 1/60 s frame. **Stop** or **Ctrl+P** returns to the scene being edited. The circle beside **Step** records the game: drag in its timeline to look back, go on from an earlier moment, or save the selection as an animation clip. See [Rewind, replay and motion recording](REWIND.md#in-the-editor).
+Press **Play** or **Ctrl+P** to compile the sources and start a copy of the scene. The editor camera appears in **Scene**, and the game camera and its interface appear in **App**. Drag the divider to resize the two views. Click **App** to give focus to the game. A game can capture the cursor only while **App** has focus. Press **Shift+F1** to release the cursor and return to the editor interface without stopping Play. Scripts cannot intercept this key. Click **App** again to give the cursor back to the game. While the game holds the cursor, the status bar reminds you of the key, and a click outside **App** stays with the game. **Stop** always gives the normal cursor back to the editor, whatever the script asked for. You can change the key in **Preferences → Shortcuts → Release cursor**. **Pause** or **Ctrl+Shift+P** suspends the simulation. While paused, **Step** or **Ctrl+Alt+P** runs one 1/60 s frame, and **Step fixed** or **Ctrl+Shift+Alt+P** runs one step of physics and `FixedUpdate`. **Stop** or **Ctrl+P** returns to the scene being edited. The circle beside **Step** records the game: drag in its timeline to look back, go on from an earlier moment, or save the selection as an animation clip. See [Rewind, replay and motion recording](REWIND.md#in-the-editor).
 
-Press **F11**, or the button to the right of **Step**, to make **App** fill the whole editor window during Play: the panels disappear and the **Scene** view is not drawn. The game receives keyboard, mouse and cursor capture as in **App**; **Shift+F1** releases the cursor here too. To return to the layout, press **F11** again or the button at the top right, which appears when the pointer is free and near the top edge. **Esc** stays with the game. **Stop** always exits full-window mode. You can change the key in **Preferences → Shortcuts → Game fullscreen**. To have the game on the whole monitor, maximize the editor window.
+### Tune the running game
+
+During Play, **Hierarchy** and **Inspector** show the running scene, with the nodes that scripts spawned and the values the game has right now. What you change applies to the game at once: transforms, with the fields or the gizmo, components, script fields, lights, and the environment, rendering and post-processing in the **Scene** tab. With several scenes running, choose one in the list at the top of the hierarchy. **Edit material** in a **Mesh renderer** opens the shared material, and every object that uses it follows.
+
+The scene file does not change. The editor remembers what you changed, and a bar marks each field. What the game changed by itself is not in that list. When you press **Stop**, the editor lists your changes with the old and new values:
+
+- Untick the ones you do not want and press **Keep**. They go into the edited scene as one undo step, and you save as usual. **Discard all** drops them.
+- Nodes are found by their ID. A change on a prefab instance becomes an override of that instance.
+- A node that a script spawned is offered whole, as a new node of the scene.
+- Materials are written to their files at once. **Undo** does not bring those back.
+
+To keep a value without the list, right-click the field and choose **Keep after Stop**. **Changes**, above the **App** view, shows the same list during Play: tick a line to keep it. Either way the editor keeps the value you set, not one the game writes later.
+
+Above the **App** view you also find:
+
+- **Time scale**, from 0 to 2. It is the `TimeScale` that scripts see, so a script can still change it.
+- The camera button, or **F8**, which shows **App** through a free camera that starts where the game's camera is. Hold the right button and use **WASD**, **Q** and **E**, as in the scene view. The game goes on with its own camera. Press **F8** again to go back to it.
+
+Limits to know about:
+
+- A script, animation, tween or simulation that writes a value every frame overwrites your edit. Pause first, or change the setting that drives it.
+- Changing the clip, controller or layers of an Animator starts it again.
+- Another custom shader or graph on a material, or other maps than the albedo, show the next time you start Play.
+- To add, delete or move objects in the hierarchy, attach scripts, or edit the terrain, the timeline and the project settings, stop Play.
+
+From the command line, see [Tune a running game](#tune-a-running-game).
+
+Press **F11**, or the button to the right of **Step fixed**, to make **App** fill the whole editor window during Play: the panels disappear and the **Scene** view is not drawn. The game receives keyboard, mouse and cursor capture as in **App**; **Shift+F1** releases the cursor here too. To return to the layout, press **F11** again or the button at the top right, which appears when the pointer is free and near the top edge. **Esc** stays with the game. **Stop** always exits full-window mode. You can change the key in **Preferences → Shortcuts → Game fullscreen**. To have the game on the whole monitor, maximize the editor window.
 
 A behaviour derives from `Vultured.Behaviour` and has a public parameterless constructor. Every callback is optional: `Start()`, `Update(Vultured.Time)`, `Stop()` and those in [Lifecycle, collisions and timers](#lifecycle-collisions-and-timers). Use `Node` to access the object, `Scene` for the running scene and `Input` for keyboard, mouse and controllers through Silk.NET. The runtime loads a new assembly on every Play. To apply a code change during Play, stop and restart the simulation.
 
@@ -970,6 +999,35 @@ To address a node, read its `id` with `scene_inspect`. Pass `expectedRevision` t
 `script_fields` without a scene lists the fields, defaults and limits of every compiled behaviour. In `script_field_set`, `null` resets a field to the script's default, an enum is its name, a node is its `id` and an asset is its path under `Assets/`.
 
 `problems_list` compiles the scripts, checks the saved project and returns the entries of the [Problems panel](#find-and-fix-problems) with their file, line, node, asset and stack trace, plus the number of errors, warnings and entries that block Play. With `{"refresh":false}` it returns what the editor or the last `play` run saw, also while the editor is open. `source` keeps one group, for example `{"source":"Scripts"}`. `problems_clear` empties the list, also in an open editor. `code_editor` shows the chosen code editor, the installed ones and the command that opens a file, and `code_editor_configure '{"editor":"VisualStudioCode"}'` changes it.
+
+### Tune a running game
+
+The `play_` commands talk to the editor that has the project open, so start it first with `edit`. They work from `call` and from MCP.
+
+```powershell
+& $editor call $project play_control '{"action":"start"}'
+& $editor call $project play_inspect
+& $editor call $project play_inspect '{"nodeId":"<id>"}'
+& $editor call $project play_set '{"command":"component_set","arguments":{"nodeId":"<id>","component":"pointLight","settings":{"intensity":12}}}'
+& $editor call $project play_set '{"command":"script_field_set","arguments":{"nodeId":"<id>","type":"MyGame.Rotate","fields":{"Speed":120}}}'
+& $editor call $project play_set '{"command":"material_asset_write","arguments":{"asset":"Red.material.json","settings":{"roughness":0.2}}}'
+& $editor call $project play_control '{"action":"step_fixed"}'
+& $editor call $project play_control '{"action":"resume","timeScale":0.25}'
+& $editor call $project play_changes
+& $editor call $project play_control '{"action":"stop"}'
+& $editor call $project play_apply '{"ids":[1,3],"save":true}'
+```
+
+| Command | What it does |
+| --- | --- |
+| `play_status` | Whether the game runs, its scenes, frame, time scale and camera, and how many changes wait |
+| `play_control` | `action` is `start`, `stop`, `pause`, `resume`, `step` or `step_fixed`. `timeScale`, `freeCamera`, `cameraPosition` and `cameraTarget` work with or without an action. `start` and the steps answer when they are done |
+| `play_inspect` | The nodes of the running scene, or with `nodeId` the current values of one node, script fields too |
+| `play_set` | Runs an edit command on the running scene, with the arguments it has for a file but without `scene`. It takes the commands that change nodes and scene settings, `script_field_set` and `material_asset_write` |
+| `play_changes` | The tracked changes, each with an `id`, its node, path, old and new value |
+| `play_apply` | Keeps the changes in `ids`, or all without `ids`. During Play it pins them. After Stop it writes them to the edited scene and closes the list. An empty list discards them. `save` saves the scenes too |
+
+Add `scene` to `play_inspect` or `play_set` to work on another running scene. The list stays open in the editor until someone answers it there or with `play_apply`, and Play does not start again before that. Without an editor on the project, the commands say so. The connection is a named pipe that only your user on this computer can open.
 
 Start the server with `Vultured.Editor.exe mcp <project-folder>`. Sample configuration for an MCP client that uses `mcpServers`:
 
