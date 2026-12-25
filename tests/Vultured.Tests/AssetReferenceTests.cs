@@ -139,6 +139,44 @@ public sealed class AssetReferenceTests : IDisposable
     }
 
     [Fact]
+    public void Reimport_takes_the_new_version_of_the_files_a_model_names()
+    {
+        var source = ExportTriangle("tri", 1);
+        var key = _assets.ImportFile(source);
+        Assert.Equal(1, Width(key));
+
+        ExportTriangle("tri", 3);
+        _assets.Reimport(key);
+        Assert.Equal(3, Width(key));
+
+        // A version that does not import changes nothing, neither the model nor its buffer.
+        ExportTriangle("tri", 5);
+        File.WriteAllText(source, File.ReadAllText(source).Replace("\"POSITION\": 0", "\"POSITION\": 7"));
+        Assert.ThrowsAny<Exception>(() => _assets.Reimport(key));
+        Assert.Equal(3, Width(key));
+
+        // So does one that validates and fails in the settings of the asset.
+        ExportTriangle("tri", 5);
+        var (model, buffer) = (File.ReadAllBytes(_assets.TextureFile(key)), File.ReadAllBytes(_assets.TextureFile("tri.bin")));
+        var meta = _assets.Metadata(key);
+        Workspace.Write(_assets.TextureFile(key + ".meta"), System.Text.Json.JsonSerializer.Serialize(
+            meta with { Settings = meta.Settings with { Model = new() { Scale = -1 } } }, Workspace.Json));
+        Assert.ThrowsAny<Exception>(() => _assets.Reimport(key));
+        Assert.Equal(model, File.ReadAllBytes(_assets.TextureFile(key)));
+        Assert.Equal(buffer, File.ReadAllBytes(_assets.TextureFile("tri.bin")));
+    }
+
+    [Fact]
+    public void Reimport_leaves_a_file_that_another_model_uses_and_names_the_model()
+    {
+        var key = _assets.ImportFile(ExportTriangle("tri", 1));
+        File.Copy(_assets.TextureFile(key), _assets.TextureFile("twin.gltf"));
+        ExportTriangle("tri", 3);
+        Assert.Contains("twin.gltf", Assert.Throws<IOException>(() => _assets.Reimport(key)).Message);
+        Assert.Equal((1f, 1f), (Width(key), Width("twin.gltf")));
+    }
+
+    [Fact]
     public void Importing_a_name_that_is_taken_says_how_to_replace_it()
     {
         var key = _assets.ImportFile(Fixture("swatch.png"));

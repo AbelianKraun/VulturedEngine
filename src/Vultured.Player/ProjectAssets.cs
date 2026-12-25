@@ -277,7 +277,10 @@ internal sealed partial class ProjectAssets
 
     private static ModelImportSettings? NewModel(string key) => IsModel(key) ? ModelImportSettings.ForNewFiles : null;
 
-    /// <summary>Takes the file again with the settings it has. A model that never had any gets those of a new one.</summary>
+    /// <summary>
+    /// Takes the file and those it names again, with the settings it has. A model that never had any gets those of a new one.
+    /// When the new version does not import, every file goes back to what it was.
+    /// </summary>
     public void Reimport(string key, string? source = null)
     {
         if (!File.Exists(TextureFile(key))) throw new FileNotFoundException($"Imported asset '{key}' was not found.");
@@ -285,9 +288,20 @@ internal sealed partial class ProjectAssets
         var path = source ?? settings.Source ?? throw new ArgumentException("Supply the original file path.");
         path = Path.GetFullPath(path);
         var bytes = ValidateImport(path, key, settings.Heightmap);
-        _ = CopyDependencies(path, key);
-        CopyAsset(key, bytes, overwrite: true);
-        SetImportSettings(key, settings with { Source = path, Model = settings.Model ?? NewModel(key) });
+        var replaced = new Dictionary<string, byte[]> { [key] = ReadBytes(key) };
+        List<string> added = [];
+        try
+        {
+            added = CopyDependencies(path, key, replaced: replaced);
+            CopyAsset(key, bytes, overwrite: true);
+            SetImportSettings(key, settings with { Source = path, Model = settings.Model ?? NewModel(key) });
+        }
+        catch
+        {
+            foreach (var (file, before) in replaced) CopyAsset(file, before, overwrite: true);
+            foreach (var file in added) File.Delete(file);
+            throw;
+        }
     }
 
     private static byte[] ValidateImport(string source, string key, bool heightmap)
@@ -305,7 +319,8 @@ internal sealed partial class ProjectAssets
         return bytes;
     }
 
-    private List<string> CopyDependencies(string source, string key, IEnumerable<string>? dependencies = null)
+    /// <param name="replaced">Lets the copy overwrite the files of <paramref name="key"/> and receives what they held. Null refuses a file with other content.</param>
+    private List<string> CopyDependencies(string source, string key, IEnumerable<string>? dependencies = null, Dictionary<string, byte[]>? replaced = null)
     {
         var copied = new List<string>();
         var sourceFolder = Path.GetDirectoryName(source)!;
@@ -315,12 +330,17 @@ internal sealed partial class ProjectAssets
             foreach (var dependency in (dependencies ?? Importers.Find(source)?.Dependencies(source) ?? []).Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 var target = Path.Combine(targetFolder, Path.GetRelativePath(sourceFolder, dependency));
-                var relative = Path.GetRelativePath(directory, target);
+                var relative = Path.GetRelativePath(directory, target).Replace('\\', '/');
                 target = CheckedPath(relative);
                 if (File.Exists(target))
                 {
-                    if (!File.ReadAllBytes(dependency).AsSpan().SequenceEqual(File.ReadAllBytes(target)))
-                        throw new IOException($"Dependency '{relative}' already exists with different content. Update it in Assets first.");
+                    var (bytes, before) = (File.ReadAllBytes(dependency), File.ReadAllBytes(target));
+                    if (bytes.AsSpan().SequenceEqual(before)) continue;
+                    if (replaced is null) throw new IOException($"Dependency '{relative}' already exists with different content. Update it in Assets first.");
+                    if (ModelUsers(relative, except: key).FirstOrDefault() is { } other)
+                        throw new IOException($"'{other}' uses '{relative}' too, and the new version has different content. Update it in Assets first.");
+                    replaced.TryAdd(relative, before);
+                    CopyAsset(relative, bytes, overwrite: true);
                     continue;
                 }
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
