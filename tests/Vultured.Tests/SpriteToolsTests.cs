@@ -171,6 +171,24 @@ public sealed class SpriteToolsTests : IDisposable
         await Assert.ThrowsAnyAsync<ArgumentException>(() => Edit(new { scene = Main, nodeId = id, component = "shadowCaster2D", index = 0, point = new[] { 0, 0 } }));
     }
 
+    /// <summary>The importer moves the regions apart in a new texture, so those of the import are not places in the file.</summary>
+    [Fact]
+    public void A_grid_that_is_packed_again_becomes_regions_of_the_file()
+    {
+        var grid = new SpriteImport { CellWidth = 16, CellHeight = 16, SkipEmpty = false, Extrude = 1, Padding = 2 };
+        _assets.SetImportSettings("sheet.png", _assets.ImportSettings("sheet.png") with { Sprites = grid });
+        Assert.NotEqual(0, _assets.ReadSprites("sheet.png")!.Regions[0].X);
+
+        var regions = SpriteSlicer.Regions(_assets, "sheet.png", grid);
+        Assert.Equal([(0, 0), (16, 0)], regions.Select(region => (region.X, region.Y)));
+        _assets.SetImportSettings("sheet.png", _assets.ImportSettings("sheet.png") with { Sprites = grid with { Regions = regions } });
+        Assert.Equal(2, _assets.ReadSprites("sheet.png")!.Regions.Count);
+
+        // The draft counts, saved or not.
+        Assert.Equal(8, SpriteSlicer.Regions(_assets, "sheet.png", new() { CellWidth = 8, CellHeight = 8, SkipEmpty = false }).Length);
+        Assert.Empty(SpriteSlicer.Regions(_assets, "sheet.png", null));
+    }
+
     [Fact]
     public void Reading_the_regions_of_an_image_leaves_its_pixels_on_disk()
     {
@@ -181,6 +199,18 @@ public sealed class SpriteToolsTests : IDisposable
         var before = GC.GetAllocatedBytesForCurrentThread();
         _ = _assets.ReadSprites("large.png");
         Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 1 << 20);
+    }
+
+    [Fact]
+    public void Slicing_changes_a_draft_only_where_it_cuts_and_several_regions_only_where_they_were_edited()
+    {
+        var draft = new SpriteImport { CellWidth = 8, CellHeight = 8, Extrude = 3, Clips = [SpriteClip.Create("Idle", ["old", "kept"], 10)] };
+        var cut = SpriteSlicer.WithRegions(draft, [new("new", 0, 0, 8, 8), new("kept", 8, 0, 8, 8)], new Dictionary<string, string> { ["old"] = "new" });
+        Assert.Equal((3, 2), (cut.Extrude, cut.Regions!.Length));
+        Assert.Equal(["new", "kept"], cut.Clips![0].Frames.Select(frame => frame.Region));
+
+        Assert.Equal(new Vector2(0.9f, 0), SpriteSlicer.Edited(new Vector2(0.9f, 0.5f), new(0.1f, 0.5f), new(0.1f, 0)));
+        Assert.Equal(new Vector4(1, 2, 7, 4), SpriteSlicer.Edited(new Vector4(1, 2, 3, 4), new(5, 5, 5, 5), new(5, 5, 7, 5)));
     }
 
     private void Save(string name, int width, int height, Func<int, int, bool> opaque)

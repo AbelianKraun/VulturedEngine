@@ -19,7 +19,11 @@ internal static class SpriteSlicer
     /// atlas are in pixels of its packed texture.
     /// </summary>
     public static SpriteRegion[] Regions(ProjectAssets assets, string key) => ProjectAssets.IsAtlas(key) ? [.. assets.ReadSprites(key)?.Regions ?? []]
-        : assets.ImportSettings(key).Sprites is { } sprites ? Regions(sprites, Source(assets, key), assets.TextureFile(key)) : [];
+        : Regions(assets, key, assets.ImportSettings(key).Sprites);
+
+    /// <summary>The regions that slicing settings give an image, in pixels of its file. The settings need not be saved.</summary>
+    public static SpriteRegion[] Regions(ProjectAssets assets, string key, SpriteImport? sprites) =>
+        sprites is null ? [] : Regions(sprites, Source(assets, key), assets.TextureFile(key));
 
     public static SpriteRegion[] Regions(SpriteImport sprites, ImageResult image, string path = "") =>
         [.. (sprites with { Extrude = 0, Padding = 0, Clips = null }).Apply(image, path).Sheet.Regions];
@@ -178,8 +182,25 @@ internal static class SpriteSlicer
         var settings = assets.ImportSettings(key);
         var old = settings.Sprites ?? new();
         if (old.Aseprite is not null) throw new InvalidOperationException("The Aseprite sheet gives the regions of this image. Change them there, or slice the image another way first.");
-        var clips = renamed is not { Count: > 0 } ? old.Clips
-            : old.Clips?.Select(clip => clip with { Frames = [.. clip.Frames.Select(frame => frame with { Region = renamed.GetValueOrDefault(frame.Region, frame.Region) })] }).ToArray();
-        assets.SetImportSettings(key, settings with { Sprites = old with { Regions = [.. regions], Clips = clips } });
+        assets.SetImportSettings(key, settings with { Sprites = WithRegions(old, regions, renamed) });
     }
+
+    /// <summary>Slicing settings that cut these regions, with clips that follow the <paramref name="renamed"/> ones.</summary>
+    public static SpriteImport WithRegions(SpriteImport sprites, IReadOnlyList<SpriteRegion> regions, IReadOnlyDictionary<string, string>? renamed = null) => sprites with
+    {
+        Regions = [.. regions], Aseprite = null,
+        Clips = renamed is not { Count: > 0 } ? sprites.Clips
+            : sprites.Clips?.Select(clip => clip with { Frames = [.. clip.Frames.Select(frame => frame with { Region = renamed.GetValueOrDefault(frame.Region, frame.Region) })] }).ToArray(),
+    };
+
+    /// <summary><paramref name="own"/> with the components that an edit of the region on show changed from <paramref name="shown"/> to <paramref name="value"/>.</summary>
+    public static Vector4 Edited(Vector4 own, Vector4 shown, Vector4 value)
+    {
+        for (var each = 0; each < 4; each++)
+            if (value[each] != shown[each]) own[each] = value[each];
+        return own;
+    }
+
+    /// <inheritdoc cref="Edited(Vector4, Vector4, Vector4)"/>
+    public static Vector2 Edited(Vector2 own, Vector2 shown, Vector2 value) => new(value.X != shown.X ? value.X : own.X, value.Y != shown.Y ? value.Y : own.Y);
 }
