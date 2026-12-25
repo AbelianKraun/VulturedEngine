@@ -57,7 +57,24 @@ internal sealed partial class EditorApp
         }
         ImGui.EndDisabled();
         ImGui.SameLine();
-        if (EditorWidgets.Action("Standard tiers")) (_qualityDraft, changed) = (new(), false);
+        var custom = _qualityDraft.Tiers is not null || changed;
+        if (EditorWidgets.Action("Standard tiers"))
+        {
+            if (custom) ImGui.OpenPopup("Replace the tiers?");
+            else (_qualityDraft, changed) = (new(), false);
+        }
+        if (EditorWidgets.BeginDialog("Replace the tiers?", 380))
+        {
+            ImGui.TextWrapped("Replace every tier of this project with the standard ones? The platforms go back to the player options too. Nothing is saved until you save the project settings.");
+            if (EditorWidgets.Dialog("Replace", EditorTone.Danger))
+            {
+                (_qualityDraft, changed) = (new(), false);
+                ImGui.CloseCurrentPopup();
+            }
+            ImGui.SameLine();
+            if (EditorWidgets.CancelDialog()) ImGui.CloseCurrentPopup();
+            ImGui.EndPopup();
+        }
         if (changed) _qualityDraft = _qualityDraft with { Tiers = tiers };
         // The tier of the player options may be the one removed.
         var left = _qualityDraft.AllTiers;
