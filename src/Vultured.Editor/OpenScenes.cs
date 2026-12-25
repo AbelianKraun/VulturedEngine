@@ -15,6 +15,16 @@ internal sealed partial class EditorApp
 
     private bool HasUnsavedScenes => _dirty || _openScenes.Values.Any(document => document.Dirty);
 
+    /// <summary>What closing the editor would lose, as sentences for the dialog that asks. The rig saves itself, so it counts only when that failed.</summary>
+    private List<string> UnsavedWork()
+    {
+        var unsaved = new List<string>();
+        if (HasUnsavedScenes) unsaved.Add("Open scenes or prefabs have unsaved changes.");
+        if (SlicerDirty) unsaved.Add($"The regions of {_slicerKey} in the Sprite slicer are not applied.");
+        if (_rigUnsaved) unsaved.Add($"The sprite rig {_rigKey} could not be saved.");
+        return unsaved;
+    }
+
     private OpenDocument CurrentDocument() => new(_editScene, _revision, _history, _selection);
 
     private void SwitchScene(string name, bool additive)

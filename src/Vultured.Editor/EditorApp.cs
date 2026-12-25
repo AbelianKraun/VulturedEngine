@@ -148,6 +148,7 @@ internal sealed partial class EditorApp : Application
         {
             Try(CommitStringCell);
             Try(() => _dialogue?.Sync(held: false));
+            Try(SaveRig);
             if (!_automated && !_allowClose)
             {
                 CommitTransformDrag();
@@ -159,7 +160,7 @@ internal sealed partial class EditorApp : Application
                     return;
                 }
                 CommitTerrainStroke();
-                if (HasUnsavedScenes)
+                if (UnsavedWork().Count > 0)
                 {
                     Window.IsClosing = false;
                     _confirmClose = true;

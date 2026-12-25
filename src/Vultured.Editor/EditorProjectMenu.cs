@@ -112,7 +112,8 @@ internal sealed partial class EditorApp
                 ImGui.CloseCurrentPopup();
                 CommitTransformDrag();
                 CommitTerrainStroke();
-                if (HasUnsavedScenes) _confirmClose = true;
+                Try(SaveRig);
+                if (UnsavedWork().Count > 0) _confirmClose = true;
                 else
                 {
                     _allowClose = true;

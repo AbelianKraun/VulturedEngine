@@ -109,7 +109,7 @@ The editor runs the `git` program on your PATH and downloads only the newest com
 
 The templates of the editor are in [`templates/`](../templates), and the build copies them next to the executable. You can open one in the editor to change it: what the editor generates there is ignored by Git. The character of the third-person template comes from `tools/gen-template-character.py`, and `tools/gen-2d-templates.py` draws the art and lays out the level of the two 2D templates. `pwsh tools/template-test.ps1` makes a project from each 2D template, plays it, compares its first screen with a reference image and exports it.
 
-Use **File → New project** or **File → Open project** to switch projects. If an open scene has changes, the editor asks whether to save or discard them. Use **File → Open scene** and **File → New scene** to work on the scenes of the current project.
+Use **File → New project** or **File → Open project** to switch projects. If an open scene has changes, or the Sprite slicer has regions you did not apply, the editor asks whether to save or discard them. Closing the editor asks the same. Use **File → Open scene** and **File → New scene** to work on the scenes of the current project.
 
 Use **Commands** or press **Ctrl+K** to find an action by name or current shortcut. Type `rotate` to find the rotation tool. Move through the results with **↑** and **↓**, press **Enter** to run the highlighted command or **Esc** to close the list. A hint explains why a command is unavailable.
 
