@@ -15,7 +15,7 @@ internal sealed partial class EditorApp
     private Vector2 _animatorPreviewAt;
 
     /// <summary>The clips of the model the open controller is made for, or of a character in the scene that uses it, and those of other characters that it can play.</summary>
-    private string[] AnimatorClips => [.. AnimatorModel.Clips, .. SharedClips(AnimatorModel.Model, AnimatorModel.Data)];
+    private string[] AnimatorClips => AnimatorModel is var model ? [.. model.Clips, .. SharedClips(model.Model, model.Data)] : [];
 
     private (string Model, ImportedModel? Data, string[] Clips, string[] Bones) AnimatorModel
     {
@@ -79,25 +79,30 @@ internal sealed partial class EditorApp
             var additive = layer.Additive;
             if (EditorWidgets.CheckProperty("Additive", ref additive)) ChangeLayer(layer with { Additive = additive });
             ImGui.SetItemTooltip("Adds the movement to the pose below instead of replacing it.");
-            var mask = layer.Mask ?? [];
+            var (mask, bones) = (layer.Mask ?? [], AnimatorModel.Bones);
             for (var index = 0; index < mask.Length; index++)
             {
                 ImGui.PushID(index);
                 string? bone = mask[index];
-                if (NameCombo("Bone and below", "Remove from mask", ref bone, AnimatorModel.Bones))
+                if (NameCombo("Bone and below", "Remove from mask", ref bone, bones))
                     ChangeLayer(layer with { Mask = [.. mask[..index], .. bone is null ? Array.Empty<string>() : [bone], .. mask[(index + 1)..]] });
                 ImGui.PopID();
             }
             string? added = null;
-            if (NameCombo(mask.Length == 0 ? "Mask" : "Add to mask", mask.Length == 0 ? "Whole body" : "Choose a bone", ref added, AnimatorModel.Bones.Except(mask)) && added is not null)
+            if (NameCombo(mask.Length == 0 ? "Mask" : "Add to mask", mask.Length == 0 ? "Whole body" : "Choose a bone", ref added, bones.Except(mask)) && added is not null)
                 ChangeLayer(layer with { Mask = [.. mask, added] });
-            if (_animatorPlace.Layer > 1 && EditorWidgets.Action("Move below the layer before it"))
+            var up = EditorWidgets.IconButton(EditorIcon.ChevronUp, "Move up", _animatorPlace.Layer > 1);
+            ImGui.SameLine();
+            var down = EditorWidgets.IconButton(EditorIcon.ChevronDown, "Move down", _animatorPlace.Layer < controller.Layers.Length);
+            if (up || down)
             {
-                var index = _animatorPlace.Layer - 1;
-                ChangeAnimator(now => now with { Layers = [.. now.Layers[..(index - 1)], now.Layers[index], now.Layers[index - 1], .. now.Layers[(index + 1)..]] });
-                ShowMachine(new(index));
+                // The two layers that trade places, by their index.
+                var first = _animatorPlace.Layer - (up ? 2 : 1);
+                ChangeAnimator(now => now with { Layers = [.. now.Layers[..first], now.Layers[first + 1], now.Layers[first], .. now.Layers[(first + 2)..]] });
+                ShowMachine(new(up ? first + 1 : first + 2));
                 return;
             }
+            ImGui.SameLine();
             if (EditorWidgets.Action("Remove layer", EditorTone.Danger))
             {
                 var index = _animatorPlace.Layer - 1;
@@ -108,7 +113,7 @@ internal sealed partial class EditorApp
         }
         EditorWidgets.Section(EditorIcon.PersonStanding, "Controller");
         var model = controller.PreviewModel;
-        if (PickAsset("Preview model", "Any", ref model, _assetFiles.Where(ProjectAssets.IsModel))) ChangeAnimator(now => now with { PreviewModel = string.IsNullOrEmpty(model) ? null : model });
+        if (PickAsset("Preview model", "Any", ref model, _assetFiles.Where(asset => ProjectAssets.IsModel(asset) || ProjectAssets.IsSpriteRig(asset)))) ChangeAnimator(now => now with { PreviewModel = string.IsNullOrEmpty(model) ? null : model });
         ImGui.SetItemTooltip("Its clips and bones are offered here and checked. The game does not use it.");
         if (_animatorProblems?.Controller != controller)
         {
@@ -211,7 +216,7 @@ internal sealed partial class EditorApp
             if (transition.From is not { } from || !AnimatorGraph.Inside(from, state)) continue;
             any = true;
             ImGui.PushID(number);
-            if (EditorWidgets.IconButton(EditorIcon.ArrowUp, "Try it before the one above")) ChangeAnimator(now => AnimatorControllerEditing.MoveTransition(now, _animatorPlace, number, earlier: true, out _));
+            if (EditorWidgets.IconButton(EditorIcon.ChevronUp, "Move up: try it earlier", AnimatorControllerEditing.CanMove(machine, number, earlier: true))) ChangeAnimator(now => AnimatorControllerEditing.MoveTransition(now, _animatorPlace, number, earlier: true, out _));
             ImGui.SameLine();
             if (EditorWidgets.SelectionRow($"To {transition.To}{(from == state ? "" : $" from {from}")}##go")) (_animatorState, _animatorArrow) = (null, number);
             if (ImGui.IsItemHovered()) EditorWidgets.SetTooltip(Describe(transition));
@@ -268,9 +273,10 @@ internal sealed partial class EditorApp
             ImGui.EndCombo();
         }
         if (transition is { Conditions.Length: 0, ExitTime: null }) EditorWidgets.ErrorText("It never starts: add a condition or an exit time.");
-        if (EditorWidgets.Action("Try it earlier")) ChangeAnimator(now => Moved(now, earlier: true));
+        if (EditorWidgets.IconButton(EditorIcon.ChevronUp, "Move up: try it earlier", AnimatorControllerEditing.CanMove(machine, number, earlier: true))) ChangeAnimator(now => Moved(now, earlier: true));
         ImGui.SameLine();
-        if (EditorWidgets.Action("Later")) ChangeAnimator(now => Moved(now, earlier: false));
+        if (EditorWidgets.IconButton(EditorIcon.ChevronDown, "Move down: try it later", AnimatorControllerEditing.CanMove(machine, number, earlier: false))) ChangeAnimator(now => Moved(now, earlier: false));
+        ImGui.SameLine();
         if (EditorWidgets.Action("Remove transition", EditorTone.Danger)) DeleteSelected();
 
         AnimatorController Moved(AnimatorController now, bool earlier)
@@ -328,13 +334,14 @@ internal sealed partial class EditorApp
         var plane = y is not null;
         if (NameCombo("Second parameter", "None", ref y, numbers.Where(name => name != blend.ParameterX))) Change(now => now with { ParameterY = y });
         var weights = DrawBlendPlot(state, blend, plane);
+        var clips = AnimatorClips;
         for (var index = 0; index < blend.Points.Length; index++)
         {
             ImGui.PushID(index);
             var at = index;
             var point = blend.Points[index];
             string? clip = point.Clip;
-            if (NameCombo(FormattableString.Invariant($"Clip ({weights[index]:0.00})###clip"), null, ref clip, AnimatorClips)) Point(now => now with { Clip = clip! });
+            if (NameCombo(FormattableString.Invariant($"Clip ({weights[index]:0.00})###clip"), null, ref clip, clips)) Point(now => now with { Clip = clip! });
             var place = new Vector2(point.X, point.Y);
             if (plane ? EditorWidgets.DragFloat2("At", ref place, 0.02f) : EditorWidgets.DragFloat("At", ref place.X, 0.02f)) Point(now => now with { X = place.X, Y = place.Y });
             if (blend.Points.Length > 1 && EditorWidgets.Action("Remove clip", EditorTone.Danger)) Change(now => now with { Points = [.. now.Points[..at], .. now.Points[(at + 1)..]] });
@@ -343,7 +350,7 @@ internal sealed partial class EditorApp
             void Point(Func<BlendPoint, BlendPoint> change) => Change(now => now with { Points = [.. now.Points[..at], change(now.Points[at]), .. now.Points[(at + 1)..]] });
         }
         if (EditorWidgets.Action("Add clip"))
-            Change(now => now with { Points = [.. now.Points, new() { Clip = AnimatorClips.Except(now.Points.Select(point => point.Clip)).FirstOrDefault(now.Points[0].Clip), X = now.Points.Max(point => point.X) + 1 }] });
+            Change(now => now with { Points = [.. now.Points, new() { Clip = clips.Except(now.Points.Select(point => point.Clip)).FirstOrDefault(now.Points[0].Clip), X = now.Points.Max(point => point.X) + 1 }] });
 
         void Change(Func<BlendSpaceSettings, BlendSpaceSettings> change) => ChangeAnimator(now =>
             AnimatorControllerEditing.ChangeState(now, _animatorPlace, state, item => item with { Blend = change(item.Blend!) }));

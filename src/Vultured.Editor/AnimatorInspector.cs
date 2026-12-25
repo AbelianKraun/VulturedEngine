@@ -87,14 +87,38 @@ internal sealed partial class EditorApp
         {
             ImGui.PushID(name);
             var others = authored.Where(parameter => parameter.Name != name);
-            var value = authored.FirstOrDefault(parameter => parameter.Name == name)?.Value ?? controlled.FirstOrDefault(parameter => parameter.Name == name)?.Value ?? 0;
-            if (EditorWidgets.DragFloat($"{name}##value", ref value, 0.02f)) Write([.. others, new(name, value)]);
+            var known = controlled.FirstOrDefault(parameter => parameter.Name == name);
+            var value = authored.FirstOrDefault(parameter => parameter.Name == name)?.Value ?? known?.Value ?? 0;
+            if (DrawParameterValue(name, known?.Kind ?? AnimatorParameterKind.Float, ref value)) Write([.. others, new(name, value)]);
             if (!used.Contains(name) && EditorWidgets.Action("Remove unused parameter", EditorTone.Danger)) Write([.. others]);
             ImGui.PopID();
         }
         ImGui.TreePop();
 
         void Write(AnimatorParameter[] parameters) => WriteArray(settings, "parameters", parameters);
+    }
+
+    /// <summary>The start value of a parameter: a number, or a switch for a bool. A trigger has none.</summary>
+    private static bool DrawParameterValue(string name, AnimatorParameterKind kind, ref float value)
+    {
+        switch (kind)
+        {
+            case AnimatorParameterKind.Float: return EditorWidgets.DragFloat($"{name}##value", ref value, 0.02f);
+            case AnimatorParameterKind.Int:
+                var whole = (int)value;
+                if (!EditorWidgets.DragInt($"{name}##value", ref whole, 0.1f)) return false;
+                value = whole;
+                return true;
+            case AnimatorParameterKind.Bool:
+                var on = value != 0;
+                if (!EditorWidgets.CheckProperty($"{name}##value", ref on)) return false;
+                value = on ? 1 : 0;
+                return true;
+            default:
+                EditorWidgets.PropertyValue(name);
+                ImGui.TextColored(Muted, "Trigger");
+                return false;
+        }
     }
 
     private static string[] ParameterNames(IEnumerable<BlendSpaceSettings> spaces) => [.. spaces
@@ -113,7 +137,7 @@ internal sealed partial class EditorApp
                 var name = space.Name;
                 var renamed = CommitText("Name", ref name);
                 var edited = DrawBlendSpace(space, clips);
-                if (renamed && !string.IsNullOrWhiteSpace(name) && spaces.All(other => other.Name != name))
+                if (renamed && NameFits("blend space", name, spaces.Select(other => other.Name)))
                     Replace(space.Name, name, [.. spaces[..index], space with { Name = name }, .. spaces[(index + 1)..]]);
                 else if (EditorWidgets.Action("Remove blend space", EditorTone.Danger))
                     Replace(space.Name, null, [.. spaces[..index], .. spaces[(index + 1)..]]);
@@ -149,13 +173,13 @@ internal sealed partial class EditorApp
     {
         var edited = space;
         var x = space.ParameterX;
-        if (CommitText("Parameter", ref x) && !string.IsNullOrWhiteSpace(x)) edited = edited with { ParameterX = x };
+        if (CommitText("Parameter", ref x) && NameFits("parameter", x, [])) edited = edited with { ParameterX = x };
         var plane = !string.IsNullOrEmpty(space.ParameterY);
         if (EditorWidgets.CheckProperty("Two parameters", ref plane)) edited = edited with { ParameterY = plane ? "direction" : null };
         if (!string.IsNullOrEmpty(space.ParameterY))
         {
             var y = space.ParameterY;
-            if (CommitText("Second parameter", ref y) && !string.IsNullOrWhiteSpace(y)) edited = edited with { ParameterY = y };
+            if (CommitText("Second parameter", ref y) && NameFits("second parameter", y, [])) edited = edited with { ParameterY = y };
         }
         var points = space.Points;
         for (var index = 0; index < points.Length; index++)
@@ -195,8 +219,12 @@ internal sealed partial class EditorApp
             {
                 var layer = DrawAnimatorLayer(layers[index], layers, motions, bones);
                 if (layer != layers[index]) next = [.. layers[..index], layer, .. layers[(index + 1)..]];
-                if (index > 0 && EditorWidgets.Action("Move down in the stack"))
+                if (EditorWidgets.IconButton(EditorIcon.ChevronUp, "Move up", index > 0))
                     next = [.. layers[..(index - 1)], layers[index], layers[index - 1], .. layers[(index + 1)..]];
+                ImGui.SameLine();
+                if (EditorWidgets.IconButton(EditorIcon.ChevronDown, "Move down", index < layers.Length - 1))
+                    next = [.. layers[..index], layers[index + 1], layers[index], .. layers[(index + 2)..]];
+                ImGui.SameLine();
                 if (EditorWidgets.Action("Remove layer", EditorTone.Danger)) next = [.. layers[..index], .. layers[(index + 1)..]];
                 ImGui.TreePop();
             }
@@ -211,7 +239,7 @@ internal sealed partial class EditorApp
     {
         var edited = layer;
         var name = layer.Name;
-        if (CommitText("Name", ref name) && !string.IsNullOrWhiteSpace(name) && layers.All(other => other.Name != name)) edited = edited with { Name = name };
+        if (CommitText("Name", ref name) && NameFits("layer", name, layers.Select(other => other.Name))) edited = edited with { Name = name };
         var motion = layer.Motion;
         if (NameCombo("Motion", "None (played by script)", ref motion, motions)) edited = edited with { Motion = motion };
         var weight = layer.Weight;
@@ -319,6 +347,14 @@ internal sealed partial class EditorApp
         if (!ImGui.IsItemDeactivatedAfterEdit() || text == value) return false;
         value = text;
         return true;
+    }
+
+    /// <summary>Whether a typed name can be taken. When it cannot, the status bar says why.</summary>
+    private bool NameFits(string what, string name, IEnumerable<string> taken)
+    {
+        if (TextDraft.Refusal(what, name, taken) is not { } refusal) return true;
+        Report(refusal, error: true);
+        return false;
     }
 
     /// <summary>A choice of names, with <paramref name="none"/> for null when given. A name that is no longer in the list stays shown.</summary>

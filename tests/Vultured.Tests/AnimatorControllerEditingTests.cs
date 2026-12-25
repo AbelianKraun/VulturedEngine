@@ -190,6 +190,25 @@ public sealed class AnimatorControllerEditingTests : IDisposable
     }
 
     [Fact]
+    public void A_chosen_transition_stays_chosen_only_while_it_is_there()
+    {
+        var before = new AnimatorController
+        {
+            Base = new()
+            {
+                States = [new() { Name = "Idle" }, new() { Name = "Run" }],
+                Transitions = [new() { From = "Idle", To = "Run", ExitTime = 1 }, new() { From = "Run", To = "Idle", ExitTime = 1 }, new() { From = "Idle", To = "Idle", ExitTime = 1 }],
+            },
+        };
+        Assert.Null(AnimatorControllerEditing.SameTransition(before, AnimatorControllerEditing.RemoveTransition(before, default, 2), default, 2));
+        Assert.Equal(1, AnimatorControllerEditing.SameTransition(before, AnimatorControllerEditing.RemoveTransition(before, default, 0), default, 2));
+        Assert.Equal(2, AnimatorControllerEditing.SameTransition(before, AnimatorControllerEditing.MoveTransition(before, default, 0, earlier: false, out _), default, 0));
+        Assert.Equal(0, AnimatorControllerEditing.SameTransition(before, AnimatorControllerEditing.ChangeTransition(before, default, 0, item => item with { Duration = .5f }), default, 0));
+        Assert.Equal([(false, true), (false, false), (true, false)], Enumerable.Range(0, 3).Select(number =>
+            (AnimatorControllerEditing.CanMove(before.Base, number, earlier: true), AnimatorControllerEditing.CanMove(before.Base, number, earlier: false))));
+    }
+
+    [Fact]
     public void A_new_controller_starts_with_the_model_standing()
     {
         var starter = AnimatorControllerEditing.Starter("hero.glb", ["Run", "Stand idle"]);

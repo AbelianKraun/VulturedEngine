@@ -117,6 +117,20 @@ internal static class AnimatorControllerEditing
         return With(controller, place, machine => machine with { Transitions = swapped });
     }
 
+    /// <summary>Whether another transition from the same state comes before or after this one.</summary>
+    public static bool CanMove(AnimatorMachineSettings machine, int number, bool earlier) =>
+        (earlier ? machine.Transitions[..number] : machine.Transitions[(number + 1)..]).Any(item => item.From == machine.Transitions[number].From);
+
+    /// <summary>Where a chosen transition is after an undo or a change from outside, or null when it is gone.</summary>
+    public static int? SameTransition(AnimatorController before, AnimatorController after, MachinePlace place, int number)
+    {
+        if (Machine(before, place)?.Transitions is not { } old || number >= old.Length || Machine(after, place)?.Transitions is not { } now) return null;
+        var same = Array.IndexOf(now, old[number]);
+        if (same >= 0) return same;
+        // One whose settings changed is still the one between the same states.
+        return now.Length == old.Length && now[number].From == old[number].From && now[number].To == old[number].To ? number : null;
+    }
+
     public static AnimatorController AddParameter(AnimatorController controller, AnimatorParameterKind kind) => controller with
     {
         Parameters = [.. controller.Parameters, new() { Name = Unused(kind.ToString().ToLowerInvariant(), controller.Parameters.Select(parameter => parameter.Name)), Kind = kind }],

@@ -164,7 +164,7 @@ internal sealed partial class EditorApp
         var edited = constraint;
         EditorWidgets.DisabledText(ConstraintLabel(constraint.Kind));
         var name = constraint.Name;
-        if (CommitText("Name", ref name) && !string.IsNullOrWhiteSpace(name) && all.All(other => other.Name != name)) edited = edited with { Name = name };
+        if (CommitText("Name", ref name) && NameFits("constraint", name, all.Select(other => other.Name))) edited = edited with { Name = name };
         var weight = constraint.Weight;
         if (EditorWidgets.SliderFloat("Weight", ref weight, 0, 1)) edited = edited with { Weight = Math.Clamp(weight, 0, 1) };
         if (constraint.Kind != AnimatorConstraintKind.FootPlacement)

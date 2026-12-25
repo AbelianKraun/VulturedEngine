@@ -97,7 +97,7 @@ internal sealed partial class EditorApp
     {
         var edited = clip;
         var name = clip.Name;
-        if (CommitText("Name", ref name) && !string.IsNullOrWhiteSpace(name) && clips.All(other => other.Name != name)) edited = edited with { Name = name };
+        if (CommitText("Name", ref name) && NameFits("clip", name, clips.Select(other => other.Name))) edited = edited with { Name = name };
         var loop = clip.Loop;
         if (EnumCombo("Loop mode", ref loop)) edited = edited with { Loop = loop };
         var frames = clip.Frames;
@@ -111,10 +111,10 @@ internal sealed partial class EditorApp
             if (EditorWidgets.DragFloat("Duration (s)", ref duration, 0.005f, 0.001f, 3600)) Write(index, [frame with { Duration = Math.Clamp(duration, 0.001f, 3600) }]);
             var marker = frame.Event ?? "";
             if (CommitText("Event", ref marker)) Write(index, [frame with { Event = string.IsNullOrWhiteSpace(marker) ? null : marker }]);
-            if (EditorWidgets.IconButton(EditorIcon.ChevronUp, "Move earlier", index > 0))
+            if (EditorWidgets.IconButton(EditorIcon.ChevronUp, "Move up", index > 0))
                 edited = edited with { Frames = [.. frames[..(index - 1)], frame, frames[index - 1], .. frames[(index + 1)..]] };
             ImGui.SameLine();
-            if (EditorWidgets.IconButton(EditorIcon.ChevronDown, "Move later", index < frames.Length - 1))
+            if (EditorWidgets.IconButton(EditorIcon.ChevronDown, "Move down", index < frames.Length - 1))
                 edited = edited with { Frames = [.. frames[..index], frames[index + 1], frame, .. frames[(index + 2)..]] };
             ImGui.SameLine();
             if (EditorWidgets.IconButton(EditorIcon.Copy, "Repeat frame", frames.Length < SpriteClip.MaxFrames)) Write(index, [frame, frame with { Event = null }]);

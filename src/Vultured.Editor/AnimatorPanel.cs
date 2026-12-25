@@ -77,6 +77,7 @@ internal sealed partial class EditorApp
         var controller = _animatorFile!.Read(_animatorController, () => _assets.ReadAnimatorController(key));
         if (ReferenceEquals(controller, _animatorController)) return;
         KeepAnimatorUndo();
+        KeepAnimatorArrow(_animatorController!, controller!);
         _animatorController = controller;
         RebindAnimators();
     }
@@ -121,11 +122,16 @@ internal sealed partial class EditorApp
         _animatorRedo.Clear();
     }
 
+    /// <summary>Keeps the chosen transition when it is still there. It is only a number, which would name another one.</summary>
+    private void KeepAnimatorArrow(AnimatorController before, AnimatorController after) =>
+        _animatorArrow = _animatorArrow is { } arrow ? AnimatorControllerEditing.SameTransition(before, after, _animatorPlace, arrow) : null;
+
     private void UndoAnimator(bool redo)
     {
         var (from, to) = redo ? (_animatorRedo, _animatorUndo) : (_animatorUndo, _animatorRedo);
         if (!AnimatorEditable || from.Count == 0 || _animatorController is not { } controller) return;
         to.Add(controller);
+        KeepAnimatorArrow(controller, from[^1]);
         (_animatorController, _animatorUnsaved) = (from[^1], true);
         from.RemoveAt(from.Count - 1);
         EndAnimatorPreview();
@@ -220,6 +226,8 @@ internal sealed partial class EditorApp
                     {
                         _liveCharacter = node.Id;
                         if (SceneEditing.Traverse(_editScene.Root).Any(item => item.Id == node.Id)) _selection.Replace(node.Id);
+                        // A spawned character is not in the edited scene. The selection would hide it, so it goes.
+                        else _selection.Replace();
                     }
                 ImGui.EndCombo();
             }
@@ -316,24 +324,7 @@ internal sealed partial class EditorApp
     private void DrawParameter(AnimatorControllerParameter parameter)
     {
         var value = parameter.Value;
-        switch (parameter.Kind)
-        {
-            case AnimatorParameterKind.Float:
-                if (EditorWidgets.DragFloat($"{parameter.Name}##value", ref value, 0.02f)) Store(value);
-                break;
-            case AnimatorParameterKind.Int:
-                var whole = (int)value;
-                if (EditorWidgets.DragInt($"{parameter.Name}##value", ref whole, 0.1f)) Store(whole);
-                break;
-            case AnimatorParameterKind.Bool:
-                var on = value != 0;
-                if (EditorWidgets.CheckProperty($"{parameter.Name}##value", ref on)) Store(on ? 1 : 0);
-                break;
-            default:
-                EditorWidgets.PropertyValue(parameter.Name);
-                ImGui.TextColored(Muted, "Trigger");
-                break;
-        }
+        if (DrawParameterValue(parameter.Name, parameter.Kind, ref value)) Store(value);
         EditorWidgets.SetItemTooltip($"{parameter.Kind}. The value it starts with. Right-click for more.");
         if (!EditorWidgets.BeginPopupContextItem("Parameter")) return;
         _textField.Field("Name", parameter.Name, typed => ChangeAnimator(now => AnimatorControllerEditing.RenameParameter(now, parameter.Name, typed.Trim())));
