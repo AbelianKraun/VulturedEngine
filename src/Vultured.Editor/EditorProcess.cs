@@ -17,6 +17,7 @@ internal static class EditorProcess
         var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
         {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = folder,
+            StandardOutputEncoding = ConsoleOutput.Utf8, StandardErrorEncoding = ConsoleOutput.Utf8,
         };
         if (muted) start.Environment["VULTURED_MUTE"] = "1";
         foreach (var argument in arguments.Prepend(typeof(EditorProcess).Assembly.Location)) start.ArgumentList.Add(argument);

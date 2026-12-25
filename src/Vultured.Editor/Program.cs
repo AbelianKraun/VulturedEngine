@@ -2,6 +2,7 @@ using System.Text.Json;
 using Vultured;
 using Vultured.Editor;
 
+ConsoleOutput.UseUtf8();
 // The log of these goes to the process that started them.
 if (args is not ["run-test" or "run-session" or "capture-views" or "capture-frame", ..]) EditorLogFile.Open();
 Log.Sink = (level, message) =>
@@ -137,6 +138,8 @@ try
             ShaderCache.Directory = ProjectAssets.ShaderDirectory(workspace.PathOnDisk);
             var settings = workspace.Settings;
             var (scene, flags) = ReadOptions(args, 2);
+            if (flags.ContainsKey("--record") && flags.ContainsKey("--replay")) throw new ArgumentException("Use either --record or --replay.");
+            foreach (var name in AdditiveScenes(flags).Prepend(scene ?? settings.StartupScene)) workspace.CheckScene(name);
             // The problems of the run stay in the project for problems_list and the editor.
             var file = new ProblemFile(workspace);
             ScriptArtifact artifact;
@@ -172,7 +175,9 @@ try
             }
         }
         default:
-            Console.WriteLine("""
+        {
+            var asked = args is ["help"] or ["--help"] or ["-h"];
+            (asked ? Console.Out : Console.Error).WriteLine("""
                 Vultured Editor
                   init <project-directory> [name] [--template NAME | FOLDER | ZIP | GIT-URL] [--ref BRANCH | TAG | COMMIT] [--folder SUBFOLDER]
                   templates
@@ -188,7 +193,8 @@ try
                   merge-scene <base> <ours> <theirs> <out>
                 Run without arguments to open the project launcher.
                 """);
-            return args is ["help"] or ["--help"] or ["-h"] ? 0 : 2;
+            return asked ? 0 : 2;
+        }
     }
 }
 catch (Exception error)
@@ -208,30 +214,25 @@ static (string? Scene, Dictionary<string, string?> Flags) ReadOptions(string[] a
     for (var index = offset; index < args.Length; index++)
     {
         var value = args[index];
-        switch (value)
+        bool? takesValue = value switch
         {
-            case "--play-on-start" when editor:
-            case "--validation":
-                flags.Add(value, null);
-                break;
-            case "--bake-reflections" when editor && index + 1 < args.Length:
-                flags.Add(value, args[++index]);
-                break;
-            case "--replay" when !editor && args[0] == "play" && index + 1 < args.Length:
-            case "--record" when args[0] is "edit" or "play" && index + 1 < args.Length:
-                flags.Add(value, args[++index]);
-                break;
-            case "--update-ready" when args is ["launcher", ..] && index + 1 < args.Length:
-                flags.Add(value, args[++index]);
-                break;
-            case "--frames" or "--screenshot" or "--capture-dir" or "--input-script" or "--size" or "--additive" or "--debug-view" or "--language" when index + 1 < args.Length:
-                flags.Add(value, args[++index]);
-                break;
-            default:
-                if (scene is not null || value.StartsWith('-')) throw new ArgumentException($"Unexpected option '{value}'.");
-                scene = value;
-                break;
+            "--validation" => false,
+            "--play-on-start" when editor => false,
+            "--bake-reflections" when editor => true,
+            "--replay" when args[0] == "play" => true,
+            "--record" when args[0] is "edit" or "play" => true,
+            "--update-ready" when args[0] == "launcher" => true,
+            "--frames" or "--screenshot" or "--capture-dir" or "--input-script" or "--size" or "--additive" or "--debug-view" or "--language" => true,
+            _ => null,
+        };
+        if (takesValue is null)
+        {
+            if (scene is not null || value.StartsWith('-')) throw new ArgumentException($"Unexpected option '{value}'.");
+            scene = value;
+            continue;
         }
+        if (takesValue == true && index + 1 == args.Length) throw new ArgumentException($"{value} needs a value.");
+        if (!flags.TryAdd(value, takesValue == true ? args[++index] : null)) throw new ArgumentException($"{value} is given twice.");
     }
     return (scene, flags);
 }
