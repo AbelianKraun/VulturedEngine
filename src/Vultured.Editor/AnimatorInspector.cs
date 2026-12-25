@@ -268,8 +268,6 @@ internal sealed partial class EditorApp
     /// <summary>The Animator that plays this node in Play mode: what it is doing, and sliders for its parameters.</summary>
     private void DrawLiveAnimator(Animator animator)
     {
-        // The rest of the inspector is read-only in Play.
-        ImGui.EndDisabled();
         if (animator.StateMachine is { } machine)
         {
             EditorWidgets.WrappedText($"State {machine.State}{(machine.Transition is { } moving ? $", {moving.Progress:P0} from {moving.From}" : "")}");
@@ -295,7 +293,6 @@ internal sealed partial class EditorApp
             var weight = constraint.Weight;
             if (EditorWidgets.SliderFloat($"{constraint.Name} weight##constraint", ref weight, 0, 1)) constraint.Weight = Math.Clamp(weight, 0, 1);
         }
-        ImGui.BeginDisabled();
     }
 
     /// <summary>
