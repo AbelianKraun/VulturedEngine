@@ -90,6 +90,11 @@ public sealed class ProblemsTests : IDisposable
     }
 
     [Fact]
+    public void A_message_below_a_warning_counts_as_the_warning_the_panel_shows() =>
+        Assert.Equal(new ProblemCounts(Errors: 0, Warnings: 1, Blocking: 0),
+            ProblemList.Count([new(ProblemOrigin.Play, ProblemSource.Scenes, LogLevel.Info, "Door is open")]));
+
+    [Fact]
     public async Task The_command_line_lists_script_errors_until_they_are_fixed_and_then_the_missing_script()
     {
         var project = NewProject();

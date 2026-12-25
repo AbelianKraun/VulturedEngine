@@ -160,7 +160,7 @@ internal sealed class ProblemList
         foreach (var problem in problems)
         {
             if (problem.Level >= LogLevel.Error) errors++;
-            else if (problem.Level == LogLevel.Warning) warnings++;
+            else warnings++;
             if (problem.BlocksPlay && (problem.Scene is null || scenes?.Contains(problem.Scene) != false)) blocking++;
         }
         return new(errors, warnings, blocking);
