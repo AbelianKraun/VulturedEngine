@@ -253,7 +253,7 @@ internal sealed partial class EditorApp
             draw.AddCircleFilled(endpoint, 9.5f * Scale, Color(new(0.09f, 0.13f, 0.19f, 1)));
             draw.AddText(endpoint - ImGui.CalcTextSize(label) * 0.5f, Color(color), label);
         }
-        if (Editing && hovered is { } view && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+        if (hovered is { } view && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
             SceneViewPose.Align(_viewCamera, view, _viewPivot);
         return inside;
     }
