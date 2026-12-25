@@ -11,7 +11,7 @@ internal sealed partial class EditorApp
     private bool _stringsOpen;
     private string? _tableKey;
     private StringTable? _table;
-    private DateTime _tableStamp;
+    private OpenFile? _openTable;
     private string? _stringSearch = "";
     private bool _onlyMissing;
     private string? _stringKey;
@@ -20,6 +20,9 @@ internal sealed partial class EditorApp
     /// <summary>The cell that is being typed in. Its text goes to the file when it is left or no longer drawn.</summary>
     private StringCell? _cell;
     private bool _cellHeld;
+    /// <summary>Texts of cells that could not be written, since something else holds the file. They are tried again.</summary>
+    private readonly List<StringCell> _waitingCells = [];
+    private double _nextCellSave;
 
     /// <summary>The language the scene view, the GUI layout and Play show, or null for the one the game starts in.</summary>
     private string? _previewLanguage;
@@ -57,6 +60,7 @@ internal sealed partial class EditorApp
         _cellHeld = false;
         DrawStringsWindow();
         if (!_cellHeld) Try(CommitStringCell);
+        if (_waitingCells.Count > 0 && Time.UnscaledTotal >= _nextCellSave) Try(SaveWaitingCells);
     }
 
     /// <summary>Writes the text of the cell that was typed in.</summary>
@@ -64,6 +68,19 @@ internal sealed partial class EditorApp
     {
         if (_cell is not { } cell) return;
         _cell = null;
+        _waitingCells.RemoveAll(waiting => waiting with { Text = cell.Text } == cell);
+        SaveStringCell(cell);
+    }
+
+    private void SaveWaitingCells()
+    {
+        StringCell[] cells = [.. _waitingCells];
+        _waitingCells.Clear();
+        foreach (var cell in cells) SaveStringCell(cell);
+    }
+
+    private void SaveStringCell(StringCell cell)
+    {
         try
         {
             using var locked = _project.Lock();
@@ -74,7 +91,13 @@ internal sealed partial class EditorApp
             _table = null;
             _scanProject = true;
         }
-        catch (Exception error) when (error is ArgumentException or IOException or InvalidDataException or KeyNotFoundException or UnauthorizedAccessException) { Report(error.Message, error: true); }
+        catch (Exception error) when (error is ArgumentException or IOException or InvalidDataException or KeyNotFoundException or UnauthorizedAccessException)
+        {
+            Report(error.Message, error: true);
+            if (error is not (IOException or UnauthorizedAccessException) || !_assets.Has(cell.Table)) return;
+            _waitingCells.Add(cell);
+            _nextCellSave = Time.UnscaledTotal + 1;
+        }
     }
 
     private void DrawStringsWindow()
@@ -90,7 +113,7 @@ internal sealed partial class EditorApp
     {
         _stringsOpen = true;
         _tableKey = key;
-        (_table, _stringKey) = (null, null);
+        (_table, _openTable, _stringKey) = (null, null, null);
         ImGui.SetWindowFocus(StringsWindow);
     }
 
@@ -102,21 +125,19 @@ internal sealed partial class EditorApp
             EditorWidgets.EmptyState("The project has no string table. Create one in Assets with New, String table.");
             return;
         }
-        if (_tableKey is null || !tables.Contains(_tableKey)) (_tableKey, _table) = (tables[0], null);
-        var stamp = File.GetLastWriteTimeUtc(_assets.TextureFile(_tableKey));
-        if (_table is null || stamp != _tableStamp)
+        if (_tableKey is null || !tables.Contains(_tableKey)) (_tableKey, _table, _openTable) = (tables[0], null, null);
+        _openTable ??= new(_assets.TextureFile(_tableKey));
+        var table = _openTable.Read(_table, () => _assets.ReadStringTable(_tableKey));
+        if (table is null || _openTable.Error is not null)
         {
-            _tableStamp = stamp;
-            try { _table = _assets.ReadStringTable(_tableKey); }
-            catch (InvalidDataException error)
-            {
-                DrawTablePicker(tables);
-                EditorWidgets.ErrorText($"{_tableKey} cannot be read. {error.Message}");
-                return;
-            }
-            if (EditorFonts.Include(_table.Write(_tableKey))) Ui.ReloadFonts();
+            // What was read before is older than the file, so it must not be shown for editing.
+            _table = null;
+            DrawTablePicker(tables);
+            EditorWidgets.ErrorText($"{_tableKey} cannot be read. {_openTable.Error}");
+            return;
         }
-        var table = _table;
+        if (!ReferenceEquals(table, _table) && EditorFonts.Include(table.Write(_tableKey))) Ui.ReloadFonts();
+        _table = table;
         ShowLanguageNames(table.Languages);
 
         DrawTablePicker(tables);
@@ -145,7 +166,7 @@ internal sealed partial class EditorApp
         ImGui.SetNextItemWidth(170 * Scale);
         if (!EditorWidgets.BeginCombo("##table", Path.GetFileName(_tableKey!))) return;
         foreach (var key in tables)
-            if (EditorWidgets.SelectionRow(key, key == _tableKey)) (_tableKey, _table, _stringKey) = (key, null, null);
+            if (EditorWidgets.SelectionRow(key, key == _tableKey)) (_tableKey, _table, _openTable, _stringKey) = (key, null, null, null);
         ImGui.EndCombo();
     }
 
@@ -226,7 +247,8 @@ internal sealed partial class EditorApp
     private void DrawStringCell(StringRow row, string language)
     {
         var editing = _cell?.Is(_tableKey!, row, language) == true;
-        var text = editing ? _cell!.Text : StringTableEditing.ToLine(row[language] ?? "");
+        var waiting = _waitingCells.Find(cell => cell.Is(_tableKey!, row, language));
+        var text = editing ? _cell!.Text : waiting?.Text ?? StringTableEditing.ToLine(row[language] ?? "");
         ImGui.SetNextItemWidth(-1);
         if (EditorWidgets.InputTextWithHint($"##{language}", row.IsAsset ? "Asset path" : "Missing", ref text, TextCapacity))
         {
@@ -305,7 +327,7 @@ internal sealed partial class EditorApp
         if (EditorWidgets.Toolbar(EditorIcon.X, "Close")) _stringKey = null;
         ImGui.SameLine();
         var typed = _cell?.Is(_tableKey!, rows[0], "") == true;
-        var comment = typed ? _cell!.Text : rows[0].Comment ?? "";
+        var comment = typed ? _cell!.Text : _waitingCells.Find(cell => cell.Is(_tableKey!, rows[0], ""))?.Text ?? rows[0].Comment ?? "";
         ImGui.SetNextItemWidth(-1);
         if (EditorWidgets.InputTextWithHint("##comment", "Note for translators", ref comment, 1024))
         {
@@ -383,7 +405,7 @@ internal sealed partial class EditorApp
         {
             edit();
             using (_project.Lock()) _assets.WriteStringTable(_tableKey!, _table!, overwrite: true);
-            _tableStamp = File.GetLastWriteTimeUtc(_assets.TextureFile(_tableKey!));
+            _openTable!.Written();
             _scanProject = true;
         }
         catch (Exception error) when (error is ArgumentException or IOException or InvalidDataException or UnauthorizedAccessException)

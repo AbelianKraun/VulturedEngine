@@ -37,6 +37,8 @@ internal sealed partial class EditorApp
         ShowLogicMachine("");
     }
 
+    private bool LogicEditable => Editing && _logic?.Error is null;
+
     private void SaveLogic()
     {
         if (_logic is not { Unsaved: true } document) return;
@@ -81,6 +83,7 @@ internal sealed partial class EditorApp
             var live = LiveLogic();
             DrawLogicToolbar(live);
             var shown = live is null ? null : live.Executors.FirstOrDefault(item => item.Key == _liveInner) ?? live.Root;
+            if (live is null && _logic?.Error is { } error) EditorWidgets.ErrorText($"{_logic.Key} cannot be read. {error}");
             ImGui.Separator();
             // A character in the game may run another graph than the one that was open.
             if ((shown?.Graph ?? _logic?.Graph) is not { } graph) EditorWidgets.EmptyState("Choose a graph above, or create a state machine or a behaviour tree in Assets with New asset.");
@@ -99,7 +102,7 @@ internal sealed partial class EditorApp
         if (live is not null) DrawLiveBlackboard(live);
         else
         {
-            ImGui.BeginDisabled(!Editing);
+            ImGui.BeginDisabled(!LogicEditable);
             DrawBlackboard(graph);
             ImGui.EndDisabled();
         }
@@ -107,18 +110,18 @@ internal sealed partial class EditorApp
         graph = Current();
         ImGui.SameLine();
         ImGui.BeginChild("##logicCanvas", new Vector2(MathF.Max(120 * Scale, space.X - left - right - gap * 2), 0), ImGuiChildFlags.None, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
-        if (graph is BehaviourTreeGraph tree) DrawTreeCanvas(tree, shown as BehaviourTreeExecutor, live is null && Editing);
+        if (graph is BehaviourTreeGraph tree) DrawTreeCanvas(tree, shown as BehaviourTreeExecutor, live is null && LogicEditable);
         else
         {
             DrawLogicPath();
-            DrawMachineCanvas((StateMachineGraph)graph, shown as StateMachineExecutor, live is null && Editing);
+            DrawMachineCanvas((StateMachineGraph)graph, shown as StateMachineExecutor, live is null && LogicEditable);
         }
         ImGui.EndChild();
         graph = Current();
         ImGui.SameLine();
         ImGui.BeginChild("##logicDetails");
         if (live is not null) DrawLogicLive(live);
-        ImGui.BeginDisabled(live is not null || !Editing);
+        ImGui.BeginDisabled(live is not null || !LogicEditable);
         DrawLogicDetails(graph);
         ImGui.EndDisabled();
         ImGui.EndChild();
@@ -192,7 +195,7 @@ internal sealed partial class EditorApp
         ImGui.SameLine();
         if (EditorWidgets.IconButton(EditorIcon.Maximize, "Show every box")) _logicCanvas.FrameNext = true;
         ImGui.SameLine();
-        if (EditorWidgets.IconButton(EditorIcon.LayoutGrid, "Arrange the boxes", Editing && _logic is not null))
+        if (EditorWidgets.IconButton(EditorIcon.LayoutGrid, "Arrange the boxes", LogicEditable && _logic is not null))
         {
             ChangeLogic(LogicGraphEditing.Arrange);
             _logicCanvas.FrameNext = true;

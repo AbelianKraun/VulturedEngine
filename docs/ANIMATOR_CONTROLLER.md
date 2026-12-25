@@ -81,10 +81,10 @@ During a transition `State` is already the new state. `AnimatorController` is a 
 
 - Right-click the canvas to add a state. Drag from the dot of a state to another state to connect them. Drag a state to move it, and double-click a nested machine to go into it. The path above the canvas leads back out.
 - The left side has the layers and the parameters with their starting values. The right side has what is selected: a state, a transition with its conditions, or the controller.
-- **Preview model** is the model whose clips and bones the lists offer. The game does not read it.
+- **Preview model** is the model or sprite rig whose clips and bones the lists offer. The game does not read it.
 - A blend space shows as a plot. Drag a clip to move its point, or drag anywhere else to move the cross and see each clip's share.
 - **Play preview** plays the state on the selected character in the scene view, or on the first one that uses this controller. The scene does not change.
-- The window has its own undo, with 100 steps. A change is saved to the file at once.
+- The window has its own undo, with 100 steps. A change is saved to the file at once. If another program leaves the file so that it cannot be read, the window says why and takes no changes until it can. The Logic graph window works the same way.
 
 ### While the game plays
 

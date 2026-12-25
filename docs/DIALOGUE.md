@@ -149,7 +149,7 @@ The first press of any key, button or the screen shows a **Skip** button. Then *
 
 ## The graph in the editor
 
-**View → Dialogue**, or a double-click on the file, opens the graph. Drag from the dot of a choice or a jump to a node to link it, and onto empty space to add a node there. The panel on the right edits speakers, variables and steps. **Text** shows the same file as text. Changes save by themselves and can be undone.
+**View → Dialogue**, or a double-click on the file, opens the graph. Drag from the dot of a choice or a jump to a node to link it, and onto empty space to add a node there. The panel on the right edits speakers, variables and steps. **Text** shows the same file as text. Changes save by themselves. The window has its own undo: **Ctrl+Z** and **Ctrl+Y** work on the dialogue while the window has the focus. If another program leaves the file so that it cannot be read, the window says why and takes no changes until it can.
 
 The wheel zooms and a drag on empty space moves the view, as in the Animator and Logic graph windows. During Play the current node and line are highlighted, and the graph follows the talk.
 

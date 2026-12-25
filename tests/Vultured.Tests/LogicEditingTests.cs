@@ -199,6 +199,36 @@ public sealed class LogicEditingTests : IDisposable
     }
 
     [Fact]
+    public void An_edit_never_overwrites_a_graph_that_cannot_be_read()
+    {
+        _assets.WriteGraph("Guard.behaviourtree", Tree, overwrite: false);
+        var path = _assets.TextureFile("Guard.behaviourtree");
+        var document = new LogicDocument(_assets, "Guard.behaviourtree");
+        document.Change(graph => LogicGraphEditing.MoveNode((BehaviourTreeGraph)graph, 3, new(105, 80)));
+        document.Save();
+
+        var kept = File.ReadAllText(path);
+        File.WriteAllText(path, "<<<<<<< ours\n" + kept);
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddSeconds(5));
+        for (var time = 0; time < 2; time++)
+        {
+            Assert.True(document.Sync());
+            Assert.NotNull(document.Error);
+        }
+        Assert.False(document.CanUndo);
+        document.Undo(redo: false);
+        Assert.Throws<InvalidOperationException>(() => document.Change(LogicGraphEditing.Arrange));
+        document.Save();
+        Assert.StartsWith("<<<<<<<", File.ReadAllText(path));
+
+        File.WriteAllText(path, kept);
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddSeconds(10));
+        Assert.True(document.Sync());
+        Assert.Null(document.Error);
+        document.Change(graph => LogicGraphEditing.MoveNode((BehaviourTreeGraph)graph, 3, new(200, 80)));
+    }
+
+    [Fact]
     public async Task The_tools_write_a_graph_change_part_of_it_and_list_the_projects_own_nodes()
     {
         File.WriteAllText(Path.Combine(_project.Assets, "Hum.cs"), Script);

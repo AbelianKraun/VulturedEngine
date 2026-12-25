@@ -4,7 +4,7 @@ String tables hold the texts of a game in every language. `App.Localization` loo
 
 ## Make a string table
 
-In the **Assets** tab, choose **New → String table**, then **Edit strings**. The **Strings** window has a row for each key and a column for each language. The file is a `.strings.csv`, or a `.strings.json` if you name it so:
+In the **Assets** tab, choose **New → String table**, then **Edit strings** or a double-click on the file. The **Strings** window has a row for each key and a column for each language. The file is a `.strings.csv`, or a `.strings.json` if you name it so:
 
 ```csv
 key,plural,type,comment,en,de,pl
@@ -80,6 +80,8 @@ The [settings menu](PLAYER_SETTINGS.md) has a **Language and subtitles** page, w
 The **Strings** window (**Edit strings** on a table, or the **View** menu) highlights what is missing. It searches keys, texts and comments, shows only the keys a language lacks, and turns a text into plural forms and back. **Preview** chooses the language that the scene view, the GUI editor and Play show. *Pseudo* is a made-up language with accents, in brackets and a third longer. It shows texts that are not in a table or do not fit before there is a translation.
 
 **Export** writes a CSV for a translator, which spreadsheets open. **Import** adds the languages, keys and texts of a file. Empty cells change nothing, and keys that only the table has stay.
+
+While another program holds the table, a text that you typed stays in its cell and is written as soon as the file is free.
 
 The [Problems list](EDITOR.md#find-and-fix-problems) names missing translations, keys in components and scripts that no table has, arguments that the source text does not have, assets that do not exist and tables that cannot be read.
 

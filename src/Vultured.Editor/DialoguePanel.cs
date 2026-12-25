@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using ImGuiNET;
 using Vultured.Player;
@@ -13,16 +14,13 @@ internal sealed class DialogueDocument
     private const int MostSteps = 200;
     private readonly ProjectAssets _assets;
     private readonly List<string> _undo = [], _redo = [];
-    private DateTime _stamp;
+    private readonly OpenFile _file;
     private bool _unsaved, _gesture;
 
     public DialogueDocument(ProjectAssets assets, string key)
     {
-        (_assets, Key) = (assets, key);
-        Text = "";
-        Dialogue = new();
-        Problems = [];
-        Reload();
+        (_assets, Key, _file) = (assets, key, new(assets.TextureFile(key)));
+        Show(Read());
     }
 
     public string Key { get; }
@@ -32,13 +30,17 @@ internal sealed class DialogueDocument
     public IReadOnlyList<DialogueProblem> Problems { get; private set; }
     /// <summary>The first line that could not be read, which a change in the graph would lose, or 0.</summary>
     public int Unread { get; private set; }
-    public bool CanUndo => _undo.Count > 0;
-    public bool CanRedo => _redo.Count > 0;
+    /// <summary>Why the file as it is now cannot be read, or null. Until it can, the text stays as it is and is not written.</summary>
+    public string? Error => _file.Error;
+    /// <summary>Whether the graph can change: a change would lose what it cannot show.</summary>
+    public bool Editable => Unread == 0 && Error is null;
+    public bool CanUndo => Error is null && _undo.Count > 0;
+    public bool CanRedo => Error is null && _redo.Count > 0;
 
     /// <summary>Takes a new text. While <paramref name="held"/>, such as during typing, all changes are one step to undo.</summary>
     public void Set(string text, bool held = false)
     {
-        if (text == Text) return;
+        if (text == Text || Error is not null) return;
         if (!_gesture)
         {
             _undo.Add(Text);
@@ -57,7 +59,7 @@ internal sealed class DialogueDocument
 
     private void Step(List<string> from, List<string> to)
     {
-        if (from.Count == 0) return;
+        if (from.Count == 0 || Error is not null) return;
         to.Add(Text);
         Show(from[^1]);
         from.RemoveAt(from.Count - 1);
@@ -65,6 +67,7 @@ internal sealed class DialogueDocument
         _gesture = false;
     }
 
+    [MemberNotNull(nameof(Text), nameof(Dialogue), nameof(Problems))]
     private void Show(string text)
     {
         Text = text;
@@ -80,26 +83,21 @@ internal sealed class DialogueDocument
         _gesture = false;
         if (_unsaved)
         {
-            _unsaved = false;
+            // When the file is held, the change waits for the next call.
             _assets.WriteDialogue(Key, Text, overwrite: true);
-            _stamp = Stamp;
+            _unsaved = false;
+            _file.Written();
             return true;
         }
-        if (Stamp != _stamp) Reload();
-        return false;
-    }
-
-    private DateTime Stamp => File.GetLastWriteTimeUtc(_assets.TextureFile(Key));
-
-    private void Reload()
-    {
-        _stamp = Stamp;
-        var text = _assets.ReadDialogueText(Key).ReplaceLineEndings("\n");
-        if (text == Text) return;
+        var text = _file.Read(Text, Read)!;
+        if (text == Text) return false;
         if (Text.Length > 0) _undo.Add(Text);
         _redo.Clear();
         Show(text);
+        return false;
     }
+
+    private string Read() => _assets.ReadDialogueText(Key).ReplaceLineEndings("\n");
 }
 
 /// <summary>The Dialogue window: a conversation as a graph or as text, with the line being said lit up during Play.</summary>
@@ -110,6 +108,7 @@ internal sealed partial class EditorApp
     private DialogueDocument? _dialogue;
     private int _dialogueNode;
     private int _dialogueLine;
+    private double _nextDialogueSync;
     private readonly NodeCanvas _dialogueCanvas = new() { FrameNext = false };
     /// <summary>The chosen node comes into the corner of the view at the next frame.</summary>
     private bool _showDialogueNode;
@@ -146,7 +145,13 @@ internal sealed partial class EditorApp
         if (_dialogue is not null) Try(() =>
         {
             if (!_assetFiles.Contains(_dialogue.Key)) _dialogue = null;
-            else if (_dialogue.Sync(held)) _scanProject = true;
+            else if (Time.UnscaledTotal >= _nextDialogueSync)
+            {
+                // A file that something else holds is tried again, but not at every frame.
+                _nextDialogueSync = Time.UnscaledTotal + 1;
+                if (_dialogue.Sync(held)) _scanProject = true;
+                _nextDialogueSync = 0;
+            }
         });
         _dialogueFocused = false;
         if (!_dialogueOpen) return;
@@ -163,6 +168,7 @@ internal sealed partial class EditorApp
             if (_dialogue is not { } document) EditorWidgets.EmptyState("Choose a dialogue, or create one in the Assets panel.");
             else
             {
+                if (document.Error is { } error) EditorWidgets.ErrorText($"{document.Key} cannot be read. {error}");
                 if (document.Unread > 0) EditorWidgets.ErrorText($"Line {document.Unread} cannot be read. Correct it in Text to change the graph.");
                 if (_dialogueAsText) DrawDialogueText(document);
                 else
@@ -175,7 +181,7 @@ internal sealed partial class EditorApp
                     ImGui.EndChild();
                     if (side) ImGui.SameLine();
                     ImGui.BeginChild("##step");
-                    ImGui.BeginDisabled(document.Unread > 0);
+                    ImGui.BeginDisabled(!document.Editable);
                     DrawDialogueDetails(document);
                     ImGui.EndDisabled();
                     ImGui.EndChild();
@@ -202,19 +208,19 @@ internal sealed partial class EditorApp
         ImGui.SameLine();
         if (EditorWidgets.IconButton(EditorIcon.Redo2, $"Redo ({ShortcutLabel(EditorCommand.Redo)} in this window)", document.CanRedo)) document.Redo();
         ImGui.SameLine();
-        if (EditorWidgets.Toolbar(EditorIcon.Plus, "Add node", enabled: document.Unread == 0))
+        if (EditorWidgets.Toolbar(EditorIcon.Plus, "Add node", enabled: document.Editable))
         {
             document.Set(DialogueEditing.AddNode(document.Dialogue, out _, new Vector2(60, 60) - _dialogueCanvas.Scroll));
             _dialogueNode = document.Dialogue.Nodes.Count - 1;
         }
         ImGui.SameLine();
-        if (EditorWidgets.Toolbar(EditorIcon.LayoutGrid, "Arrange", enabled: document.Unread == 0))
+        if (EditorWidgets.Toolbar(EditorIcon.LayoutGrid, "Arrange", enabled: document.Editable))
         {
             document.Set(DialogueEditing.Arrange(document.Dialogue));
             ShowDialogueNode();
         }
         ImGui.SameLine();
-        if (EditorWidgets.Toolbar(EditorIcon.Link, "Write keys", enabled: document.Unread == 0)) document.Set(document.Dialogue.WithKeys());
+        if (EditorWidgets.Toolbar(EditorIcon.Link, "Write keys", enabled: document.Editable)) document.Set(document.Dialogue.WithKeys());
         ImGui.SetItemTooltip("Writes the translation key of every text into the file, so moving a line keeps its translations.");
         var errors = document.Problems.Count(problem => problem.Level == LogLevel.Error);
         if (errors == 0) return;
@@ -228,7 +234,7 @@ internal sealed partial class EditorApp
         var room = ImGui.GetContentRegionAvail();
         var list = MathF.Min(document.Problems.Count, 4) * ImGui.GetTextLineHeightWithSpacing();
         ImGui.PushFont(EditorFonts.Mono);
-        if (ImGui.InputTextMultiline("##text", ref text, 1 << 20, room with { Y = room.Y - list - 4 * Scale }, ImGuiInputTextFlags.AllowTabInput)) document.Set(text, held: true);
+        if (ImGui.InputTextMultiline("##text", ref text, 1 << 20, room with { Y = room.Y - list - 4 * Scale }, document.Error is null ? ImGuiInputTextFlags.AllowTabInput : ImGuiInputTextFlags.ReadOnly)) document.Set(text, held: true);
         ImGui.PopFont();
         DrawDialogueProblems(document, 0, int.MaxValue);
     }
@@ -256,7 +262,7 @@ internal sealed partial class EditorApp
         if (_dialogueMove is { } dragged && dragged.Node < places.Length) places[dragged.Node] = canvas.Pointer - dragged.Offset;
         var index = new Dictionary<string, int>(StringComparer.Ordinal);
         for (var i = 0; i < places.Length; i++) index.TryAdd(dialogue.Nodes[i].Name, i);
-        var editable = document.Unread == 0;
+        var editable = document.Editable;
         if (talk?.NodeName != _dialogueSaid)
         {
             _dialogueSaid = talk?.NodeName;

@@ -227,6 +227,27 @@ public sealed class StoryEditingTests : IDisposable
     }
 
     [Fact]
+    public void The_window_tries_again_when_the_dialogue_is_held()
+    {
+        var document = new DialogueDocument(_assets, "talk.dialogue");
+        var path = Path.Combine(_project.Assets, "talk.dialogue");
+        document.Set(document.Dialogue with { Comment = "kept" });
+        File.SetAttributes(path, FileAttributes.ReadOnly);
+        Assert.ThrowsAny<Exception>(() => document.Sync(held: false));
+        File.SetAttributes(path, FileAttributes.Normal);
+        Assert.True(document.Sync(held: false));
+        Assert.Contains("// kept", Read("talk.dialogue"));
+
+        Write("talk.dialogue", ":: other\n");
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(1));
+        using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None)) document.Sync(held: false);
+        Assert.NotNull(document.Error);
+        document.Set(document.Dialogue with { Comment = "lost" });
+        document.Sync(held: false);
+        Assert.Equal(":: other\n", Read("talk.dialogue"));
+    }
+
+    [Fact]
     public void The_graph_scrolls_only_to_a_node_that_is_out_of_view()
     {
         Vector2 view = new(400, 300), size = new(200, 100);

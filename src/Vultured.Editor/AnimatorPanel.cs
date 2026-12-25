@@ -17,7 +17,7 @@ internal sealed partial class EditorApp
     private bool _animatorFocused;
     private string? _animatorKey;
     private AnimatorController? _animatorController;
-    private DateTime _animatorStamp;
+    private OpenFile? _animatorFile;
     private double _nextAnimatorSync;
     private bool _animatorUnsaved;
     private double _nextAnimatorSave;
@@ -40,15 +40,18 @@ internal sealed partial class EditorApp
         if (key is null || key == _animatorKey) return;
         _textField.Commit();
         SaveAnimator();
+        var file = new OpenFile(_assets.TextureFile(key));
         var controller = _assets.ReadAnimatorController(key);
         CloseAnimatorAsset();
-        (_animatorKey, _animatorController, _animatorStamp) = (key, controller, File.GetLastWriteTimeUtc(_assets.TextureFile(key)));
+        (_animatorKey, _animatorController, _animatorFile) = (key, controller, file);
     }
+
+    private bool AnimatorEditable => Editing && _animatorFile?.Error is null;
 
     private void CloseAnimatorAsset()
     {
         EndAnimatorPreview();
-        (_animatorKey, _animatorController, _animatorUnsaved) = (null, null, false);
+        (_animatorKey, _animatorController, _animatorFile, _animatorUnsaved) = (null, null, null, false);
         _animatorUndo.Clear();
         _animatorRedo.Clear();
         (_animatorModel, _animatorProblems) = (null, null);
@@ -66,16 +69,13 @@ internal sealed partial class EditorApp
     {
         if (_animatorKey is not { } key || _animatorUnsaved || Time.UnscaledTotal < _nextAnimatorSync) return;
         _nextAnimatorSync = Time.UnscaledTotal + .25;
-        var path = _assets.TextureFile(key);
-        if (!File.Exists(path))
+        if (!File.Exists(_assets.TextureFile(key)))
         {
             CloseAnimatorAsset();
             return;
         }
-        var stamp = File.GetLastWriteTimeUtc(path);
-        if (stamp == _animatorStamp) return;
-        _animatorStamp = stamp;
-        var controller = _assets.ReadAnimatorController(key);
+        var controller = _animatorFile!.Read(_animatorController, () => _assets.ReadAnimatorController(key));
+        if (ReferenceEquals(controller, _animatorController)) return;
         KeepAnimatorUndo();
         _animatorController = controller;
         RebindAnimators();
@@ -88,7 +88,7 @@ internal sealed partial class EditorApp
         _nextAnimatorSave = Time.UnscaledTotal + 1;
         using (_project.Lock()) _assets.WriteAnimatorController(key, controller, overwrite: true);
         (_animatorUnsaved, _nextAnimatorSave) = (false, 0);
-        _animatorStamp = File.GetLastWriteTimeUtc(_assets.TextureFile(key));
+        _animatorFile!.Written();
         RebindAnimators();
         _scanProject = true;
     }
@@ -105,6 +105,8 @@ internal sealed partial class EditorApp
     private void ChangeAnimator(Func<AnimatorController, AnimatorController> change) => Try(() =>
     {
         if (_animatorController is not { } before) return;
+        // A change would overwrite what is in the file.
+        if (_animatorFile?.Error is { } error) throw new InvalidOperationException($"{_animatorKey} cannot be read. {error}");
         var next = change(before);
         if (ReferenceEquals(next, before)) return;
         next.Validate();
@@ -122,7 +124,7 @@ internal sealed partial class EditorApp
     private void UndoAnimator(bool redo)
     {
         var (from, to) = redo ? (_animatorRedo, _animatorUndo) : (_animatorUndo, _animatorRedo);
-        if (!Editing || from.Count == 0 || _animatorController is not { } controller) return;
+        if (!AnimatorEditable || from.Count == 0 || _animatorController is not { } controller) return;
         to.Add(controller);
         (_animatorController, _animatorUnsaved) = (from[^1], true);
         from.RemoveAt(from.Count - 1);
@@ -149,6 +151,7 @@ internal sealed partial class EditorApp
             DrawAnimatorToolbar(live);
             // The toolbar may have opened another one.
             var controller = live?.Animator.Controller ?? _animatorController;
+            if (live is null && _animatorFile?.Error is { } error) EditorWidgets.ErrorText($"{_animatorKey} cannot be read. {error}");
             ImGui.Separator();
             if (controller is null) EditorWidgets.EmptyState("Choose an animator controller above, or create one in Assets with New asset.");
             else
@@ -177,7 +180,7 @@ internal sealed partial class EditorApp
         var (left, right) = (MathF.Min(230 * Scale, space.X * .24f), MathF.Min(320 * Scale, space.X * .36f));
         var gap = ImGui.GetStyle().ItemSpacing.X;
         ImGui.BeginChild("##animatorData", new Vector2(left, 0));
-        ImGui.BeginDisabled(live is null && !Editing);
+        ImGui.BeginDisabled(live is null && !AnimatorEditable);
         DrawAnimatorLayerList(controller, live);
         DrawAnimatorParameterList(controller, live);
         ImGui.EndDisabled();
@@ -188,14 +191,14 @@ internal sealed partial class EditorApp
         ImGui.SameLine();
         ImGui.BeginChild("##animatorCanvas", new Vector2(MathF.Max(120 * Scale, space.X - left - right - gap * 2), 0), ImGuiChildFlags.None, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
         DrawMachinePath();
-        DrawAnimatorCanvas(controller, MachineOf(controller, live), live is null && Editing);
+        DrawAnimatorCanvas(controller, MachineOf(controller, live), live is null && AnimatorEditable);
         ImGui.EndChild();
         controller = live?.Controller ?? _animatorController ?? controller;
         if (AnimatorControllerEditing.Machine(controller, _animatorPlace) is null) ShowMachine(default);
         ImGui.SameLine();
         ImGui.BeginChild("##animatorDetails");
         if (live is not null) DrawAnimatorLive(controller, live);
-        ImGui.BeginDisabled(live is not null || !Editing);
+        ImGui.BeginDisabled(live is not null || !AnimatorEditable);
         DrawAnimatorDetails(controller);
         ImGui.EndDisabled();
         ImGui.EndChild();
@@ -237,9 +240,9 @@ internal sealed partial class EditorApp
         }
         if (key != _animatorKey) Try(() => OpenAnimator(key));
         ImGui.SameLine();
-        if (EditorWidgets.IconButton(EditorIcon.Undo2, $"Undo ({ShortcutLabel(EditorCommand.Undo)} in this window)", Editing && _animatorUndo.Count > 0)) UndoAnimator(redo: false);
+        if (EditorWidgets.IconButton(EditorIcon.Undo2, $"Undo ({ShortcutLabel(EditorCommand.Undo)} in this window)", AnimatorEditable && _animatorUndo.Count > 0)) UndoAnimator(redo: false);
         ImGui.SameLine();
-        if (EditorWidgets.IconButton(EditorIcon.Redo2, $"Redo ({ShortcutLabel(EditorCommand.Redo)} in this window)", Editing && _animatorRedo.Count > 0)) UndoAnimator(redo: true);
+        if (EditorWidgets.IconButton(EditorIcon.Redo2, $"Redo ({ShortcutLabel(EditorCommand.Redo)} in this window)", AnimatorEditable && _animatorRedo.Count > 0)) UndoAnimator(redo: true);
         ImGui.SameLine();
         if (EditorWidgets.IconButton(EditorIcon.Maximize, "Show every state")) _animatorCanvas.FrameNext = true;
         if (_animatorController is null) return;

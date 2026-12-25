@@ -18,7 +18,7 @@ internal sealed partial class EditorApp
     private (string Field, string Text)? _mixerName;
     private bool _mixerUnsaved;
     private DateTime _projectMixerStamp;
-    private double _nextMixerSync;
+    private double _nextMixerSync, _nextMixerSave;
 
     /// <summary>The project's mixer, with changes of the panel that are not written yet.</summary>
     private AudioMixerSettings ProjectMixer
@@ -45,7 +45,7 @@ internal sealed partial class EditorApp
     private void DrawMixer()
     {
         // The file is written once the pointer lets go, not for each step of a drag.
-        if (_mixerUnsaved && !ImGui.IsAnyItemActive()) Try(SaveMixer);
+        if (_mixerUnsaved && !ImGui.IsAnyItemActive() && Time.UnscaledTotal >= _nextMixerSave) Try(SaveMixer);
         SyncProjectMixer();
         if (!_mixerOpen) return;
         if (_assetsDockId != 0) ImGui.SetNextWindowDockID(_assetsDockId, ImGuiCond.FirstUseEver);
@@ -86,8 +86,11 @@ internal sealed partial class EditorApp
 
     private void SaveMixer()
     {
-        _mixerUnsaved = false;
+        if (!_mixerUnsaved) return;
+        // A file that something else holds is tried again, but not at every frame.
+        _nextMixerSave = Time.UnscaledTotal + 1;
         _projectMixer = _project.UpdateAudio(ProjectMixer).Audio;
+        (_mixerUnsaved, _nextMixerSave) = (false, 0);
         _projectMixerStamp = _project.SettingsStamp;
         _mixerBuses = null;
     }
@@ -103,7 +106,7 @@ internal sealed partial class EditorApp
         {
             if (EditorWidgets.Action("Keep in project")) Try(() =>
             {
-                _projectMixer = live.Settings;
+                (_projectMixer, _mixerUnsaved) = (live.Settings, true);
                 SaveMixer();
                 Report("Saved the mixer of the running game to the project");
             });

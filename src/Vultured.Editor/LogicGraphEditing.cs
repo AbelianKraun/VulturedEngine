@@ -295,21 +295,25 @@ internal sealed class LogicDocument(ProjectAssets assets, string key)
 {
     private const int UndoSteps = 100;
     private readonly List<LogicGraph> _undo = [], _redo = [];
-    private DateTime _stamp = File.GetLastWriteTimeUtc(assets.TextureFile(key));
+    private readonly OpenFile _file = new(assets.TextureFile(key));
 
     public string Key => key;
+    /// <summary>Why the file as it is now cannot be read, or null. Until it can, the graph stays as it is and is not written.</summary>
+    public string? Error => _file.Error;
     public LogicGraph Graph { get; private set; } = Read(assets, key);
     public bool Unsaved { get; private set; }
-    public bool CanUndo => _undo.Count > 0;
-    public bool CanRedo => _redo.Count > 0;
+    public bool CanUndo => Error is null && _undo.Count > 0;
+    public bool CanRedo => Error is null && _redo.Count > 0;
 
     private static LogicGraph Read(ProjectAssets assets, string key) =>
         assets.ReadGraph(key) is var graph && LogicGraphEditing.Unplaced(graph) ? LogicGraphEditing.Arrange(graph) : graph;
 
     /// <summary>Changes the graph. All changes until the next <see cref="Save"/> undo together.</summary>
     /// <exception cref="ArgumentException">The result would not be in order; nothing changed.</exception>
+    /// <exception cref="InvalidOperationException">The file cannot be read, so a change would overwrite what is in it.</exception>
     public void Change(Func<LogicGraph, LogicGraph> change)
     {
+        if (Error is not null) throw new InvalidOperationException($"{key} cannot be read. {Error}");
         var next = change(Graph);
         if (ReferenceEquals(next, Graph)) return;
         next.Validate();
@@ -320,7 +324,7 @@ internal sealed class LogicDocument(ProjectAssets assets, string key)
     public void Undo(bool redo)
     {
         var (from, to) = redo ? (_redo, _undo) : (_undo, _redo);
-        if (from.Count == 0) return;
+        if (from.Count == 0 || Error is not null) return;
         to.Add(Graph);
         (Graph, Unsaved) = (from[^1], true);
         from.RemoveAt(from.Count - 1);
@@ -330,18 +334,17 @@ internal sealed class LogicDocument(ProjectAssets assets, string key)
     {
         if (!Unsaved) return;
         assets.WriteGraph(key, Graph, overwrite: true);
-        (Unsaved, _stamp) = (false, File.GetLastWriteTimeUtc(assets.TextureFile(key)));
+        Unsaved = false;
+        _file.Written();
     }
 
     /// <summary>Takes over what something else wrote to the file. False when it is gone.</summary>
     public bool Sync()
     {
-        var path = assets.TextureFile(key);
-        if (!File.Exists(path)) return false;
-        var stamp = File.GetLastWriteTimeUtc(path);
-        if (Unsaved || stamp == _stamp) return true;
-        _stamp = stamp;
-        var graph = Read(assets, key);
+        if (!File.Exists(assets.TextureFile(key))) return false;
+        if (Unsaved) return true;
+        var graph = _file.Read(Graph, () => Read(assets, key))!;
+        if (ReferenceEquals(graph, Graph)) return true;
         Keep();
         Graph = graph;
         return true;
