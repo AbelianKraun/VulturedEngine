@@ -22,6 +22,17 @@ public sealed class ProjectTemplateTests : IDisposable
     public static TheoryData<string> ShippedTemplates => [.. Names];
 
     [Fact]
+    public void ARelativePathForATemplateStartsBesideTheProject()
+    {
+        var project = _templates.Create("empty", At("game"), "Game");
+        Assert.Null(TemplateTools.OutputPath(project, "  "));
+        Assert.Equal(At("shared.zip"), TemplateTools.OutputPath(project, "\"shared.zip\""));
+        Assert.Equal(At("shared.zip"), TemplateTools.OutputPath(new(project.PathOnDisk + Path.DirectorySeparatorChar), "shared.zip"));
+        Assert.Equal(At("other.zip"), TemplateTools.OutputPath(project, At("other.zip")));
+        Assert.Equal(At("shared.zip"), _templates.Save(project, new("Shared", ""), output: TemplateTools.OutputPath(project, "shared.zip")));
+    }
+
+    [Fact]
     public void EveryShippedTemplateIsListedWithItsCard()
     {
         var shipped = _templates.List();

@@ -47,16 +47,16 @@ internal sealed partial class EditorApp
         EditorWidgets.InputTextWithHint("##templateTags", "Separated by commas, such as 3D, Puzzle", ref _templateTags, 256, ImGuiInputTextFlags.None);
         Label("Save to");
         ImGui.SetNextItemWidth(-1);
-        EditorWidgets.InputTextWithHint("##templateOutput", "Your templates, or the path of a new .zip file to share", ref _templateOutput, 2048, ImGuiInputTextFlags.None);
+        EditorWidgets.InputTextWithHint("##templateOutput", "Your templates, or a new .zip file (absolute, or beside the project)", ref _templateOutput, 2048, ImGuiInputTextFlags.None);
         EditorWidgets.Toggle("Works in the web player", ref _templateWeb);
         EditorWidgets.Toggle("Take the preview from the startup scene", ref _templateCapture);
         if (EditorWidgets.Dialog("Save template", EditorTone.Primary, Editing && !string.IsNullOrWhiteSpace(_templateName)))
         {
-            var output = _templateOutput.Trim().Trim('"');
+            var output = TemplateTools.OutputPath(_project, _templateOutput);
             var manifest = TemplateTools.Manifest(_templateName, _templateDescription.Trim(),
                 _templateTags.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), _templateWeb);
             var capture = _templateCapture;
-            BeginJob(() => TemplateTools.Save(_templates, _project, manifest, preview: null, capture, output.Length == 0 ? null : output, _shutdown.Token),
+            BeginJob(() => TemplateTools.Save(_templates, _project, manifest, preview: null, capture, output, _shutdown.Token),
                 saved => Report($"Saved the template {saved}"), "Saving the template");
             ImGui.CloseCurrentPopup();
         }
