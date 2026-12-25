@@ -153,7 +153,7 @@ internal sealed partial class EditorApp
     private void EndLiveDrag(TransformDrag drag)
     {
         if (_tuned is not { } tuned || drag.LiveBefore is not { } before || drag.LiveAfter is not { } after) return;
-        for (var index = 0; index < drag.Targets.Length; index++) _live!.RecordDrag(tuned.Name, drag.Targets[index], before[index], after[index]);
+        for (var index = 0; index < drag.Targets.Length; index++) _live!.RecordDrag(tuned.Name, drag.Targets[index], before[index], after[index], pivot: drag.Pick.Handle == GizmoHandle.Pivot);
     }
 
     private bool IsTuned(Node node, string path) => _tuned is { } tuned && (_live!.Changes.Changed(tuned.Name, node.Id, path) || IsPinned(node, path));

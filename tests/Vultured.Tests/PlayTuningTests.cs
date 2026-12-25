@@ -202,6 +202,33 @@ public sealed class PlayTuningTests : IDisposable
     }
 
     [Fact]
+    public void Dragging_a_pivot_in_Play_keeps_the_outlines_that_moved_with_it()
+    {
+        var live = new Scene();
+        var node = live.CreateSprite("Hero", Vector3.Zero, new());
+        node.Components = node.Components! with
+        {
+            RigidBody2D = new() { Colliders = [new() { Offset = new(0.1f, 0) }] },
+            Light2D = new() { Type = Light2DType.Freeform }, ShadowCaster2D = new() { Shape = ShadowCaster2DShape.Polygon },
+        };
+        var (authored, before) = (SceneSerializer.Save(live), LiveEditing.Save(node));
+        new SpriteGesture(node, (new(-0.5f), Vector2.One)).SetPivot(Vector2.Zero);
+        var after = LiveEditing.Save(node);
+
+        Assert.Equal(["components/light2D/points", "components/rigidBody2D/colliders", "components/shadowCaster2D/points", "components/sprite/pivot"],
+            Recorded(pivot: true).Where(path => path.StartsWith("components")).Order());
+        // Any other drag leaves them alone: the game may have changed them.
+        Assert.Equal(["components/sprite/pivot"], Recorded(pivot: false).Where(path => path.StartsWith("components")));
+
+        string[] Recorded(bool pivot)
+        {
+            var changes = new PlayChanges(_ => Workspace.Decode(authored), _ => []);
+            new LiveEditing(changes, new Dictionary<string, ScriptField[]>()).RecordDrag("Main", node, before, after, pivot);
+            return Paths(changes);
+        }
+    }
+
+    [Fact]
     public void Script_fields_show_and_change_the_running_values()
     {
         using var play = new Play(this);

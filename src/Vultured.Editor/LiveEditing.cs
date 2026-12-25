@@ -107,11 +107,13 @@ internal sealed class LiveEditing(PlayChanges changes, IReadOnlyDictionary<strin
 
     /// <summary>
     /// Records a drag that began with <paramref name="before"/> and left the node as <paramref name="after"/>. The game ran
-    /// meanwhile, so only what a gizmo changes counts: the place of a node and its sprite.
+    /// meanwhile, so only what a gizmo changes counts: the place of a node, its sprite, and with <paramref name="pivot"/> the
+    /// outlines that <see cref="SpriteGesture.SetPivot"/> moves along.
     /// </summary>
-    public void RecordDrag(string scene, Node node, JsonObject before, JsonObject after) => changes.Record(scene, node,
+    public void RecordDrag(string scene, Node node, JsonObject before, JsonObject after, bool pivot = false) => changes.Record(scene, node,
         [.. PlayChanges.Differences(before, after).Where(change => change.Path.Split('/')[0] is "position" or "rotation" or "scale"
-            || change.Path.StartsWith("components/sprite/", StringComparison.Ordinal))]);
+            || change.Path.StartsWith("components/sprite/", StringComparison.Ordinal)
+            || pivot && change.Path is "components/rigidBody2D/colliders" or "components/light2D/points" or "components/shadowCaster2D/points")]);
 
     private void Record(string scene, SceneRuntime runtime, Node node, JsonObject before)
     {
