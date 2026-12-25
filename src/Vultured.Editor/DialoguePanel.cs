@@ -106,7 +106,7 @@ internal sealed class DialogueDocument
 internal sealed partial class EditorApp
 {
     private const string DialogueWindow = "Dialogue";
-    private bool _dialogueOpen, _focusDialogue, _dialogueAsText;
+    private bool _dialogueOpen, _focusDialogue, _dialogueFocused, _dialogueAsText;
     private DialogueDocument? _dialogue;
     private int _dialogueNode;
     private int _dialogueLine;
@@ -123,6 +123,7 @@ internal sealed partial class EditorApp
     {
         if (_dialogue?.Key != key)
         {
+            _textField.Commit();
             // What was typed last in the other one is not written yet.
             if (_dialogue is not null && _assets.Has(_dialogue.Key) && _dialogue.Sync(held: false)) _scanProject = true;
             _dialogue = new(_assets, key);
@@ -147,6 +148,7 @@ internal sealed partial class EditorApp
             if (!_assetFiles.Contains(_dialogue.Key)) _dialogue = null;
             else if (_dialogue.Sync(held)) _scanProject = true;
         });
+        _dialogueFocused = false;
         if (!_dialogueOpen) return;
         if (_assetsDockId != 0) ImGui.SetNextWindowDockID(_assetsDockId, ImGuiCond.FirstUseEver);
         else ImGui.SetNextWindowSize(new Vector2(900, 420) * Scale, ImGuiCond.FirstUseEver);
@@ -154,6 +156,7 @@ internal sealed partial class EditorApp
         _focusDialogue = false;
         if (EditorWidgets.BeginPanel(DialogueWindow, ref _dialogueOpen))
         {
+            _dialogueFocused = ImGui.IsWindowFocused(ImGuiFocusedFlags.ChildWindows);
             var talk = _play?.Conversation;
             if (_dialogue is null && talk is not null && _assetFiles.Contains(talk.Asset.Name + DialogueAsset.Extension)) Try(() => OpenDialogue(talk.Asset.Name + DialogueAsset.Extension));
             DrawDialogueToolbar();
@@ -195,9 +198,9 @@ internal sealed partial class EditorApp
         ImGui.SameLine();
         if (EditorWidgets.Toolbar(EditorIcon.FileCode, _dialogueAsText ? "Graph" : "Text")) _dialogueAsText = !_dialogueAsText;
         ImGui.SameLine();
-        if (EditorWidgets.IconButton(EditorIcon.Undo2, "Undo", document.CanUndo)) document.Undo();
+        if (EditorWidgets.IconButton(EditorIcon.Undo2, $"Undo ({ShortcutLabel(EditorCommand.Undo)} in this window)", document.CanUndo)) document.Undo();
         ImGui.SameLine();
-        if (EditorWidgets.IconButton(EditorIcon.Redo2, "Redo", document.CanRedo)) document.Redo();
+        if (EditorWidgets.IconButton(EditorIcon.Redo2, $"Redo ({ShortcutLabel(EditorCommand.Redo)} in this window)", document.CanRedo)) document.Redo();
         ImGui.SameLine();
         if (EditorWidgets.Toolbar(EditorIcon.Plus, "Add node", enabled: document.Unread == 0))
         {
@@ -380,8 +383,12 @@ internal sealed partial class EditorApp
         _dialogueNode = Math.Clamp(_dialogueNode, 0, dialogue.Nodes.Count - 1);
         var node = dialogue.Nodes[_dialogueNode];
         EditorWidgets.Section(EditorIcon.MessageCircle, node.Name);
-        var name = node.Name;
-        if (CommitText("Node", ref name)) Try(() => document.Set(DialogueEditing.Rename(dialogue, _dialogueNode, name.Trim())));
+        ImGui.PushID(node.Name);
+        _textField.Field("Node", node.Name, typed => Try(() =>
+        {
+            if (DialogueEditing.IndexOf(document.Dialogue, node.Name) is var at and >= 0) document.Set(DialogueEditing.Rename(document.Dialogue, at, typed.Trim()));
+        }));
+        ImGui.PopID();
         if (_dialogueNode > 0)
         {
             if (EditorWidgets.Action("Start here")) (document, _dialogueNode) = (Changed(DialogueEditing.MakeFirst(dialogue, _dialogueNode)), 0);
@@ -405,7 +412,10 @@ internal sealed partial class EditorApp
             }
             if (EditorWidgets.TreeSection(StepIcon(steps[index]), $"{DialogueEditing.Describe(dialogue, steps[index])}###step"))
             {
-                steps[index] = DrawDialogueStep(dialogue, steps[index]);
+                // The fields of each node are their own: what was typed for one must not end up in the one that is clicked next.
+                ImGui.PushID(node.Name);
+                steps[index] = DrawDialogueStep(document, node.Name, index, steps[index]);
+                ImGui.PopID();
                 var line = steps[index].Line;
                 DrawDialogueProblems(document, line, line + 1);
                 if (EditorWidgets.IconButton(EditorIcon.ArrowUp, "Move up", index > 0)) (steps[index - 1], steps[index]) = (steps[index], steps[index - 1]);
@@ -446,8 +456,10 @@ internal sealed partial class EditorApp
         _ => EditorIcon.GitBranch,
     };
 
-    private DialogueStep DrawDialogueStep(DialogueAsset dialogue, DialogueStep step)
+    /// <summary>The fields of a step. The text fields change the document by themselves, once they are left.</summary>
+    private DialogueStep DrawDialogueStep(DialogueDocument document, string node, int index, DialogueStep step)
     {
+        var dialogue = document.Dialogue;
         switch (step)
         {
             case DialogueLine line:
@@ -465,33 +477,31 @@ internal sealed partial class EditorApp
                 var seconds = line.Seconds ?? 0;
                 if (EditorWidgets.DragFloat("Stays (s)", ref seconds, 0.02f, 0, 600)) line = line with { Seconds = seconds > 0 ? seconds : null };
                 ImGui.SetItemTooltip("Where lines go on by themselves. 0 uses the voice, or the time it takes to read.");
-                step = line with { Key = Optional("Key", line.Key) };
+                step = line;
+                Typed<DialogueLine>("Key", line.Key, (now, typed) => now with { Key = OrNull(typed) });
                 break;
             case DialogueChoice choice:
                 choice = choice with { Text = Words(choice.Text) };
                 var target = choice.Target;
                 if (NameCombo("Leads to", "Goes on below", ref target, Targets())) choice = choice with { Target = target };
-                step = choice with { Key = Optional("Key", choice.Key) };
+                step = choice;
+                Typed<DialogueChoice>("Key", choice.Key, (now, typed) => now with { Key = OrNull(typed) });
                 break;
             case DialogueSet set:
-                var (variable, value) = (set.Variable, set.Value);
-                if (CommitText("Variable", ref variable) && DialogueExpression.IsName(variable.Trim())) set = set with { Variable = variable.Trim() };
-                if (CommitText("Value", ref value) && value.Trim().Length > 0) set = set with { Value = value.Trim() };
-                step = set;
+                Typed<DialogueSet>("Variable", set.Variable, (now, typed) => now with { Variable = DialogueEditing.Name(typed, "a variable") });
+                Typed<DialogueSet>("Value", set.Value, (now, typed) => now with { Value = OrNull(typed) ?? throw new ArgumentException("A variable needs a value, such as 1 or true.") });
                 break;
             case DialogueEvent call:
-                var (name, argument) = (call.Name, call.Argument);
-                if (CommitText("Event", ref name) && DialogueExpression.IsName(name.Trim())) call = call with { Name = name.Trim() };
-                if (CommitText("Argument", ref argument)) call = call with { Argument = argument.Trim() };
-                step = call;
+                Typed<DialogueEvent>("Event", call.Name, (now, typed) => now with { Name = DialogueEditing.Name(typed, "an event") });
+                Typed<DialogueEvent>("Argument", call.Argument, (now, typed) => now with { Argument = typed.Trim() });
                 break;
             case DialogueJump jump:
                 string? goal = jump.Target;
                 if (NameCombo("Goes to", null, ref goal, Targets()) && goal is not null) step = jump with { Target = goal };
                 break;
         }
-        var condition = Optional("Only if", step.If);
-        return condition == step.If ? step : step with { If = condition };
+        Typed<DialogueStep>("Only if", step.If, (now, typed) => now with { If = OrNull(typed) });
+        return step;
 
         IEnumerable<string> Targets() => dialogue.Nodes.Select(node => node.Name).Append(DialogueAsset.End);
 
@@ -501,11 +511,10 @@ internal sealed partial class EditorApp
             return EditorWidgets.InputTextMultiline("Text", ref words, 4096, new Vector2(ImGui.GetContentRegionAvail().X * 0.62f, 54 * Scale)) ? words : text;
         }
 
-        string? Optional(string label, string? text)
-        {
-            var typed = text ?? "";
-            return !CommitText(label, ref typed) ? text : typed.Trim() is { Length: > 0 } kept ? kept : null;
-        }
+        void Typed<T>(string label, string? text, Func<T, string, DialogueStep> change) where T : DialogueStep => _textField.Field(label, text ?? "", typed => Try(() =>
+            document.Set(DialogueEditing.ChangeStep(document.Dialogue, node, index, now => now is T one ? change(one, typed) : now))));
+
+        static string? OrNull(string typed) => typed.Trim() is { Length: > 0 } kept ? kept : null;
     }
 
     private void DrawDialogueCast(DialogueDocument document, bool held)
@@ -523,8 +532,7 @@ internal sealed partial class EditorApp
                 if (EditorWidgets.Action("Remove speaker")) speakers.RemoveAt(index);
                 ImGui.PopID();
             }
-            var added = "";
-            if (CommitText("Add speaker", ref added) && DialogueExpression.IsName(added.Trim()) && dialogue.Speaker(added.Trim()) is null) speakers.Add(new(added.Trim(), added.Trim()));
+            _textField.Field("Add speaker", "", typed => Try(() => document.Set(DialogueEditing.AddSpeaker(document.Dialogue, typed))));
             ImGui.SetItemTooltip("The short name the lines use, such as guard.");
             if (!speakers.SequenceEqual(dialogue.Speakers)) document.Set(dialogue = dialogue with { Speakers = speakers }, held);
             ImGui.TreePop();
@@ -534,13 +542,16 @@ internal sealed partial class EditorApp
         for (var index = 0; index < variables.Count; index++)
         {
             ImGui.PushID(index);
-            var value = variables[index].Value.Literal;
-            if (CommitText(variables[index].Name, ref value)) Try(() => variables[index] = variables[index] with { Value = DialogueExpression.Parse(value).Evaluate(_ => false) });
+            var name = variables[index].Name;
+            _textField.Field(name, variables[index].Value.Literal, typed => Try(() =>
+            {
+                var value = DialogueExpression.Parse(typed).Evaluate(_ => false);
+                document.Set(document.Dialogue with { Variables = [.. document.Dialogue.Variables.Select(each => each.Name == name ? each with { Value = value } : each)] });
+            }));
             if (EditorWidgets.Action("Remove variable")) variables.RemoveAt(index);
             ImGui.PopID();
         }
-        var fresh = "";
-        if (CommitText("Add variable", ref fresh) && DialogueExpression.IsName(fresh.Trim()) && variables.All(each => each.Name != fresh.Trim())) variables.Add(new(fresh.Trim(), 0));
+        _textField.Field("Add variable", "", typed => Try(() => document.Set(DialogueEditing.AddVariable(document.Dialogue, typed))));
         if (!variables.SequenceEqual(dialogue.Variables)) document.Set(dialogue with { Variables = variables });
         ImGui.TreePop();
     }

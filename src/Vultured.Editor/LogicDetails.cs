@@ -38,8 +38,7 @@ internal sealed partial class EditorApp
     {
         ImGui.PushID(node.Id);
         EditorWidgets.Section(EditorIcon.GitBranch, TitleOf(node));
-        var name = node.Name ?? "";
-        if (CommitText("Name", ref name)) Edit(now => now with { Name = name.Trim() is { Length: > 0 } kept ? kept : null });
+        _textField.Field("Name", node.Name ?? "", typed => Edit(now => now with { Name = typed.Trim() is { Length: > 0 } kept ? kept : null }));
         if (node.Kind != TreeNodeKind.Task)
         {
             var kind = node.Kind;
@@ -79,19 +78,10 @@ internal sealed partial class EditorApp
 
     private void DrawLogicState(LogicMachine machine, LogicState state)
     {
-        ImGui.PushID(state.Name);
+        var path = _logicPath;
+        ImGui.PushID(LogicGraphEditing.Into(path, state.Name));
         EditorWidgets.Section(EditorIcon.CircleDot, state.Name);
-        var name = state.Name;
-        if (CommitText("Name", ref name))
-        {
-            name = name.Trim();
-            ChangeStates(now =>
-            {
-                now = LogicGraphEditing.RenameState(now, _logicPath, state.Name, name);
-                _logicState = name;
-                return now;
-            });
-        }
+        _textField.Field("Name", state.Name, typed => RenameLogicState(path, state.Name, typed.Trim()));
         if (state.History != StateHistory.None)
         {
             var history = state.History;
@@ -121,18 +111,27 @@ internal sealed partial class EditorApp
                 && EditorWidgets.SelectionRow($"{transition.To}: {Describe(transition)}###transition{number}")) (_logicState, _logicArrow) = (null, number);
         ImGui.PopID();
 
-        void Edit(Func<LogicState, LogicState> change) => ChangeStates(now => LogicGraphEditing.ChangeState(now, _logicPath, state.Name, change));
+        void Edit(Func<LogicState, LogicState> change) => ChangeStates(now => LogicGraphEditing.ChangeState(now, path, state.Name, change));
+    }
+
+    /// <summary>Renames a state, and what the canvas holds of it follows. A name that is refused leaves everything as it was.</summary>
+    private void RenameLogicState(string path, string name, string next)
+    {
+        ChangeStates(now => LogicGraphEditing.RenameState(now, path, name, next));
+        if (path != _logicPath || _logic?.Graph is not StateMachineGraph graph || LogicGraphEditing.Machine(graph, path)?.States.Any(state => state.Name == name) != false) return;
+        if (_logicState == name) _logicState = next;
+        if (_logicDrag is { } drag && drag.State == name) _logicDrag = drag with { State = next };
+        if (_logicLink is { } link && link.State == name) _logicLink = link with { State = next };
     }
 
     private void DrawLogicTransition(LogicMachine machine, int number)
     {
-        var transition = machine.Transitions[number];
-        ImGui.PushID(number);
+        var (transition, path) = (machine.Transitions[number], _logicPath);
+        ImGui.PushID($"{path}/{number}");
         EditorWidgets.Section(EditorIcon.ArrowRightFromLine, $"{transition.From ?? "Any state"} to {transition.To}");
         string? to = transition.To;
         if (NameCombo("To", null, ref to, LogicGraphEditing.Paths(machine))) Edit(now => now with { To = to! });
-        var heard = transition.Event ?? "";
-        if (CommitText("On event", ref heard)) Edit(now => now with { Event = heard.Trim() is { Length: > 0 } kept ? kept : null });
+        _textField.Field("On event", transition.Event ?? "", typed => Edit(now => now with { Event = typed.Trim() is { Length: > 0 } kept ? kept : null }));
         var outcome = transition.Outcome;
         if (EnumChoice("When the state is", ref outcome)) Edit(now => now with { Outcome = outcome });
         var after = transition.After;
@@ -148,7 +147,7 @@ internal sealed partial class EditorApp
         if (EditorWidgets.Action("Remove transition", EditorTone.Danger)) DeleteLogic();
         ImGui.PopID();
 
-        void Edit(Func<LogicTransition, LogicTransition> change) => ChangeStates(now => LogicGraphEditing.ChangeTransition(now, _logicPath, number, change));
+        void Edit(Func<LogicTransition, LogicTransition> change) => ChangeStates(now => LogicGraphEditing.ChangeTransition(now, path, number, change));
 
         void Move(bool earlier) => ChangeStates(now =>
         {

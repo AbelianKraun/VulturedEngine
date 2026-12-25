@@ -31,6 +31,7 @@ internal sealed partial class EditorApp
         _logicOpen = true;
         ImGui.SetWindowFocus(LogicWindow);
         if (key is null || key == _logic?.Key) return;
+        _textField.Commit();
         SaveLogic();
         _logic = new(_assets, key);
         ShowLogicMachine("");
@@ -55,7 +56,7 @@ internal sealed partial class EditorApp
         ShowLogicMachine("");
     }
 
-    private void ChangeLogic(Func<LogicGraph, LogicGraph> change) => Try(() => _logic!.Change(change));
+    private void ChangeLogic(Func<LogicGraph, LogicGraph> change) => Try(() => _logic?.Change(change));
 
     private void ChangeStates(Func<StateMachineGraph, StateMachineGraph> change) => ChangeLogic(graph => change((StateMachineGraph)graph));
 
@@ -250,9 +251,8 @@ internal sealed partial class EditorApp
     private void DrawValueMenu(BlackboardEntry entry)
     {
         if (!EditorWidgets.BeginPopupContextItem("Value")) return;
-        var (name, note) = (entry.Name, entry.Note ?? "");
-        if (CommitText("Name", ref name)) ChangeLogic(now => LogicGraphEditing.RenameValue(now, entry.Name, name.Trim(), _logicTypes));
-        if (CommitText("Note", ref note)) ChangeLogic(now => LogicGraphEditing.ChangeValue(now, entry.Name, item => item with { Note = note.Trim() is { Length: > 0 } kept ? kept : null }));
+        _textField.Field("Name", entry.Name, typed => ChangeLogic(now => LogicGraphEditing.RenameValue(now, entry.Name, typed.Trim(), _logicTypes)));
+        _textField.Field("Note", entry.Note ?? "", typed => ChangeLogic(now => LogicGraphEditing.ChangeValue(now, entry.Name, item => item with { Note = typed.Trim() is { Length: > 0 } kept ? kept : null })));
         foreach (var type in Enum.GetValues<BlackboardType>())
             if (ImGui.MenuItem(type.ToString(), "", type == entry.Type) && type != entry.Type)
                 ChangeLogic(now => LogicGraphEditing.ChangeValue(now, entry.Name, item => item with { Type = type, Default = null }));

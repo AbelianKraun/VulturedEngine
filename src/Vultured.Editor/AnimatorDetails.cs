@@ -49,9 +49,22 @@ internal sealed partial class EditorApp
     private void DrawAnimatorDetails(AnimatorController controller)
     {
         var machine = AnimatorControllerEditing.Machine(controller, _animatorPlace)!;
-        if (_animatorState is { } name && Array.Find(machine.States, state => state.Name == name) is { } state) DrawStateDetails(controller, machine, state);
-        else if (_animatorArrow is { } number && number < machine.Transitions.Length) DrawTransitionDetails(controller, machine, number);
+        // The fields of each state are their own: what was typed for one must not end up in the one that is clicked next.
+        ImGui.PushID($"{(_animatorPlace.Layer == 0 ? "" : controller.Layers[_animatorPlace.Layer - 1].Name)}/{_animatorPlace.Path}");
+        if (_animatorState is { } name && Array.Find(machine.States, state => state.Name == name) is { } state)
+        {
+            ImGui.PushID(name);
+            DrawStateDetails(controller, machine, state);
+            ImGui.PopID();
+        }
+        else if (_animatorArrow is { } number && number < machine.Transitions.Length)
+        {
+            ImGui.PushID(number);
+            DrawTransitionDetails(controller, machine, number);
+            ImGui.PopID();
+        }
         else DrawControllerDetails(controller);
+        ImGui.PopID();
     }
 
     private void DrawControllerDetails(AnimatorController controller)
@@ -60,8 +73,7 @@ internal sealed partial class EditorApp
         {
             var layer = controller.Layers[_animatorPlace.Layer - 1];
             EditorWidgets.Section(EditorIcon.Layers, "Layer");
-            var name = layer.Name;
-            if (CommitText("Name", ref name)) ChangeLayer(layer with { Name = name.Trim() });
+            _textField.Field("Name", layer.Name, typed => ChangeAnimator(now => now with { Layers = [.. now.Layers.Select(item => item.Name == layer.Name ? item with { Name = typed.Trim() } : item)] }));
             var weight = layer.Weight;
             if (EditorWidgets.SliderFloat("Weight", ref weight, 0, 1)) ChangeLayer(layer with { Weight = Math.Clamp(weight, 0, 1) });
             var additive = layer.Additive;
@@ -122,14 +134,8 @@ internal sealed partial class EditorApp
     private void DrawStateDetails(AnimatorController controller, AnimatorMachineSettings machine, AnimatorStateSettings state)
     {
         EditorWidgets.Section(EditorIcon.SquareDot, "State");
-        var name = state.Name;
-        if (CommitText("Name", ref name))
-        {
-            var next = name.Trim();
-            ChangeAnimator(now => AnimatorControllerEditing.RenameState(now, _animatorPlace, state.Name, next));
-            if (AnimatorControllerEditing.Machine(_animatorController!, _animatorPlace)!.States.Any(item => item.Name == next)) _animatorState = next;
-            return;
-        }
+        var place = _animatorPlace;
+        _textField.Field("Name", state.Name, typed => RenameAnimatorState(place, state.Name, typed.Trim()));
         var kind = state.Clip is not null ? 0 : state.Blend is not null ? 1 : state.Machine is not null ? 2 : 3;
         if (EditorWidgets.BeginCombo("Plays", Motions[kind]))
         {
@@ -182,6 +188,16 @@ internal sealed partial class EditorApp
                 });
             });
         }
+    }
+
+    /// <summary>Renames a state, and what the canvas holds of it follows. A name that is refused leaves everything as it was.</summary>
+    private void RenameAnimatorState(MachinePlace place, string name, string next)
+    {
+        ChangeAnimator(now => AnimatorControllerEditing.RenameState(now, place, name, next));
+        if (place != _animatorPlace || AnimatorControllerEditing.Machine(_animatorController!, place)?.Find(name) is not null) return;
+        if (_animatorState == name) _animatorState = next;
+        if (_animatorDrag is { } drag && drag.State == name) _animatorDrag = drag with { State = next };
+        if (_animatorLink is { } link && link.From == name) _animatorLink = link with { From = next };
     }
 
     /// <summary>The transitions from a state in their order: the first whose conditions hold is taken.</summary>

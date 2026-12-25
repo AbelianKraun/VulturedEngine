@@ -129,12 +129,46 @@ internal static class DialogueEditing
         };
     }
 
+    /// <summary>A typed name without the spaces around it.</summary>
+    /// <param name="what">What it names, such as "a variable".</param>
+    /// <exception cref="ArgumentException">It is not a name.</exception>
+    public static string Name(string typed, string what) => DialogueExpression.IsName(typed.Trim()) ? typed.Trim()
+        : throw new ArgumentException($"'{typed.Trim()}' cannot name {what}: use letters, digits, _ and dots.");
+
+    /// <exception cref="ArgumentException">The name is not one, or another speaker has it.</exception>
+    public static DialogueAsset AddSpeaker(DialogueAsset dialogue, string typed)
+    {
+        var id = Name(typed, "a speaker");
+        if (dialogue.Speaker(id) is not null) throw new ArgumentException($"There is already a speaker '{id}'.");
+        return dialogue with { Speakers = [.. dialogue.Speakers, new(id, id)] };
+    }
+
+    /// <exception cref="ArgumentException">The name is not one, or another variable has it.</exception>
+    public static DialogueAsset AddVariable(DialogueAsset dialogue, string typed)
+    {
+        var name = Name(typed, "a variable");
+        if (dialogue.Variables.Any(each => each.Name == name)) throw new ArgumentException($"There is already a variable '{name}'.");
+        return dialogue with { Variables = [.. dialogue.Variables, new(name, 0)] };
+    }
+
     /// <summary>Makes a node the one the conversation starts at.</summary>
     public static DialogueAsset MakeFirst(DialogueAsset dialogue, int node) =>
         dialogue with { Nodes = [dialogue.Nodes[node], .. dialogue.Nodes.Where((_, index) => index != node)] };
 
     public static DialogueAsset WithSteps(DialogueAsset dialogue, int node, IEnumerable<DialogueStep> steps) =>
         dialogue with { Nodes = [.. dialogue.Nodes.Select((each, index) => index == node ? each with { Steps = [.. steps] } : each)] };
+
+    /// <summary>Changes one step. A node or a step that is gone meanwhile changes nothing.</summary>
+    public static DialogueAsset ChangeStep(DialogueAsset dialogue, string node, int step, Func<DialogueStep, DialogueStep> change)
+    {
+        var at = IndexOf(dialogue, node);
+        if (at < 0 || step >= dialogue.Nodes[at].Steps.Count) return dialogue;
+        var steps = dialogue.Nodes[at].Steps.ToArray();
+        steps[step] = change(steps[step]);
+        return WithSteps(dialogue, at, steps);
+    }
+
+    public static int IndexOf(DialogueAsset dialogue, string node) => dialogue.Nodes.ToList().FindIndex(each => each.Name == node);
 
     /// <summary>Leads a choice or a jump of a node to another one; null lets a choice go on below.</summary>
     public static DialogueAsset Link(DialogueAsset dialogue, int node, int step, string? target)

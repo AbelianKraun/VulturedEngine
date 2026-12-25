@@ -29,6 +29,8 @@ internal sealed partial class EditorApp
     private (string Model, ImportedModel? Data, string[] Clips, string[] Bones)? _animatorModel;
     private (AnimatorController Controller, AnimatorControllerProblem[] Problems)? _animatorProblems;
     private Guid? _liveCharacter;
+    /// <summary>The text field that is being typed in, in the Animator, Logic graph and Dialogue windows.</summary>
+    private readonly TextDraft _textField = new();
 
     /// <summary>Opens a controller, or the window alone for null.</summary>
     private void OpenAnimator(string? key)
@@ -36,6 +38,7 @@ internal sealed partial class EditorApp
         _animatorOpen = true;
         ImGui.SetWindowFocus(AnimatorWindow);
         if (key is null || key == _animatorKey) return;
+        _textField.Commit();
         SaveAnimator();
         var controller = _assets.ReadAnimatorController(key);
         CloseAnimatorAsset();
@@ -101,8 +104,9 @@ internal sealed partial class EditorApp
     /// <summary>Puts a changed controller in the place of the open one. All changes of one drag undo together.</summary>
     private void ChangeAnimator(Func<AnimatorController, AnimatorController> change) => Try(() =>
     {
-        var next = change(_animatorController!);
-        if (ReferenceEquals(next, _animatorController)) return;
+        if (_animatorController is not { } before) return;
+        var next = change(before);
+        if (ReferenceEquals(next, before)) return;
         next.Validate();
         if (!_animatorUnsaved) KeepAnimatorUndo();
         (_animatorController, _animatorUnsaved) = (next, true);
@@ -127,6 +131,7 @@ internal sealed partial class EditorApp
 
     private void DrawAnimator()
     {
+        _textField.Update();
         if (_animatorUnsaved && !ImGui.IsAnyItemActive() && Time.UnscaledTotal >= _nextAnimatorSave) Try(SaveAnimator);
         Try(SyncAnimator);
         _animatorFocused = false;
@@ -328,8 +333,7 @@ internal sealed partial class EditorApp
         }
         EditorWidgets.SetItemTooltip($"{parameter.Kind}. The value it starts with. Right-click for more.");
         if (!EditorWidgets.BeginPopupContextItem("Parameter")) return;
-        var name = parameter.Name;
-        if (CommitText("Name", ref name)) ChangeAnimator(now => AnimatorControllerEditing.RenameParameter(now, parameter.Name, name.Trim()));
+        _textField.Field("Name", parameter.Name, typed => ChangeAnimator(now => AnimatorControllerEditing.RenameParameter(now, parameter.Name, typed.Trim())));
         foreach (var kind in Enum.GetValues<AnimatorParameterKind>())
             if (ImGui.MenuItem(kind.ToString(), "", kind == parameter.Kind)) ChangeAnimator(now => AnimatorControllerEditing.ChangeKind(now, parameter.Name, kind));
         ImGui.Separator();
