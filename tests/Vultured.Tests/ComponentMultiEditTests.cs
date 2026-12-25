@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Vultured.Editor;
+using Vultured.Logic;
 
 namespace Vultured.Tests;
 
@@ -306,6 +307,35 @@ public sealed class ComponentMultiEditTests : IDisposable
             type.Set(node, ComponentPresets.Find(_assets, name).Values, _assets);
             return node.Components!;
         }
+    }
+
+    [Fact]
+    public void A_preset_leaves_out_the_nodes_named_in_cutscene_steps_and_graph_values()
+    {
+        var target = new Node("Target");
+        var id = target.Id.ToString();
+        var cutscene = ComponentPresets.Save(_assets, "Intro", ComponentEditing.Find("cutscene"), new CutsceneSettings
+        {
+            Steps = [new() { Action = CutsceneAction.Move, TargetNode = id, ToNode = id, Seconds = 3 }],
+        }, overwrite: false);
+        var step = Assert.Single(cutscene.Values.Deserialize<CutsceneSettings>(Workspace.Json)!.Steps);
+        Assert.Equal((3, null, null), (step.Seconds, step.TargetNode, step.ToNode));
+
+        foreach (var name in new[] { "stateMachine", "behaviourTree" })
+        {
+            object settings = name == "stateMachine" ? new StateMachineSettings().With("prey", target).With("speed", 2f)
+                : new BehaviourTreeSettings().With("prey", target).With("speed", 2f);
+            var values = ComponentPresets.Save(_assets, name, ComponentEditing.Find(name), settings, overwrite: false).Values["values"]!.AsObject();
+            Assert.Equal(["speed"], values.Select(pair => pair.Key));
+        }
+    }
+
+    [Fact]
+    public void Every_component_field_that_names_a_node_is_known_to_prefabs_and_presets()
+    {
+        foreach (var type in ComponentEditing.Types)
+            Assert.Equal(type.Fields.Where(field => field.Type == typeof(string) && (field.Name.EndsWith("Node", StringComparison.Ordinal) || field.Name is "bodyA" or "bodyB"))
+                .Select(field => field.Name).Order(), PrefabAssets.NodeReferences(type.Section, new JsonObject()).Select(slot => slot.Key).Order());
     }
 
     [Fact]

@@ -26,9 +26,6 @@ internal sealed record ComponentField(string Name, Type Type)
     /// <summary>Colors are edited with a picker.</summary>
     public bool IsColor => Name.EndsWith("Color", StringComparison.Ordinal) || Name is "color" or "tint" or "background" or "emission";
 
-    /// <summary>Whether the text is the ID of another node of the scene.</summary>
-    public bool IsNodeReference => Type == typeof(string) && (Name.EndsWith("Node", StringComparison.Ordinal) || Name is "bodyA" or "bodyB");
-
     /// <summary>
     /// Whether an edit on several nodes writes only the members the user changed, so dragging X leaves each node its own Y.
     /// A color or a rotation only makes sense whole.

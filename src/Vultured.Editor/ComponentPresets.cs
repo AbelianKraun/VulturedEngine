@@ -84,10 +84,11 @@ internal static class ComponentPresets
             throw new ArgumentException($"'{name}' is a preset for {previous.Type.Label}. Choose another name.");
         if (previous is not null && !overwrite) throw new IOException($"A preset named '{name}' already exists.");
         var values = type.Serialize(settings);
-        foreach (var field in type.Fields)
-            if (field.IsNodeReference) values.Remove(field.Name);
-        foreach (var constraint in values["constraints"] as JsonArray ?? [])
-            (constraint!["targetNode"], constraint["poleNode"]) = (null, null);
+        foreach (var (holder, reference) in PrefabAssets.NodeReferences(type.Section, values).ToArray())
+            if (holder == values) values.Remove(reference);
+            // A graph without the value uses its own default.
+            else if (reference == ScriptValue.NodeKey) holder.Parent!.AsObject().Remove(holder.GetPropertyName());
+            else holder[reference] = null;
         if (settings is TilemapSettings) TilemapEditing.WithoutTiles(values["layers"]);
         Directory.CreateDirectory(assets.TextureFile(Folder));
         var preset = new ComponentPreset(key, type, previous?.Default == true, values);

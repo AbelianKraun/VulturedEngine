@@ -203,34 +203,8 @@ internal sealed partial class PrefabAssets(ProjectAssets assets)
                     foreach (var (_, value) in fields as JsonObject ?? [])
                         if (value is JsonObject reference) Rewrite(reference, ScriptValue.NodeKey);
             if (node["components"] is not JsonObject components) continue;
-            Rewrite(components["joint"], "bodyA");
-            Rewrite(components["joint"], "bodyB");
-            Rewrite(components["joint2D"], "bodyA");
-            Rewrite(components["joint2D"], "bodyB");
-            Rewrite(components["follower"], "pathNode");
-            Rewrite(components["camera"], "monitorNode");
-            Rewrite(components["camera2D"], "targetNode");
-            foreach (var key in new[] { "followNode", "lookAtNode", "pathNode" }) Rewrite(components["virtualCamera"], key);
-            Rewrite(components["photoMode"], "subjectNode");
-            Rewrite(components["dialogue"], "actorNode");
-            foreach (var step in components["cutscene"]?["steps"] as JsonArray ?? [])
-            {
-                Rewrite(step, "targetNode");
-                Rewrite(step, "toNode");
-            }
-            Rewrite(components["ripple"], "waterNode");
-            Rewrite(components["electricArc"], "endNode");
-            Rewrite(components["electricArc"], "pathNode");
-            Rewrite(components["cable"], "startNode");
-            Rewrite(components["cable"], "endNode");
-            foreach (var constraint in components["animator"]?["constraints"] as JsonArray ?? [])
-            {
-                Rewrite(constraint, "targetNode");
-                Rewrite(constraint, "poleNode");
-            }
-            foreach (var graph in new[] { "stateMachine", "behaviourTree" })
-                foreach (var (_, value) in components[graph]?["values"] as JsonObject ?? [])
-                    if (value is JsonObject reference) Rewrite(reference, ScriptValue.NodeKey);
+            foreach (var (section, settings) in components)
+                foreach (var (holder, key) in NodeReferences(section, settings).ToArray()) Rewrite(holder, key);
         }
         return copy;
 
@@ -239,6 +213,37 @@ internal sealed partial class PrefabAssets(ProjectAssets assets)
             if (obj?[key] is { } value && Guid.TryParse(value.GetValue<string>(), out var old))
                 obj[key] = map(old).ToString();
         }
+    }
+
+    /// <summary>Where the settings of a component name other nodes. A node value of a graph is the whole object that holds <see cref="ScriptValue.NodeKey"/>.</summary>
+    internal static IEnumerable<(JsonObject Holder, string Key)> NodeReferences(string section, JsonNode? settings)
+    {
+        if (settings is not JsonObject component) yield break;
+        string[] keys = section switch
+        {
+            "joint" or "joint2D" => ["bodyA", "bodyB"],
+            "follower" => ["pathNode"],
+            "camera" => ["monitorNode"],
+            "camera2D" => ["targetNode"],
+            "virtualCamera" => ["followNode", "lookAtNode", "pathNode"],
+            "photoMode" => ["subjectNode"],
+            "dialogue" => ["actorNode"],
+            "ripple" => ["waterNode"],
+            "electricArc" => ["endNode", "pathNode"],
+            "cable" => ["startNode", "endNode"],
+            _ => [],
+        };
+        foreach (var key in keys) yield return (component, key);
+        var (list, first, second) = section == "cutscene" ? ("steps", "targetNode", "toNode") : ("constraints", "targetNode", "poleNode");
+        if (section is "cutscene" or "animator")
+            foreach (var item in (component[list] as JsonArray ?? []).OfType<JsonObject>())
+            {
+                yield return (item, first);
+                yield return (item, second);
+            }
+        if (section is "stateMachine" or "behaviourTree")
+            foreach (var (_, value) in component["values"] as JsonObject ?? [])
+                if (value is JsonObject reference && reference.ContainsKey(ScriptValue.NodeKey)) yield return (reference, ScriptValue.NodeKey);
     }
 
     private static IEnumerable<JsonObject> Walk(JsonObject root)
