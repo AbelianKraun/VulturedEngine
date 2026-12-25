@@ -339,9 +339,10 @@ internal sealed partial class EditorApp
         void Store(float next) => ChangeAnimator(now => now with { Parameters = [.. now.Parameters.Select(item => item.Name == parameter.Name ? item with { Value = next } : item)] });
     }
 
-    private static void DrawLiveParameter(AnimatorController controller, AnimatorControllerParameter parameter, Animator live)
+    private void DrawLiveParameter(AnimatorController controller, AnimatorControllerParameter parameter, Animator live)
     {
         var name = parameter.Name;
+        var changed = true;
         switch (parameter.Kind)
         {
             case AnimatorParameterKind.Float:
@@ -352,21 +353,26 @@ internal sealed partial class EditorApp
                     .Concat(state.Transitions.SelectMany(transition => transition.Settings.Conditions).Where(condition => condition.Parameter == name).Select(condition => condition.Value * 1.5f)))
                     .Append(value).Append(0).ToArray();
                 if (EditorWidgets.SliderFloat($"{name}##live", ref value, marks.Min(), MathF.Max(marks.Max(), marks.Min() + 1))) live.SetFloat(name, value);
+                else changed = false;
                 break;
             case AnimatorParameterKind.Int:
                 var whole = live.GetInt(name);
                 if (EditorWidgets.DragInt($"{name}##live", ref whole, 0.1f)) live.SetInt(name, whole);
+                else changed = false;
                 break;
             case AnimatorParameterKind.Bool:
                 var on = live.GetBool(name);
                 if (EditorWidgets.CheckProperty($"{name}##live", ref on)) live.SetBool(name, on);
+                else changed = false;
                 break;
             default:
                 EditorWidgets.PropertyValue(name);
                 if (EditorWidgets.Action(live.GetBool(name) ? "Waiting…" : "Set")) live.SetTrigger(name);
+                else changed = false;
                 ImGui.SetItemTooltip("Sets the trigger. It waits until a transition uses it.");
                 break;
         }
+        if (changed) Session.Touch($"the parameter {name}");
     }
 
     private IEnumerable<(Node Node, Animator Animator)> ControlledCharacters() => _play is null ? []

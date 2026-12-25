@@ -116,6 +116,7 @@ internal sealed partial class EditorApp
             if (_editScene.LightUiTheme != light && Scene == _editScene) Gui.Theme = light ? Vultured.Ui.Theme.Dark() : Vultured.Ui.Theme.Light();
         }
         else throw new InvalidOperationException($"Stop Play to {char.ToLowerInvariant(name[0])}{name[1..]}.");
+        Session.Touch(name);
     }
 
     private void TuneMaterial(string key, JsonObject before, JsonObject material)
@@ -123,6 +124,7 @@ internal sealed partial class EditorApp
         var settings = ProjectAssets.ParseMaterial(material);
         _assets.ValidateMaterial(settings);
         if (!_play!.TuneMaterial(key, settings)) Report($"The game shows this change of {Path.GetFileName(key)} the next time it starts.");
+        Session.Touch(Path.GetFileName(key));
         _live!.Changes.Record(key, PlayChanges.MaterialDifferences(before, material));
         _tunedMaterials[key] = material.DeepClone().AsObject();
     }
@@ -143,6 +145,7 @@ internal sealed partial class EditorApp
     private void FollowDrag(TransformDrag drag)
     {
         if (_tuned is not { } tuned) return;
+        Session.Touch($"the place of {drag.Targets[0].Name}");
         LiveEditing.Follow(tuned.Runtime, drag.Targets);
         drag.LiveAfter = [.. drag.Targets.Select(LiveEditing.Save)];
     }
@@ -179,6 +182,13 @@ internal sealed partial class EditorApp
         ImGui.EndCombo();
     }
 
+    private void SetPlayScale(PlayClock clock, float scale)
+    {
+        if (clock.Time.Scale == scale) return;
+        Session.Touch("time scale");
+        clock.Time.Scale = scale;
+    }
+
     private void StepFixed()
     {
         if (_tuned is { } tuned) _playClock?.Step(tuned.Runtime.ToFixedStep);
@@ -202,8 +212,8 @@ internal sealed partial class EditorApp
         ImGui.SameLine();
         ImGui.SetNextItemWidth(80 * Scale < room - figure ? 80 * Scale : 60 * Scale);
         var scale = clock.Time.Scale;
-        if (ImGui.SliderFloat("##timeScale", ref scale, 0, 2, "") && float.IsFinite(scale)) clock.Time.Scale = MathF.Max(0, scale);
-        if (ImGui.IsItemHovered() && ImGui.IsMouseClicked(ImGuiMouseButton.Right)) clock.Time.Scale = 1;
+        if (ImGui.SliderFloat("##timeScale", ref scale, 0, 2, "") && float.IsFinite(scale)) SetPlayScale(clock, MathF.Max(0, scale));
+        if (ImGui.IsItemHovered() && ImGui.IsMouseClicked(ImGuiMouseButton.Right)) SetPlayScale(clock, 1);
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort)) EditorWidgets.SetTooltip("Time scale, which scripts have as App.Time.Scale. Right-click for normal speed.");
         ImGui.SameLine();
         ImGui.TextUnformatted(FormattableString.Invariant($"{clock.Time.Scale:0.00}×"));

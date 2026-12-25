@@ -126,6 +126,7 @@ The engine cannot repeat these either:
 
 - Where a sound, a piece of music or a video is at. Do not let the game wait for them.
 - What a script reads back from the graphics card, and pictures and clips it takes.
+- What you change in the editor while a recording or a replay runs: the inspector, the gizmo, a material, the blackboard, a parameter of an animator or the time scale. No recording holds it, so a replay counts as another way from that frame on and names the change.
 - Another computer or platform. PhysX gives the same result with the same program on the same kind of processor. A recording from Windows usually goes another way in the browser, which has other physics, and may on another processor. The replay warns when the platform is not the recorded one.
 - Changes of the scancodes that a script reads with `IsScancodePressed`.
 

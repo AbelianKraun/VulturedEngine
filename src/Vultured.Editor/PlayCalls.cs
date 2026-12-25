@@ -83,7 +83,7 @@ internal sealed partial class EditorApp
         if (_playClock is not { } clock || !Tuning) throw new InvalidOperationException("The game is not running. Use action=start.");
         if (call.StartedAt is not { } frame)
         {
-            if (args.Number("timeScale") is { } scale) clock.Time.Scale = scale;
+            if (args.Number("timeScale") is { } scale) SetPlayScale(clock, scale);
             var (position, target) = (args.Vector("cameraPosition"), args.Vector("cameraTarget"));
             if (args.Flag("freeCamera") is { } free ? free != _freeCamera is not null : (position ?? target) is not null && _freeCamera is null) ToggleFreeCamera();
             if (_freeCamera is { } camera)

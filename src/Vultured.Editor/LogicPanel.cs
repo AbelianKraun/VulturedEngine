@@ -277,11 +277,19 @@ internal sealed partial class EditorApp
                 EditorWidgets.PropertyValue(name);
                 ImGui.TextUnformatted($"{node.Name} (spawned)");
             }
-            else if (EditScriptValue(live.Node, field, name, board.Read(name) ?? field.Initial, out var value)) Try(() => board.Write(name, value));
+            else if (EditScriptValue(live.Node, field, name, board.Read(name) ?? field.Initial, out var value)) Try(() =>
+            {
+                board.Write(name, value);
+                Session.Touch($"the value {name}");
+            });
             if (!board.IsSet(name)) ImGui.SetItemTooltip("Empty.");
             if (EditorWidgets.BeginPopupContextItem("Value"))
             {
-                if (ImGui.MenuItem("Empty it", "", false, board.IsSet(name))) board.Clear(name);
+                if (ImGui.MenuItem("Empty it", "", false, board.IsSet(name)))
+                {
+                    board.Clear(name);
+                    Session.Touch($"the value {name}");
+                }
                 ImGui.EndPopup();
             }
             ImGui.PopID();
@@ -301,7 +309,11 @@ internal sealed partial class EditorApp
         else PlainText(text, live.ActiveState is { } state ? FormattableString.Invariant($"{state} for {live.StateSeconds:0.0} s") : "No state.");
         string? sent = null;
         var events = LogicEvents(live).ToArray();
-        if (events.Length > 0 && NameCombo("Send event", "Choose", ref sent, events) && sent is not null) live.Send(sent);
+        if (events.Length > 0 && NameCombo("Send event", "Choose", ref sent, events) && sent is not null)
+        {
+            live.Send(sent);
+            Session.Touch($"the event {sent}");
+        }
         DrawChanges(live.History.Reverse().Select(change => (live.Seconds - change.Time,
             (change.From, change.To) switch { (null, var to) => to ?? "", (var from, null) => $"{from} ended", var (from, to) => $"{from} to {to}" }, change.Reason)));
     }

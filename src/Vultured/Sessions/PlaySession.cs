@@ -42,8 +42,11 @@ public sealed record SessionDivergence(long Frame, double Seconds, int Recorded,
     public string? Node { get; init; }
     public System.Numerics.Vector3? RecordedPosition { get; init; }
     public System.Numerics.Vector3? Position { get; init; }
+    /// <summary>What was changed in the editor during the replay, when that is the reason. The checksums are 0 then.</summary>
+    public string? Change { get; init; }
 
     public override string ToString() => FormattableString.Invariant($"frame {Frame} ({Seconds:0.000} s)")
+        + (Change is null ? "" : $", where the editor changed the game: {Change}")
         + (Node is null ? "" : FormattableString.Invariant($", node '{Node}' at {Position:0.####} instead of {RecordedPosition:0.####}"));
 }
 
@@ -93,6 +96,8 @@ public sealed class PlaySession
     /// <summary>What is left of an older recording, which plays this one in place of a player.</summary>
     private SessionReader? _source;
     private bool _resumed;
+    /// <summary>The recording was changed from outside, which was said.</summary>
+    private bool _touched;
     /// <summary>The scripts of the game before this one hear that they end.</summary>
     private bool _ending;
 
@@ -276,8 +281,19 @@ public sealed class PlaySession
 #endif
         Tape = new SessionWriter(start, Input, to, _file is null ? maxBytes : 0,
             record => storage is null ? new(stage.Saves, record) : new(storage, record));
-        (Seed, _random, Divergence) = (start.Seed, null, null);
+        (Seed, _random, Divergence, _touched) = (start.Seed, null, null, false);
         if (source is null) AttachPlayer();
+    }
+
+    /// <summary>The editor changed the running game, which no recording holds. A replay goes another way from here.</summary>
+    internal void Touch(string change)
+    {
+        if (Tape is SessionReader reader) reader.Touch(change);
+        else if (Tape is SessionWriter && !_touched)
+        {
+            _touched = true;
+            Log.Warning($"The recording does not hold what the editor changes, so its replay will go another way: {change}.");
+        }
     }
 
     /// <summary>Begins to replay in a game that the host starts right after.</summary>

@@ -183,6 +183,14 @@ internal sealed class SessionReader : SessionTape
     /// <summary>The first frame that did not do the same, or null.</summary>
     public SessionDivergence? Divergence { get; private set; }
 
+    /// <summary>Someone changed the game from outside, so it is not the recorded one from here on.</summary>
+    public void Touch(string change)
+    {
+        if (Divergence is not null) return;
+        Divergence = new(Frame, Seconds, 0, 0) { Change = change };
+        _diverged(Divergence);
+    }
+
     /// <summary>Does what the player did before the next frame and returns its length, or null at the end of the recording.</summary>
     public double? BeginFrame()
     {
@@ -237,7 +245,7 @@ internal sealed class SessionReader : SessionTape
         }
         if (_entries.Peek() is not SessionRecord.Sample sample) return;
         _entries.Next();
-        if (Divergence is not { Node: null } first || State.Compare(sample) is not { } other) return;
+        if (Divergence is not { Node: null, Change: null } first || State.Compare(sample) is not { } other) return;
         Divergence = Name(first, other);
     }
 

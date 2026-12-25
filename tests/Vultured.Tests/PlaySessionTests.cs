@@ -440,6 +440,27 @@ public sealed class PlaySessionTests : IDisposable
         Assert.False(_game.Finish().Matches);
     }
 
+    [PhysXFact]
+    public void An_edit_during_a_replay_ends_the_match_and_names_what_was_changed()
+    {
+        var recording = Record();
+        var heard = new List<SessionDivergence>();
+        _game.Session.Diverged += heard.Add;
+        _game.Session.Replay(recording);
+        _game.Frames(20);
+        _game.Session.Touch("Light intensity");
+        _game.Session.Touch("Mass");
+        var result = _game.Finish();
+        Assert.True(result.Finished);
+        Assert.False(result.Matches);
+        Assert.Equal("Light intensity", Assert.Single(heard).Change);
+        Assert.Contains("the editor changed the game: Light intensity", result.Divergence!.ToString());
+        // The next replay is left alone.
+        _game.Session.Replay(recording);
+        Assert.True(_game.Finish().Matches);
+        _game.Session.Touch("nothing runs");
+    }
+
     [Fact]
     public void The_window_is_the_players_again_after_a_replay()
     {
