@@ -33,7 +33,7 @@ The mesh must be closed and have a thickness: a flat plane has nothing to break.
 
 Anchors count while the simulation does not move the object: with a static or kinematic body, or none. A dynamic object goes on as its largest part when that is more than half of it, and falls apart completely otherwise.
 
-**Show pieces** draws the pieces in the scene view, and **Exploded view** moves them apart. With the **Anchor brush** drag over pieces to anchor them one by one; start on an anchored one to let them go. Outlines show what is anchored.
+**Show pieces** draws the pieces in the scene view, and **Exploded view** moves them apart. With the **Anchor brush** drag over pieces to anchor them one by one; start on an anchored one to let them go. Outlines show what is anchored. A cut that gives other pieces clears these anchors, because their numbers mean other pieces then. Anchored sides stay.
 
 **Scene → Debris → Bodies at once** (`Scene.DebrisBudget`, 200 by default) limits what lies around. Beyond it the oldest pieces fade first.
 

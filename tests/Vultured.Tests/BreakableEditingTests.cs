@@ -58,6 +58,23 @@ public sealed class BreakableEditingTests : IDisposable
     }
 
     [Fact]
+    public async Task A_new_cut_clears_the_anchors_by_number_and_the_same_cut_keeps_them()
+    {
+        await Call("mesh_fracture", new { scene = "Main", nodeId = _wall, pieces = 20, seed = 3 });
+        ComponentSet(new() { ["anchorSides"] = "Bottom", ["anchors"] = new JsonArray(1, 4) });
+
+        // The faces inside get another tiling, and the pieces stay.
+        var again = await Call("mesh_fracture", new { scene = "Main", nodeId = _wall, pieces = 20, seed = 3, interiorTiling = 2 });
+        Assert.Equal([1, 4], Saved().Anchors);
+        Assert.Equal(0, again.GetProperty("changed").GetProperty("anchorsCleared").GetInt32());
+
+        var other = await Call("mesh_fracture", new { scene = "Main", nodeId = _wall, pieces = 20, seed = 4 });
+        Assert.Empty(Saved().Anchors);
+        Assert.Equal(AnchorSides.Bottom, Saved().AnchorSides);
+        Assert.Equal(2, other.GetProperty("changed").GetProperty("anchorsCleared").GetInt32());
+    }
+
+    [Fact]
     public async Task Another_mesh_does_not_write_over_the_pieces_of_the_first()
     {
         await Call("mesh_fracture", new { scene = "Main", nodeId = _wall, pieces = 6 });
