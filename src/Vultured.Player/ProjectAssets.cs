@@ -254,6 +254,8 @@ internal sealed partial class ProjectAssets
             throw new ArgumentException("Expected an asset name of up to 120 printable characters.");
         CheckFileSegment(name);
         var key = InFolder(folder, name + Path.GetExtension(source).ToLowerInvariant());
+        if (File.Exists(CheckedPath(key)))
+            throw new IOException($"'{key}' is already in Assets. Use Reimport to replace it, or import into another folder.");
         var bytes = ValidateImport(source, key, heightmap);
         var meta = CheckedPath(key + MetaExtension);
         var hadMeta = File.Exists(meta);

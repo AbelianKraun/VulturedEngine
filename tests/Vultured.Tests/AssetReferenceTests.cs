@@ -138,6 +138,33 @@ public sealed class AssetReferenceTests : IDisposable
         Assert.Equal(4, reads);
     }
 
+    [Fact]
+    public void Importing_a_name_that_is_taken_says_how_to_replace_it()
+    {
+        var key = _assets.ImportFile(Fixture("swatch.png"));
+        var message = Assert.Throws<IOException>(() => _assets.ImportFile(Fixture("swatch.png"))).Message;
+        Assert.Contains($"'{key}' is already in Assets", message);
+        Assert.Contains("Reimport", message);
+    }
+
+    /// <summary>Writes a glTF file with one triangle in a buffer of its own, as an export from a modeling tool does, and returns its path.</summary>
+    private string ExportTriangle(string name, float width)
+    {
+        var folder = _workspace.PathOnDisk;
+        float[] positions = [0, 0, 0, width, 0, 0, 0, 1, 0];
+        File.WriteAllBytes(Path.Combine(folder, name + ".bin"), System.Runtime.InteropServices.MemoryMarshal.AsBytes(positions.AsSpan()).ToArray());
+        var path = Path.Combine(folder, name + ".gltf");
+        File.WriteAllText(path, FormattableString.Invariant($$"""
+            { "asset": { "version": "2.0" }, "scene": 0, "scenes": [{ "nodes": [0] }], "nodes": [{ "mesh": 0 }],
+              "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 } }] }],
+              "buffers": [{ "uri": "{{name}}.bin", "byteLength": 36 }], "bufferViews": [{ "buffer": 0, "byteLength": 36 }],
+              "accessors": [{ "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [{{width}}, 1, 0] }] }
+            """));
+        return path;
+    }
+
+    private float Width(string model) => _assets.ReportModel(model, new()).Size.X;
+
     private static string Fixture(string name) => Path.Combine(AppContext.BaseDirectory, "Assets", "AssetFormats", name);
     public void Dispose() => Directory.Delete(_workspace.PathOnDisk, recursive: true);
 }
