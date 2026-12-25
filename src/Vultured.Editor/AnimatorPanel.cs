@@ -48,13 +48,13 @@ internal sealed partial class EditorApp
         (_animatorKey, _animatorController, _animatorUnsaved) = (null, null, false);
         _animatorUndo.Clear();
         _animatorRedo.Clear();
-        (_animatorModel, _animatorProblems, _animatorFrame) = (null, null, true);
+        (_animatorModel, _animatorProblems) = (null, null);
         ShowMachine(default);
     }
 
     private void ShowMachine(MachinePlace place)
     {
-        (_animatorPlace, _animatorState, _animatorArrow, _animatorLink, _animatorFrame) = (place, null, null, null, true);
+        (_animatorPlace, _animatorState, _animatorArrow, _animatorLink, _animatorCanvas.FrameNext) = (place, null, null, null, true);
         EndAnimatorPreview();
     }
 
@@ -157,7 +157,7 @@ internal sealed partial class EditorApp
     }
 
     /// <summary>Wrapped text as it is: ImGui would read a % in a name or a share as a format.</summary>
-    private static void AnimatorText(Vector4 color, string text)
+    private static void PlainText(Vector4 color, string text)
     {
         ImGui.PushStyleColor(ImGuiCol.Text, color);
         ImGui.PushTextWrapPos(0);
@@ -236,7 +236,7 @@ internal sealed partial class EditorApp
         ImGui.SameLine();
         if (EditorWidgets.IconButton(EditorIcon.Redo2, $"Redo ({ShortcutLabel(EditorCommand.Redo)} in this window)", Editing && _animatorRedo.Count > 0)) UndoAnimator(redo: true);
         ImGui.SameLine();
-        if (EditorWidgets.IconButton(EditorIcon.Maximize, "Show every state")) _animatorFrame = true;
+        if (EditorWidgets.IconButton(EditorIcon.Maximize, "Show every state")) _animatorCanvas.FrameNext = true;
         if (_animatorController is null) return;
         ImGui.SameLine();
         ImGui.AlignTextToFramePadding();
@@ -394,23 +394,25 @@ internal sealed partial class EditorApp
         {
             if (layer.Machine is not { } machine) continue;
             var transition = machine.Transition;
-            AnimatorText(ImGui.GetStyle().Colors[(int)ImGuiCol.Text], transition is { } moving ? $"{layer.Name}: {moving.From} to {moving.To}" : $"{layer.Name}: {(machine.State.Length > 0 ? machine.State : "no state")}");
+            PlainText(ImGui.GetStyle().Colors[(int)ImGuiCol.Text], transition is { } moving ? $"{layer.Name}: {moving.From} to {moving.To}" : $"{layer.Name}: {(machine.State.Length > 0 ? machine.State : "no state")}");
             ImGui.ProgressBar(transition?.Progress ?? Pass(machine), new Vector2(-1, 6 * Scale), "");
-            AnimatorText(Muted, transition is { } blend ? FormattableString.Invariant($"{blend.Progress:P0} of {blend.Duration:0.##} s") : float.IsFinite(machine.Passes) ? FormattableString.Invariant($"Pass {machine.Passes:0.00}") : "Played");
+            PlainText(Muted, transition is { } blend ? FormattableString.Invariant($"{blend.Progress:P0} of {blend.Duration:0.##} s") : float.IsFinite(machine.Passes) ? FormattableString.Invariant($"Pass {machine.Passes:0.00}") : "Played");
         }
         if (MachineOf(controller, live) is not { } open) return;
+        DrawChanges(open.History.Reverse().Select(change => ((double)(live.Time - change.Time), change.From.Length == 0 ? change.To : $"{change.From} to {change.To}", change.Reason)));
+    }
+
+    /// <summary>What a running graph did, the last first.</summary>
+    private void DrawChanges(IEnumerable<(double Ago, string What, string Reason)> changes)
+    {
         EditorWidgets.Section(EditorIcon.Clock, "Last changes");
-        if (!ImGui.BeginChild("##history", new Vector2(0, MathF.Min(220 * Scale, ImGui.GetContentRegionAvail().Y * .5f)), ImGuiChildFlags.Borders))
-        {
-            ImGui.EndChild();
-            return;
-        }
-        foreach (var change in open.History.Reverse())
-        {
-            AnimatorText(Muted, FormattableString.Invariant($"{live.Time - change.Time:0.0} s ago"));
-            AnimatorText(ImGui.GetStyle().Colors[(int)ImGuiCol.Text], change.From.Length == 0 ? change.To : $"{change.From} to {change.To}");
-            AnimatorText(Muted, change.Reason);
-        }
+        if (ImGui.BeginChild("##history", new Vector2(0, MathF.Min(220 * Scale, ImGui.GetContentRegionAvail().Y * .5f)), ImGuiChildFlags.Borders))
+            foreach (var (ago, what, reason) in changes)
+            {
+                PlainText(Muted, FormattableString.Invariant($"{ago:0.0} s ago"));
+                PlainText(ImGui.GetStyle().Colors[(int)ImGuiCol.Text], what);
+                PlainText(Muted, reason);
+            }
         ImGui.EndChild();
     }
 

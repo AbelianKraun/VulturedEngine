@@ -93,7 +93,8 @@ internal sealed partial class EditorApp
         {
             _scanProject = false;
             var types = _scriptFiles.Length == 0 ? [] : _compiledTypes;
-            _projectScan = Task.Run(() => ProjectScan.Run(_project, types), _shutdown.Token);
+            var logic = types is null ? null : _logicTypes;
+            _projectScan = Task.Run(() => ProjectScan.Run(_project, types, logic), _shutdown.Token);
         }
         if (Time.Total < _nextProblemSync) return;
         _nextProblemSync = Time.Total + .5;
@@ -280,6 +281,7 @@ internal sealed partial class EditorApp
     {
         if (problem.NodeId is not null && (problem.Source == ProblemSource.Reported || problem.File is null)) SelectProblemNode(problem);
         else if (problem.Asset is { } dialogue && ProjectAssets.IsDialogue(dialogue) && _assetFiles.Contains(dialogue)) OpenDialogue(dialogue, problem.Line);
+        else if (problem.Asset is { } graph && ProjectAssets.IsGraph(graph) && _assetFiles.Contains(graph)) OpenLogic(graph);
         else if (problem.File is { } file) OpenSource(file, problem.Line, problem.Column);
         else if (problem.Asset is { } asset)
         {

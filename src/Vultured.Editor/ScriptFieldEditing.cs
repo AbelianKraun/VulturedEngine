@@ -80,6 +80,7 @@ internal static class ScriptFieldEditing
         AssetKind.Material => assets.ListMaterials(),
         AssetKind.Model => assets.ListModels(),
         AssetKind.Prefab => assets.ListPrefabs(),
+        AssetKind.Graph => assets.ListGraphs(),
         _ => assets.ListAudio(),
     };
 

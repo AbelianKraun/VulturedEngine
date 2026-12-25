@@ -50,6 +50,7 @@ internal sealed class EditorPreferences
     public bool MixerOpen { get; set; }
     public bool StringsOpen { get; set; }
     public bool DialogueOpen { get; set; }
+    public bool LogicOpen { get; set; }
     public bool ProfilerOpen { get; set; }
     public bool SourceControlOpen { get; set; } = true;
     internal const int MinimumAutosaveSeconds = 5;

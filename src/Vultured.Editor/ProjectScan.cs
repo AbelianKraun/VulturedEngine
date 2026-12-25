@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Vultured.Logic;
 
 namespace Vultured.Editor;
 
@@ -34,7 +35,8 @@ internal static class ProjectScan
     }
 
     /// <param name="scriptTypes">The compiled behaviours, or null when the scripts do not compile and nothing can tell which are missing.</param>
-    public static Problem[] Run(Workspace project, IReadOnlyCollection<string>? scriptTypes)
+    /// <param name="logicTypes">The tasks and conditions for graphs, those of the engine included, or null when nothing can tell which are missing.</param>
+    public static Problem[] Run(Workspace project, IReadOnlyCollection<string>? scriptTypes, IReadOnlyList<LogicType>? logicTypes = null)
     {
         var problems = new List<Problem>();
         var assets = new ProjectAssets(project.Assets);
@@ -43,6 +45,7 @@ internal static class ProjectScan
         var strings = new StringProblems(project, assets, problems);
         strings.CheckScripts(project, problems);
         problems.AddRange(AnimatorControllerProblems.Assets(assets));
+        problems.AddRange(LogicProblems.Assets(assets, logicTypes));
         var prefabs = Prefabs(project, assets, scriptTypes, problems);
         var dialogues = StoryScan.Dialogues(assets, problems);
         var missing = MissingAssets(assets, problems);
@@ -151,6 +154,8 @@ internal static class ProjectScan
             if (!linked) problems.AddRange(strings.Check(node).Select(problem => problem with { Asset = key }));
             if (!linked && node.Components?.Animator is { } animator)
                 problems.AddRange(AnimatorControllerProblems.Object(animator, assets).Select(problem => problem with { Asset = key, NodeId = node.Id, Node = node.Name }));
+            if (!linked)
+                problems.AddRange(LogicProblems.Values(node, assets).Select(message => new Problem(ProblemOrigin.Scan, ProblemSource.Assets, LogLevel.Warning, message) { Asset = key, NodeId = node.Id, Node = node.Name }));
             foreach (var type in ComponentEditing.Types)
             {
                 if (linked && !overrides.Any(item => item.Node == node.Id && item.At($"components/{type.Section}"))) continue;
@@ -217,6 +222,7 @@ internal static class ProjectScan
                 }
             if (node.Components?.Animator is { } animator)
                 problems.AddRange(AnimatorControllerProblems.Object(animator, assets).Select(problem => InScene(problem, node) with { BlocksPlay = false }));
+            problems.AddRange(LogicProblems.Values(node, assets).Select(message => InScene(new(ProblemOrigin.Scan, ProblemSource.Scenes, LogLevel.Warning, message), node) with { BlocksPlay = false }));
             foreach (var type in node.Behaviours)
                 if (scriptTypes?.Contains(type) == false) problems.Add(InScene(MissingScript(type), node));
             if (MissingPart(node, assets) is { } part) problems.Add(InScene(part, node) with { BlocksPlay = false });

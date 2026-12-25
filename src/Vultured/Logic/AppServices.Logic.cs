@@ -14,6 +14,9 @@ public sealed partial class AppServices
     /// <summary>The behaviour tree that runs on <paramref name="node"/>, or null when it has no Behaviour tree component.</summary>
     public LogicRunner? GetBehaviourTree(Node node) => Graphs.Get(node, tree: true);
 
+    /// <summary>Every graph of the scene, for the live view of the editor.</summary>
+    internal IEnumerable<LogicRunner> RunningGraphs => _logic?.Runners ?? [];
+
     /// <summary>
     /// Makes a graph that a script built available to the State machine and Behaviour tree components of this scene under a name,
     /// as if it were a file. Graphs that run already keep the one they began with.

@@ -36,6 +36,9 @@ internal sealed class SceneLogic(AppServices app, Scene scene, Func<ScriptSessio
 
     public void Dispatch(Node node, LogicEvent raised) => scripts()?.Dispatch(node, raised);
 
+    /// <summary>What runs now, in the order of the scene tree.</summary>
+    public IEnumerable<LogicRunner> Runners => _entries.Select(entry => entry.Runner);
+
     public LogicRunner? Get(Node node, bool tree)
     {
         if ((tree ? (object?)node.Components?.BehaviourTree : node.Components?.StateMachine) is null) return null;

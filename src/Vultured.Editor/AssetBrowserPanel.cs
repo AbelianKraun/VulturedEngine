@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ImGuiNET;
+using Vultured.Logic;
 
 namespace Vultured.Editor;
 
@@ -456,6 +457,7 @@ internal sealed partial class EditorApp
         if (ProjectAssets.IsFracture(asset)) return EditorIcon.Puzzle;
         if (ProjectAssets.IsRagdoll(asset)) return EditorIcon.Bone;
         if (ProjectAssets.IsAnimatorController(asset)) return EditorIcon.GitBranch;
+        if (ProjectAssets.IsGraph(asset)) return asset.EndsWith(BehaviourTreeGraph.Extension, StringComparison.OrdinalIgnoreCase) ? EditorIcon.GitBranch : EditorIcon.CircleDot;
         if (ProjectAssets.IsDialogue(asset)) return EditorIcon.MessageCircle;
         if (ProjectAssets.IsSubtitleTrack(asset)) return EditorIcon.Captions;
         if (ProjectAssets.IsLightProfile(asset) || LightProfile.IsBuiltIn(asset)) return EditorIcon.Lightbulb;
@@ -563,6 +565,8 @@ internal sealed partial class EditorApp
             if (created is not null) Try(() => OpenAnimator(created));
         }
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) EditorWidgets.SetTooltip("States and transitions that choose the clips of a character. It starts with the model of the selected Animator.");
+        DrawNewGraph(EditorIcon.CircleDot, "State machine", StateMachineGraph.Extension, "States with tasks, and the transitions between them, for what a character or a machine does.", valid);
+        DrawNewGraph(EditorIcon.GitBranch, "Behaviour tree", BehaviourTreeGraph.Extension, "Tasks in order of priority that a character chooses from again and again.", valid);
         if (EditorWidgets.Toolbar(EditorIcon.MessageCircle, "Dialogue", enabled: valid))
             CreateAsset(name =>
             {
@@ -579,6 +583,22 @@ internal sealed partial class EditorApp
         if (selected?.Parent is null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
             EditorWidgets.SetTooltip("Select one object other than the scene root.");
         ImGui.EndPopup();
+    }
+
+    private void DrawNewGraph(EditorIcon icon, string label, string extension, string tooltip, bool enabled)
+    {
+        if (EditorWidgets.Toolbar(icon, label, enabled: enabled))
+        {
+            string? created = null;
+            CreateAsset(name =>
+            {
+                var key = ProjectAssets.InFolder(_assetFolder, name + extension);
+                _assets.WriteGraph(key, LogicGraphEditing.Starter(key), overwrite: false);
+                return created = key;
+            });
+            if (created is not null) Try(() => OpenLogic(created));
+        }
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) EditorWidgets.SetTooltip(tooltip);
     }
 
     private void CreateAsset(Func<string, string> create, bool folder = false) => Try(() =>
@@ -747,6 +767,7 @@ internal sealed partial class EditorApp
                 : $"Assigned {DisplayName(Path.GetFileName(key))} to {nodes.Length} nodes");
         }
         else if (ProjectAssets.IsAnimatorController(key)) OpenAnimator(key);
+        else if (ProjectAssets.IsGraph(key)) Try(() => OpenLogic(key));
         else if (ProjectAssets.IsPreset(key)) ApplyPreset(ComponentPresets.Read(_assets, key), InspectedNodes());
         else if (ProjectAssets.IsDialogue(key)) Try(() => OpenDialogue(key));
         else if (ProjectAssets.IsModel(key) || ProjectAssets.IsPrefab(key))
@@ -795,6 +816,7 @@ internal sealed partial class EditorApp
         if (ProjectAssets.IsPrefab(key) && EditorWidgets.Action("Open prefab", EditorTone.Primary)) Try(() => OpenPrefab(key));
         if (ProjectAssets.IsStringTable(key) && EditorWidgets.Action("Edit strings", EditorTone.Primary)) OpenStrings(key);
         if (ProjectAssets.IsAnimatorController(key) && EditorWidgets.Action("Open in Animator", EditorTone.Primary)) Try(() => OpenAnimator(key));
+        if (ProjectAssets.IsGraph(key) && EditorWidgets.Action("Open in Logic graph", EditorTone.Primary)) Try(() => OpenLogic(key));
         if (EditorWidgets.Action("Find references")) Try(() => _assetUsers = _assets.ReferencesTo(key));
         if (_assetUsers is { } users)
         {

@@ -33,7 +33,7 @@ internal sealed class StateMachineExecutor : LogicExecutor
     private readonly Machine? _top;
     private Time _time = new();
 
-    public StateMachineExecutor(LogicRunner runner, string key, int depth, StateMachineGraph graph) : base(runner, key, depth)
+    public StateMachineExecutor(LogicRunner runner, string key, int depth, StateMachineGraph graph) : base(runner, key, depth, graph)
     {
         _graph = graph;
         if (graph.Machine.States.Length > 0) _top = Build(graph.Machine, null, "");

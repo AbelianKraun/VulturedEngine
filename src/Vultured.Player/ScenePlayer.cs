@@ -112,6 +112,9 @@ internal sealed class ScenePlayer : IDisposable
     /// <summary>The Animator running for the node with this id, or null.</summary>
     public Animator? FindAnimator(Guid node) => Animators.FirstOrDefault(entry => entry.Key.Id == node).Value;
 
+    /// <summary>The state machines and behaviour trees of the running scenes, with those of spawned objects.</summary>
+    public IEnumerable<Logic.LogicRunner> Graphs => _running.Values.SelectMany(scene => scene.Runtime.App.RunningGraphs);
+
     /// <summary>The conversation going on in one of the running scenes, or null.</summary>
     public Conversation? Conversation => _running.Values.Select(scene => scene.Runtime.App.Dialogue.Current).FirstOrDefault(talk => talk is not null);
 

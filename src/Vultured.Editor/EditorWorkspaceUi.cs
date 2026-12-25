@@ -47,6 +47,7 @@ internal sealed partial class EditorApp
         _mixerOpen = _preferences.MixerOpen;
         _stringsOpen = _preferences.StringsOpen;
         _dialogueOpen = _preferences.DialogueOpen;
+        _logicOpen = _preferences.LogicOpen;
         _profilerOpen = _preferences.ProfilerOpen;
         _sourceControlOpen = _preferences.SourceControlOpen;
         _historyStepLimit = _preferences.HistoryStepLimit;
@@ -79,6 +80,7 @@ internal sealed partial class EditorApp
         _preferences.MixerOpen = _mixerOpen;
         _preferences.StringsOpen = _stringsOpen;
         _preferences.DialogueOpen = _dialogueOpen;
+        _preferences.LogicOpen = _logicOpen;
         _preferences.ProfilerOpen = _profilerOpen;
         _preferences.SourceControlOpen = _sourceControlOpen;
         Try(() => _preferences.Save(PreferencesPath));
@@ -134,7 +136,7 @@ internal sealed partial class EditorApp
     private void ResetLayout()
     {
         _hierarchyOpen = _inspectorOpen = _assetsOpen = _viewportOpen = _historyOpen = _bakeOpen = _sourceControlOpen = true;
-        _profilerOpen = _consoleOpen = _problemsOpen = _testsOpen = _mixerOpen = _stringsOpen = _dialogueOpen = false;
+        _profilerOpen = _consoleOpen = _problemsOpen = _testsOpen = _mixerOpen = _stringsOpen = _dialogueOpen = _logicOpen = false;
         _assetTreeWidth = 220;
         _resetDock = true;
     }
@@ -154,6 +156,7 @@ internal sealed partial class EditorApp
         ImGui.MenuItem(MixerWindow, "", ref _mixerOpen);
         ImGui.MenuItem(StringsWindow, "", ref _stringsOpen);
         ImGui.MenuItem(DialogueWindow, "", ref _dialogueOpen);
+        ImGui.MenuItem(LogicWindow, "", ref _logicOpen);
         ImGui.MenuItem(EditorDock.SourceControl, "", ref _sourceControlOpen);
         ImGui.MenuItem("Profiler", "", ref _profilerOpen);
         ImGui.MenuItem("GUI layout", "", ref _guiLayoutOpen, Editing);

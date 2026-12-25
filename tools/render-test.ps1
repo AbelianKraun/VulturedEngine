@@ -377,6 +377,12 @@ try {
         # T starts the camera director's station, B blends to its second camera and N shakes it (checked in the log below).
         'actors-cameras' = @('--scene', 'actors', '--frames', '200', '--input-script',
             '"wait 0.1;key T down;wait 0.1;key T up;wait 0.8;key B down;wait 0.1;key B up;wait 1.8;key N down;wait 0.1;key N up"')
+        # H shows the guard's yard, where its behaviour tree sees the intruder and chases it. In the second run N makes a noise,
+        # and by the end the guard has made an arrest and gone back to its round (both checked in the log below).
+        'actors-guard' = @('--scene', 'actors', '--frames', '420', '--input-script',
+            '"wait 0.1;key H down;wait 0.1;key H up"')
+        'actors-guard-noise' = @('--scene', 'actors', '--frames', '500', '--input-script',
+            '"wait 0.1;key H down;wait 0.1;key H up;wait 0.6;key N down;wait 0.1;key N up"')
         # K turns the arc sparks off, so the log reports a fixed segment count.
         'weather'     = @('--scene', 'weather', '--frames', '150',
             '--input-script', '"wait 0.1;key K down;wait 0.1;key K up"')
@@ -785,6 +791,11 @@ try {
             ($name -eq 'water-wind' -and $output -notmatch 'Water demo: sea follows the wind on, \d+\.\d m/s') -or
             ($name -eq 'atmosphere-wind' -and $output -notmatch 'Atmosphere demo: fog follows the wind on')) {
             Write-Host "FAIL $name : the Behaviour did not make it follow the wind"
+            return $false
+        }
+        if (($name -eq 'actors-guard' -and $output -notmatch 'Guard demo: the beacon goes from Calm to Alarm/Bright') -or
+            ($name -eq 'actors-guard-noise' -and $output -notmatch '(?s)Guard demo: a noise\..*Calm to Alarm/Bright.*Guard demo: 1 arrests\..*to Calm\.')) {
+            Write-Host "FAIL $name : expected the guard to raise the alarm, and after the noise to make an arrest and give the all-clear"
             return $false
         }
         if ($name -eq 'weather-wind-vortex' -and $output -notmatch 'Fan: Vortex on, wind at the flag was \d+\.\d m/s') {

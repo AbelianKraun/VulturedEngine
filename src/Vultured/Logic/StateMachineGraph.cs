@@ -71,6 +71,8 @@ public sealed record LogicMachine
     /// name a state inside one of them, as in <c>Fight/Reload</c>.
     /// </summary>
     public LogicTransition[] Transitions { get; init; } = [];
+    /// <summary>Where the editor draws the box that transitions from any state leave.</summary>
+    public Vector2 AnyPosition { get; init; }
 
     /// <summary>The state at a path below this machine, such as <c>Fight/Reload</c>.</summary>
     public LogicState? Find(string path)

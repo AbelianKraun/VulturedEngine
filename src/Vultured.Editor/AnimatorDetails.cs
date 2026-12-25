@@ -107,8 +107,8 @@ internal sealed partial class EditorApp
         if (_animatorProblems.Value.Problems.Length == 0) EditorWidgets.EmptyState("None found. Select a state or an arrow to edit it.");
         foreach (var problem in _animatorProblems.Value.Problems)
         {
-            AnimatorText(Warning, problem.Place);
-            AnimatorText(ImGui.GetStyle().Colors[(int)ImGuiCol.Text], problem.Message);
+            PlainText(Warning, problem.Place);
+            PlainText(ImGui.GetStyle().Colors[(int)ImGuiCol.Text], problem.Message);
         }
 
         void ChangeLayer(AnimatorControllerLayer next)
@@ -395,7 +395,7 @@ internal sealed partial class EditorApp
         draw.AddLine(cross - new Vector2(reach, 0), cross + new Vector2(reach, 0), ImGui.GetColorU32(Warning), 2 * Scale);
         draw.AddLine(cross - new Vector2(0, reach), cross + new Vector2(0, reach), ImGui.GetColorU32(Warning), 2 * Scale);
         draw.PopClipRect();
-        AnimatorText(Muted, plane ? FormattableString.Invariant($"{blend.ParameterX} {_animatorPreviewAt.X:0.00}, {blend.ParameterY} {_animatorPreviewAt.Y:0.00}")
+        PlainText(Muted, plane ? FormattableString.Invariant($"{blend.ParameterX} {_animatorPreviewAt.X:0.00}, {blend.ParameterY} {_animatorPreviewAt.Y:0.00}")
             : FormattableString.Invariant($"{blend.ParameterX} {_animatorPreviewAt.X:0.00}"));
         ImGui.SetItemTooltip("Drag the cross to try other values, and a dot to move its clip.");
         return weights;

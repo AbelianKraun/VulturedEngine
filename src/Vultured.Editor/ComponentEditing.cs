@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Vultured.Logic;
 using Vultured.Physics;
 
 namespace Vultured.Editor;
@@ -72,7 +73,7 @@ internal sealed record ComponentField(string Name, Type Type)
             : Value.IsEnum ? "enum"
             : Value == typeof(bool) ? "boolean"
             : Value == typeof(int) || Value == typeof(uint) || Type == typeof(byte) || Type == typeof(short) ? "integer"
-            : Value == typeof(float) ? "number" : Members is not null ? "object" : "string",
+            : Value == typeof(float) ? "number" : Members is not null || Type == typeof(JsonObject) ? "object" : "string",
         values = Value.IsEnum ? Enum.GetNames(Value) : null,
     };
 }
@@ -133,9 +134,10 @@ internal sealed class ComponentType
                 foreach (var (member, memberValue) in fields)
                 {
                     // The shader says which names there are; component_set asks it.
-                    if (field.Type != typeof(ShaderValues) && !nested.ContainsKey(member)) throw new ArgumentException($"Unknown {Name} setting '{key}.{member}'.");
+                    if (field.Type != typeof(ShaderValues) && field.Type != typeof(JsonObject) && !nested.ContainsKey(member)) throw new ArgumentException($"Unknown {Name} setting '{key}.{member}'.");
                     if (member == ComponentField.ShaderParameters && nested[member] is JsonObject set && memberValue is JsonObject changed)
                         foreach (var (parameter, given) in changed) set[parameter] = given?.DeepClone();
+                    else if (memberValue is null && field.Type == typeof(JsonObject)) nested.Remove(member);
                     else nested[member] = memberValue?.DeepClone();
                 }
             }
@@ -382,6 +384,12 @@ internal static class ComponentEditing
         new("photoMode", "Photo mode", typeof(PhotoModeSettings), config => config.PhotoMode,
             (config, value) => config with { PhotoMode = (PhotoModeSettings?)value },
             (node, value, assets) => CheckPhotoMode(node, (PhotoModeSettings)value, assets)),
+        new("stateMachine", "State machine", typeof(StateMachineSettings), config => config.StateMachine,
+            (config, value) => config with { StateMachine = (StateMachineSettings?)value },
+            (_, value, assets) => LogicProblems.CheckGraph((StateMachineSettings)value, assets, tree: false)),
+        new("behaviourTree", "Behaviour tree", typeof(BehaviourTreeSettings), config => config.BehaviourTree,
+            (config, value) => config with { BehaviourTree = (BehaviourTreeSettings?)value },
+            (_, value, assets) => LogicProblems.CheckGraph((BehaviourTreeSettings)value, assets, tree: true)),
         new("dialogue", "Dialogue", typeof(DialogueSettings), config => config.Dialogue,
             (config, value) => config with { Dialogue = (DialogueSettings?)value },
             (node, value, assets) => StoryEditing.Check(node, (DialogueSettings)value, assets)),
@@ -1109,7 +1117,7 @@ internal static class ComponentEditing
         "navAgent" => "Navigation",
         "audio" or "acousticZone" or "video" => "Audio and video",
         "widget" or "worldCanvas" => "UI",
-        "saveable" or "photoMode" or "dialogue" or "subtitles" or "cutscene" => "Gameplay",
+        "saveable" or "photoMode" or "stateMachine" or "behaviourTree" or "dialogue" or "subtitles" or "cutscene" => "Gameplay",
         _ => throw new ArgumentException($"Component '{type.Name}' has no Add component group."),
     };
 
@@ -1240,6 +1248,8 @@ internal static class ComponentEditing
             "virtualCamera.dollyPosition" => "Dolly position (0–1)",
             "cameraShakeSource.onAppear" => "Shake when it appears",
             "forceZone.layerMask" => "Body layers",
+            "stateMachine.autoStart" or "behaviourTree.autoStart" => "Start with the scene",
+            "behaviourTree.loop" => "Begin again at the end",
             "dialogue.asset" => "Dialogue file",
             "dialogue.startAt" => "Start at node",
             "dialogue.trigger" => "Starts",

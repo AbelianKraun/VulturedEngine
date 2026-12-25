@@ -6,57 +6,32 @@ namespace Vultured.Editor;
 /// <summary>The boxes and arrows of the Animator window.</summary>
 internal sealed partial class EditorApp
 {
-    private static readonly Vector2 StateSize = new(156, 40);
-    /// <summary>How near the pointer must be to an arrow, in points.</summary>
-    private const float ArrowReach = 7;
-
-    private Vector2 _animatorPan;
-    private float _animatorZoom = 1;
-    private bool _animatorFrame = true;
+    private readonly NodeCanvas _animatorCanvas = new();
     /// <summary>The state an arrow is being drawn from, null inside for any state. Held is while the pointer drags it.</summary>
     private (string? From, bool Held)? _animatorLink;
     private (string? State, Vector2 Start, Vector2 Pointer)? _animatorDrag;
-    private bool _animatorPanning;
     private Vector2 _animatorMenuAt;
     /// <summary>Whether the menu is for the box of any state.</summary>
     private bool _animatorMenuAny;
 
-    /// <summary>An arrow in points of the canvas. A loop leaves a box and comes back to it at <see cref="Start"/>.</summary>
-    private readonly record struct Arrow(Vector2 Start, Vector2 End, bool Loop);
-
     private void DrawAnimatorCanvas(AnimatorController controller, AnimatorStateMachine? live, bool editable)
     {
         var machine = AnimatorControllerEditing.Machine(controller, _animatorPlace)!;
-        var origin = ImGui.GetCursorScreenPos();
-        var size = Vector2.Max(ImGui.GetContentRegionAvail(), new(40 * Scale));
-        if (_animatorFrame) FrameMachine(machine, size);
-        ImGui.InvisibleButton("##canvas", size, ImGuiButtonFlags.MouseButtonLeft | ImGuiButtonFlags.MouseButtonRight | ImGuiButtonFlags.MouseButtonMiddle);
-        var (hovered, held) = (ImGui.IsItemHovered(), ImGui.IsItemActive());
-        var io = ImGui.GetIO();
-        var middle = origin + size / 2;
-        var pointer = (io.MousePos - middle) / (_animatorZoom * Scale) - _animatorPan;
-        if (hovered && io.MouseWheel != 0)
-        {
-            _animatorZoom = Math.Clamp(_animatorZoom * MathF.Pow(1.15f, io.MouseWheel), .3f, 2);
-            // The point under the pointer stays there.
-            _animatorPan = (io.MousePos - middle) / (_animatorZoom * Scale) - pointer;
-        }
+        var (canvas, io) = (_animatorCanvas, ImGui.GetIO());
+        canvas.Begin(Palette, machine.States.Select(state => state.Position).Append(machine.AnyPosition));
+        var pointer = canvas.Pointer;
 
         var arrows = Arrows(machine);
-        var over = hovered ? BoxAt(machine, pointer) : default;
-        var overArrow = hovered && !over.Hit ? ArrowAt(arrows, pointer) : null;
-        if (hovered) HandleCanvas(machine, pointer, over, overArrow, editable);
-        if (_animatorPanning)
-        {
-            if (held) _animatorPan += io.MouseDelta / (_animatorZoom * Scale);
-            else _animatorPanning = false;
-        }
+        var over = canvas.Hovered ? BoxAt(machine, pointer) : default;
+        var overArrow = canvas.Hovered && !over.Hit ? canvas.ArrowAt(arrows) : null;
+        if (canvas.Hovered) HandleCanvas(machine, pointer, over, overArrow, editable);
+        canvas.Pan();
         if (_animatorDrag is { } drag)
         {
-            if (!held) _animatorDrag = null;
-            else if (editable && (io.MousePos - drag.Pointer).Length() > 3 * Scale) MoveBox(drag.State, drag.Start + (io.MousePos - drag.Pointer) / (_animatorZoom * Scale));
+            if (!canvas.Held) _animatorDrag = null;
+            else if (editable && canvas.DraggedFrom(drag.Pointer) is { } way) MoveBox(drag.State, drag.Start + way);
         }
-        if (_animatorLink is { Held: true } link && !held)
+        if (_animatorLink is { Held: true } link && !canvas.Held)
         {
             _animatorLink = null;
             if (over.Hit && over.State is { } target) Connect(link.From, target);
@@ -67,24 +42,21 @@ internal sealed partial class EditorApp
             if (editable && ImGui.IsKeyPressed(ImGuiKey.Delete)) DeleteSelected();
         }
 
-        var draw = ImGui.GetWindowDrawList();
-        draw.PushClipRect(origin, origin + size, true);
-        draw.AddRectFilled(origin, origin + size, Paint(Palette.Canvas), 5 * Scale);
-        DrawCanvasGrid(draw, origin, size, middle);
+        var draw = canvas.BeginDraw();
         var running = live?.Arrow is { } moving && moving.Machine == _animatorPlace.Path ? moving.Number : -1;
         for (var number = 0; number < arrows.Length; number++)
         {
             var chosen = number == _animatorArrow;
             var color = number == running ? ImGui.GetColorU32(EditorPalette.Green) : chosen ? ImGui.GetColorU32(Accent) : number == overArrow ? Paint(Palette.Text) : ImGui.GetColorU32(Muted);
-            DrawArrow(draw, arrows[number], middle, color, number == running || chosen ? 2.5f : 1.5f, number == running ? live!.Transition?.Progress : null);
+            canvas.DrawArrow(draw, arrows[number], color, number == running || chosen ? 2.5f : 1.5f, number == running ? live!.Transition?.Progress : null);
         }
         if (_animatorLink is { } drawing)
         {
             var from = drawing.From is null ? machine.AnyPosition : Array.Find(machine.States, state => state.Name == drawing.From)?.Position ?? pointer;
-            DrawArrow(draw, new(from, pointer, false), middle, ImGui.GetColorU32(Accent), 2, null);
+            canvas.DrawArrow(draw, new(from, pointer), ImGui.GetColorU32(Accent), 2);
         }
-        DrawBox(draw, middle, null, machine.AnyPosition, "Any state", null, false, live, over);
-        foreach (var state in machine.States) DrawBox(draw, middle, state, state.Position, state.Name, state == machine.Start ? "Starts here" : null, state.Name == _animatorState, live, over);
+        DrawBox(draw, null, machine.AnyPosition, "Any state", null, false, live, over);
+        foreach (var state in machine.States) DrawBox(draw, state, state.Position, state.Name, state == machine.Start ? "Starts here" : null, state.Name == _animatorState, live, over);
         draw.PopClipRect();
 
         if (overArrow is { } tip && !ImGui.IsPopupOpen("Canvas"))
@@ -102,7 +74,7 @@ internal sealed partial class EditorApp
 
     private void HandleCanvas(AnimatorMachineSettings machine, Vector2 pointer, (bool Hit, string? State) over, int? arrow, bool editable)
     {
-        if (ImGui.IsMouseClicked(ImGuiMouseButton.Middle)) _animatorPanning = true;
+        if (ImGui.IsMouseClicked(ImGuiMouseButton.Middle)) _animatorCanvas.StartPan();
         if (ImGui.IsMouseClicked(ImGuiMouseButton.Right))
         {
             _animatorLink = null;
@@ -120,11 +92,11 @@ internal sealed partial class EditorApp
         if (!over.Hit)
         {
             (_animatorState, _animatorArrow) = (null, arrow);
-            _animatorPanning = arrow is null;
+            if (arrow is null) _animatorCanvas.StartPan();
             return;
         }
         var position = over.State is { } name ? Array.Find(machine.States, state => state.Name == name)!.Position : machine.AnyPosition;
-        if (editable && OnPort(position, pointer))
+        if (editable && NodeCanvas.OnPort(position, NodeCanvas.RightPort, pointer))
         {
             _animatorLink = (over.State, true);
             return;
@@ -225,17 +197,6 @@ internal sealed partial class EditorApp
 
     private void ChangeMachine(Func<AnimatorMachineSettings, AnimatorMachineSettings> change) => ChangeAnimator(now => AnimatorControllerEditing.With(now, _animatorPlace, change));
 
-    private void FrameMachine(AnimatorMachineSettings machine, Vector2 size)
-    {
-        _animatorFrame = false;
-        var places = machine.States.Select(state => state.Position).Append(machine.AnyPosition).ToArray();
-        var margin = StateSize / 2 + new Vector2(18);
-        var (low, high) = (places.Aggregate(Vector2.Min) - margin, places.Aggregate(Vector2.Max) + margin);
-        var fit = size / Scale / (high - low);
-        _animatorZoom = Math.Clamp(MathF.Min(fit.X, fit.Y), .3f, 1.1f);
-        _animatorPan = -(low + high) / 2;
-    }
-
     private static (bool Hit, string? State) BoxAt(AnimatorMachineSettings machine, Vector2 pointer)
     {
         // The last one drawn is on top.
@@ -243,13 +204,11 @@ internal sealed partial class EditorApp
             if (Within(machine.States[index].Position)) return (true, machine.States[index].Name);
         return (Within(machine.AnyPosition), null);
 
-        bool Within(Vector2 place) => Vector2.Abs(pointer - place) is var gap && gap.X <= StateSize.X / 2 + 6 && gap.Y <= StateSize.Y / 2;
+        bool Within(Vector2 place) => NodeCanvas.Within(place, pointer);
     }
 
-    private static bool OnPort(Vector2 box, Vector2 pointer) => Vector2.Distance(pointer, box + new Vector2(StateSize.X / 2, 0)) < 9;
-
     /// <summary>The arrows between the boxes. What a transition names inside a nested machine ends at the box of that machine.</summary>
-    private static Arrow[] Arrows(AnimatorMachineSettings machine)
+    private static NodeArrow[] Arrows(AnimatorMachineSettings machine)
     {
         var places = machine.States.ToDictionary(state => state.Name, state => state.Position, StringComparer.Ordinal);
         var drawn = new Dictionary<(string? From, string To), int>();
@@ -258,110 +217,23 @@ internal sealed partial class EditorApp
             var (from, to) = (transition.From?.Split('/')[0], transition.To.Split('/')[0]);
             var count = drawn[(from, to)] = drawn.GetValueOrDefault((from, to)) + 1;
             var (start, end) = (from is null ? machine.AnyPosition : places[from], places[to]);
-            if (from == to || start == end) return new Arrow(end + new Vector2(StateSize.X / 2 - 24 * count, -StateSize.Y / 2), default, true);
-            // Arrows the other way and further ones between the same boxes run beside each other.
-            var along = Vector2.Normalize(end - start);
-            var beside = new Vector2(-along.Y, along.X) * (7 + 13 * (count - 1));
-            return new Arrow(Edge(start, along) + beside, Edge(end, -along) + beside, false);
+            return NodeCanvas.Between(start, end, from == to, count);
         })];
-
-        static Vector2 Edge(Vector2 middle, Vector2 way)
-        {
-            var reach = StateSize / 2 / Vector2.Max(Vector2.Abs(way), new(1e-4f));
-            return middle + way * MathF.Min(reach.X, reach.Y);
-        }
-    }
-
-    private static int? ArrowAt(Arrow[] arrows, Vector2 pointer)
-    {
-        var (nearest, reach) = ((int?)null, ArrowReach);
-        for (var number = 0; number < arrows.Length; number++)
-        {
-            var (start, end, loop) = arrows[number];
-            float distance;
-            if (loop) distance = MathF.Abs(Vector2.Distance(pointer, start) - 10);
-            else
-            {
-                var line = end - start;
-                var share = line.LengthSquared() > 0 ? Math.Clamp(Vector2.Dot(pointer - start, line) / line.LengthSquared(), 0, 1) : 0;
-                distance = Vector2.Distance(pointer, start + line * share);
-            }
-            if (distance < reach) (nearest, reach) = (number, distance);
-        }
-        return nearest;
     }
 
     private static uint Paint(uint rgb) => ImGui.GetColorU32(EditorPalette.Color(rgb));
 
-    private Vector2 OnCanvas(Vector2 middle, Vector2 point) => middle + (point + _animatorPan) * _animatorZoom * Scale;
-
-    private void DrawCanvasGrid(ImDrawListPtr draw, Vector2 origin, Vector2 size, Vector2 middle)
+    private void DrawBox(ImDrawListPtr draw, AnimatorStateSettings? state, Vector2 position, string title, string? note, bool selected, AnimatorStateMachine? live, (bool Hit, string? State) over)
     {
-        var step = 40 * _animatorZoom * Scale;
-        var color = ImGui.GetColorU32(EditorPalette.Color(Palette.Border) with { W = .35f });
-        var first = OnCanvas(middle, Vector2.Zero) - origin;
-        for (var x = first.X % step; x < size.X; x += step) draw.AddLine(origin + new Vector2(x, 0), origin + new Vector2(x, size.Y), color);
-        for (var y = first.Y % step; y < size.Y; y += step) draw.AddLine(origin + new Vector2(0, y), origin + new Vector2(size.X, y), color);
-    }
-
-    private void DrawArrow(ImDrawListPtr draw, Arrow arrow, Vector2 middle, uint color, float width, float? progress)
-    {
-        var unit = _animatorZoom * Scale;
-        var start = OnCanvas(middle, arrow.Start);
-        if (arrow.Loop)
-        {
-            draw.AddCircle(start, 10 * unit, color, 0, width * Scale);
-            Head(start - new Vector2(0, 10 * unit), Vector2.UnitX);
-            if (progress is { } turned) draw.AddCircleFilled(start + 10 * unit * new Vector2(MathF.Sin(turned * MathF.Tau), -MathF.Cos(turned * MathF.Tau)), 5 * unit, color);
-            return;
-        }
-        var end = OnCanvas(middle, arrow.End);
-        draw.AddLine(start, end, color, width * Scale);
-        if ((end - start).LengthSquared() < 1) return;
-        Head((start + end) / 2, Vector2.Normalize(end - start));
-        if (progress is { } share) draw.AddCircleFilled(Vector2.Lerp(start, end, share), 6 * unit, color);
-
-        void Head(Vector2 at, Vector2 way)
-        {
-            var side = new Vector2(-way.Y, way.X) * 5 * unit;
-            draw.AddTriangleFilled(at + way * 7 * unit, at - way * 5 * unit + side, at - way * 5 * unit - side, color);
-        }
-    }
-
-    private void DrawBox(ImDrawListPtr draw, Vector2 middle, AnimatorStateSettings? state, Vector2 position, string title, string? note, bool selected, AnimatorStateMachine? live, (bool Hit, string? State) over)
-    {
-        var unit = _animatorZoom * Scale;
-        var (low, high) = (OnCanvas(middle, position - StateSize / 2), OnCanvas(middle, position + StateSize / 2));
         var path = state is null ? null : _animatorPlace.Into(state.Name).Path;
         var active = path is not null && live?.IsIn(path) == true;
         var leaving = path is not null && live?.Transition is { } transition && AnimatorGraph.Inside(transition.From, path);
-        var hovered = over.Hit && over.State == state?.Name;
-        var rounding = (state is null ? StateSize.Y / 2 : 6) * unit;
-        if (state?.Machine is not null) draw.AddRect(low + new Vector2(4, -4) * unit, high + new Vector2(4, -4) * unit, Paint(Palette.InputBorder), rounding, ImDrawFlags.None, 1.5f * Scale);
-        draw.AddRectFilled(low, high, Paint(selected ? Palette.Selected : hovered ? Palette.Hover : Palette.Card), rounding);
-        if (active && live is not null)
+        _animatorCanvas.DrawBox(draw, new(position, title)
         {
-            var share = Pass(live);
-            draw.AddRectFilled(new(low.X + 6 * unit, high.Y - 7 * unit), new(low.X + 6 * unit + (high.X - low.X - 12 * unit) * share, high.Y - 4 * unit), ImGui.GetColorU32(EditorPalette.Green), 2 * unit);
-        }
-        var edge = active ? ImGui.GetColorU32(EditorPalette.Green) : leaving ? ImGui.GetColorU32(EditorPalette.Green with { W = .45f }) : selected ? ImGui.GetColorU32(Accent) : Paint(Palette.InputBorder);
-        draw.AddRect(low, high, edge, rounding, ImDrawFlags.None, (active || selected ? 2 : 1) * Scale);
-        if (note is not null) draw.AddRectFilled(low + new Vector2(0, 8 * unit), new(low.X + 4 * unit, high.Y - 8 * unit), ImGui.GetColorU32(Accent), 2 * unit);
-
-        var font = ImGui.GetFont();
-        var (large, small) = (ImGui.GetFontSize() * _animatorZoom, ImGui.GetFontSize() * _animatorZoom * .8f);
-        var detail = note is not null && live is null ? note : state switch { null => null, { Clip: { } clip } => clip, { Blend: { } blend } => $"Blend of {blend.Points.Length}", { Machine: { } nested } => $"{nested.States.Length} states", _ => "No motion" };
-        draw.PushClipRect(low, high, true);
-        Text(title, large, detail is null ? 0 : -7, Paint(Palette.Text));
-        if (detail is not null) Text(detail, small, 8, ImGui.GetColorU32(Muted));
-        draw.PopClipRect();
-        if (live is null) draw.AddCircleFilled(new(high.X, (low.Y + high.Y) / 2), (hovered ? 5 : 3) * unit, ImGui.GetColorU32(hovered ? Accent : Muted));
-
-        void Text(string text, float height, float down, uint color)
-        {
-            var width = ImGui.CalcTextSize(text).X * height / ImGui.GetFontSize();
-            var at = new Vector2(MathF.Max(low.X + 9 * unit, (low.X + high.X - width) / 2), (low.Y + high.Y - height) / 2 + down * unit);
-            draw.AddText(font, height, at, color, text);
-        }
+            Detail = note is not null && live is null ? note : state switch { null => null, { Clip: { } clip } => clip, { Blend: { } blend } => $"Blend of {blend.Points.Length}", { Machine: { } nested } => $"{nested.States.Length} states", _ => "No motion" },
+            Selected = selected, Hovered = over.Hit && over.State == state?.Name, Marked = note is not null, Stacked = state?.Machine is not null, Round = state is null,
+            Edge = active ? EditorPalette.Green : leaving ? EditorPalette.Green with { W = .45f } : null,
+            Progress = active ? Pass(live!) : null, Port = live is null ? NodeCanvas.RightPort : null,
+        });
     }
 }

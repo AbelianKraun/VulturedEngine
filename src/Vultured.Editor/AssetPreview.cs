@@ -1,6 +1,7 @@
 using System.Numerics;
 using ImGuiNET;
 using StbImageSharp;
+using Vultured.Logic;
 
 namespace Vultured.Editor;
 
@@ -35,6 +36,13 @@ internal sealed record AssetPreview(string Details, int Width = 0, int Height = 
             var controller = assets.ReadAnimatorController(key);
             return new($"Animator controller · {controller.Machines.Sum(item => AnimatorGraph.Of(item.Machine).States.Length)} states, {controller.Parameters.Length} parameters, {controller.Layers.Length + 1} layers");
         }
+        if (ProjectAssets.IsGraph(key))
+            return new(assets.ReadGraph(key) switch
+            {
+                BehaviourTreeGraph tree => $"Behaviour tree · {tree.Nodes.Length} nodes, {tree.Blackboard.Length} values",
+                StateMachineGraph machine => $"State machine · {LogicGraphEditing.Paths(machine.Machine).Count()} states, {machine.Blackboard.Length} values",
+                _ => "",
+            });
         if (ProjectAssets.IsDialogue(key)) return new($"Dialogue · {assets.ReadDialogue(key, out _).Nodes.Count} nodes");
         if (ProjectAssets.IsSubtitleTrack(key)) return new($"Subtitles · {assets.ReadSubtitles(key).Cues.Count} cues");
         if (ProjectAssets.IsFracture(key))

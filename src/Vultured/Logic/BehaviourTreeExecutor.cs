@@ -32,7 +32,7 @@ internal sealed class BehaviourTreeExecutor : LogicExecutor
     private Time _time = new();
     private int _run;
 
-    public BehaviourTreeExecutor(LogicRunner runner, string key, int depth, BehaviourTreeGraph graph) : base(runner, key, depth)
+    public BehaviourTreeExecutor(LogicRunner runner, string key, int depth, BehaviourTreeGraph graph) : base(runner, key, depth, graph)
     {
         if (graph.Find(graph.Root) is { } root) Build(graph, root);
         foreach (var item in _items)

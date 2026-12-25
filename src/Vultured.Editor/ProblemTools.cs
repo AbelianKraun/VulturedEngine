@@ -1,3 +1,5 @@
+using Vultured.Logic;
+
 namespace Vultured.Editor;
 
 internal sealed partial class EditorTools
@@ -14,9 +16,9 @@ internal sealed partial class EditorTools
             if (refresh)
             {
                 problems.Replace(ProblemOrigin.Import, ProjectScan.Import(Assets));
-                var types = await CompileProblems(problems, token);
+                var (types, logic) = await CompileProblems(problems, token);
                 ShaderCache.Directory ??= ProjectAssets.ShaderDirectory(project.PathOnDisk);
-                problems.ReplaceScan(ProjectScan.Run(project, types));
+                problems.ReplaceScan(ProjectScan.Run(project, types, logic));
             }
             var source = Choice<ProblemSource>(a, "source");
             var items = problems.Items().Where(problem => source is null || problem.Source == source).ToArray();
@@ -58,8 +60,8 @@ internal sealed partial class EditorTools
             Value("command", "For Custom: a program and its arguments with {file}, {line}, {column} and {project}, for example \"C:/Tools/editor.exe\" {file}:{line}.", false)]),
     ];
 
-    /// <summary>Compiles the scripts into <paramref name="problems"/> and returns the behaviours, or null when they do not compile.</summary>
-    private async Task<string[]?> CompileProblems(ProblemList problems, CancellationToken token)
+    /// <summary>Compiles the scripts into <paramref name="problems"/> and returns the behaviours and what graphs can use, or null when they do not compile.</summary>
+    private async Task<(string[]? Behaviours, LogicType[]? Logic)> CompileProblems(ProblemList problems, CancellationToken token)
     {
         try
         {
@@ -67,13 +69,13 @@ internal sealed partial class EditorTools
             problems.Replace(ProblemOrigin.Compile, artifact.Problems);
             problems.ForgetEdited(project);
             var assembly = new ScriptAssembly(artifact.Assembly);
-            try { return assembly.Types; }
+            try { return (assembly.Types, [.. LogicType.BuiltIn, .. assembly.DescribeLogic()]); }
             finally { assembly.Unload(); }
         }
         catch (ScriptCompileException error)
         {
             problems.Replace(ProblemOrigin.Compile, error.Problems);
-            return null;
+            return (null, null);
         }
     }
 

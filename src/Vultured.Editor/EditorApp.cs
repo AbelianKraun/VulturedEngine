@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Numerics;
 using ImGuiNET;
+using Vultured.Logic;
 
 namespace Vultured.Editor;
 
@@ -233,6 +234,7 @@ internal sealed partial class EditorApp : Application
         DrawPlacement();
         DrawFace();
         DrawAnimator();
+        DrawLogic();
         DrawConfirmations();
         DrawProfiler();
         ImGui.PopStyleVar();
@@ -363,7 +365,7 @@ internal sealed partial class EditorApp : Application
             {
                 var artifact = completed.GetAwaiter().GetResult();
                 var assembly = new ScriptAssembly(artifact.Assembly);
-                try { (_scriptTypes, _scriptFields) = (assembly.Types, assembly.DescribeFields()); }
+                try { (_scriptTypes, _scriptFields, _logicTypes) = (assembly.Types, assembly.DescribeFields(), [.. LogicType.BuiltIn, .. assembly.DescribeLogic()]); }
                 finally { assembly.Unload(); }
                 _compiledTypes = _scriptTypes;
                 ReportUnusedScriptValues();

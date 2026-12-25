@@ -354,10 +354,11 @@ public sealed class LogicRunner
 }
 
 /// <summary>One graph at work for a <see cref="LogicRunner"/>: the one of the component, or one that a <see cref="RunGraph"/> task runs.</summary>
-internal abstract class LogicExecutor(LogicRunner runner, string key, int depth)
+internal abstract class LogicExecutor(LogicRunner runner, string key, int depth, LogicGraph graph)
 {
     public LogicRunner Runner { get; } = runner;
     public string Key { get; } = key;
+    public LogicGraph Graph { get; } = graph;
     protected int Depth { get; } = depth;
     protected List<LogicPart> Parts { get; } = [];
 

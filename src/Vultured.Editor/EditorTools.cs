@@ -193,6 +193,7 @@ internal sealed partial class EditorTools(Workspace project)
         .. RagdollTools(),
         .. FaceTools(),
         .. AnimatorControllerTools(),
+        .. LogicTools(),
         .. TerrainTools(),
         .. SurfaceTools(),
         .. WeatherTools(), .. StoryTools(),

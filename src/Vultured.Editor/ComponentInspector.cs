@@ -416,6 +416,7 @@ internal sealed partial class EditorApp
         if (type.Name == "characterRagdoll" && DrawRagdollField(nodes[0], field.Name, settings)) return;
         if (type.Name == "morphTargets" && DrawMorphTargetsField(field.Name, settings)) return;
         if (type.Name == "springBones" && DrawSpringBonesField(nodes[0], field.Name, settings)) return;
+        if (type.Name is "stateMachine" or "behaviourTree" && DrawLogicField(nodes[0], type, field.Name, settings)) return;
         if (type.Name is "dialogue" or "subtitles" or "cutscene" && DrawStoryField(nodes[0], type, field.Name, settings)) return;
         if (type.Name == "tilemap" && DrawTilemapField(settings, field.Name)) return;
         if (type.Name is "rigidBody2D" or "joint2D" or "character2D" && DrawPhysics2DField(type, field.Name, settings)) return;
@@ -522,6 +523,8 @@ internal sealed partial class EditorApp
         "widget" => EditorIcon.PanelsTopLeft,
         "saveable" => EditorIcon.Save,
         "photoMode" => EditorIcon.Camera,
+        "stateMachine" => EditorIcon.CircleDot,
+        "behaviourTree" => EditorIcon.GitBranch,
         "dialogue" => EditorIcon.MessageCircle,
         "subtitles" => EditorIcon.Captions,
         "cutscene" => EditorIcon.Film,
