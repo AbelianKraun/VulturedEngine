@@ -36,17 +36,19 @@ internal sealed class PortableUpdatePanel
                 _status = _candidate is { } update ? $"Vultured {update.Version} is available." :
                     _quietCheck ? null : "You have the latest stable version.";
             }
-            else _status = _quietCheck ? null : "Could not check for a stable update.";
-            _ = _check.Exception;
+            else
+            {
+                var failure = Failure("Could not check for a stable update", _check);
+                _status = _quietCheck ? null : failure;
+            }
             _check = null;
             _quietCheck = false;
         }
         if (_install is { IsCompleted: true })
         {
             if (_install.IsCompletedSuccessfully) return true;
-            _ = _install.Exception;
-            _status = Cancelled ? "Update cancelled. The current editor is still available." :
-                "Update failed. The current editor is still available.";
+            var failure = Failure("Update failed", _install);
+            _status = Cancelled ? "Update cancelled. The current editor is still available." : failure;
             _install = null;
             Finish();
         }
@@ -71,9 +73,8 @@ internal sealed class PortableUpdatePanel
             }
             else
             {
-                _ = _download.Exception;
-                _status = Cancelled ? "Download cancelled." :
-                    "Could not download and verify Setup. The current editor is still available.";
+                var failure = Failure("Could not download and verify Setup", _download);
+                _status = Cancelled ? "Download cancelled." : failure;
             }
             _download = null;
             Finish();
@@ -121,8 +122,7 @@ internal sealed class PortableUpdatePanel
                 ImGui.TextDisabled("·");
                 ImGui.SameLine();
                 var text = _check is not null && !_quietCheck ? "Checking GitHub Releases…" : _status ?? "";
-                if (_candidate is not null) EditorWidgets.ColoredText(EditorPalette.Green, text);
-                else EditorWidgets.DisabledText(text);
+                DrawStatusText(text, right - actions - (actions > 0 ? spacing : 0) - ImGui.GetCursorPosX());
             }
         }
         if (actions <= 0) return;
@@ -163,6 +163,24 @@ internal sealed class PortableUpdatePanel
             ImGui.SameLine();
             if (EditorWidgets.Toolbar(EditorIcon.Download, install, EditorTone.Primary)) Start(candidate);
         }
+    }
+
+    /// <summary>The status in one row of <paramref name="width"/>. One that is longer ends in an ellipsis and shows whole as a tooltip.</summary>
+    private void DrawStatusText(string text, float width)
+    {
+        var shown = text;
+        while (shown.Length > 1 && ImGui.CalcTextSize(shown).X > width) shown = shown.TrimEnd('…')[..^1] + "…";
+        if (_candidate is not null) EditorWidgets.ColoredText(EditorPalette.Green, shown);
+        else EditorWidgets.DisabledText(shown);
+        if (shown != text && ImGui.IsItemHovered()) EditorWidgets.SetTooltip(text);
+    }
+
+    /// <summary>Logs why <paramref name="task"/> did not succeed, and returns it as a status of one line.</summary>
+    internal static string Failure(string what, Task task)
+    {
+        var cause = task.Exception?.GetBaseException();
+        Log.Warning($"{what}: {cause?.ToString() ?? "It was cancelled or took too long."}");
+        return $"{what}: {cause?.Message.Split('\n')[0].Trim() ?? "It took too long."}";
     }
 
     private void Start(PortableRelease candidate)

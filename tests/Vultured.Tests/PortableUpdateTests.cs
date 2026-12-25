@@ -199,6 +199,14 @@ public sealed class PortableUpdateTests : IDisposable
         })));
     }
 
+    [Fact]
+    public void A_failed_update_says_why()
+    {
+        var failed = Task.FromException(new IOException("The new version folder already exists.\nMore."));
+        Assert.Equal("Update failed: The new version folder already exists.", PortableUpdatePanel.Failure("Update failed", failed));
+        Assert.Equal("Update failed: It took too long.", PortableUpdatePanel.Failure("Update failed", Task.FromCanceled(new CancellationToken(true))));
+    }
+
     public void Dispose() => _root.Delete(recursive: true);
 
     private sealed class FixtureHttp(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
