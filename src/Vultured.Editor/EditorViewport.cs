@@ -171,8 +171,8 @@ internal sealed partial class EditorApp
                 && _sceneViewState.Skips(SpriteLayers.Contains(sprite.SortingLayer) ? sprite.SortingLayer : SortingLayers.Default));
             passed |= View2D && node.Components?.Sprite is not null && SpriteEditing.Rectangle(_editScene, node) is { } box && SpriteEditing.Surrounds(node, box, low, high);
             passed |= View2D && node.Components?.SpriteRig is { } drawn && _sceneViewState.Skips(SpriteLayers.Contains(drawn.SortingLayer) ? drawn.SortingLayer : SortingLayers.Default);
-            var (bounds, world) = node.Runtime.SpriteRig is { Bounds.IsEmpty: false } rig ? (rig.Bounds, Matrix4x4.Identity) : PosedMesh.Place(node) ?? (node.Runtime.Sprite?.LocalBox ?? node.Runtime.Tilemap?.LocalBox ?? new Aabb(Vector3.Zero, Vector3.Zero), node.WorldMatrix);
-            if (!passed && owner.Parent is not null && ViewportSelection.Intersects(_viewCamera, size, min, max, bounds, world))
+            if (!passed && owner.Parent is not null && DrawnBoxes(node).DefaultIfEmpty((Box: new Aabb(Vector3.Zero, Vector3.Zero), World: node.WorldMatrix))
+                .Any(drawn => ViewportSelection.Intersects(_viewCamera, size, min, max, drawn.Box, drawn.World)))
                 found.Add(owner.Id);
             foreach (var child in node.Children) Visit(child, owner);
         }

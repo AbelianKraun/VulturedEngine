@@ -188,13 +188,22 @@ internal sealed partial class EditorApp
         void Visit(Node node)
         {
             if (!node.Visible) return;
-            if (PosedMesh.Place(node) is { } mesh) bounds = bounds.Encapsulate(mesh.Box.Transform(mesh.World));
-            if (node.Runtime.Sprite is { } sprite) bounds = bounds.Encapsulate(sprite.LocalBox.Transform(node.WorldMatrix).Moved(camera?.ParallaxShift(sprite.Settings) ?? default));
-            if (node.Runtime.SpriteRig is { Bounds.IsEmpty: false } rig) bounds = bounds.Encapsulate(rig.Bounds.Moved(camera?.ParallaxShift(rig.Look) ?? default));
-            if (node.Runtime.WorldCanvas?.Quad is { } canvas) bounds = bounds.Encapsulate(canvas.LocalBox.Transform(node.WorldMatrix));
-            if (node.Runtime.Tilemap?.LocalBox is { } tiles) bounds = bounds.Encapsulate(tiles.Transform(node.WorldMatrix));
+            foreach (var (box, world) in DrawnBoxes(node, camera)) bounds = bounds.Encapsulate(box.Transform(world));
             foreach (var child in node.Children) Visit(child);
         }
+    }
+
+    /// <summary>The boxes of what <paramref name="node"/> itself draws and the matrices that place them: its mesh in its pose, its sprite, sprite rig, world canvas and tiles.</summary>
+    /// <param name="camera">See <see cref="WorldBounds"/>.</param>
+    internal static IEnumerable<(Aabb Box, Matrix4x4 World)> DrawnBoxes(Node node, Camera? camera = null)
+    {
+        if (PosedMesh.Place(node) is { } mesh) yield return mesh;
+        if (node.Runtime.Sprite is { } sprite) yield return (sprite.LocalBox, Shifted(node.WorldMatrix, sprite.Settings));
+        if (node.Runtime.SpriteRig is { Bounds.IsEmpty: false } rig) yield return (rig.Bounds, Shifted(Matrix4x4.Identity, rig.Look));
+        if (node.Runtime.WorldCanvas?.Quad is { } canvas) yield return (canvas.LocalBox, node.WorldMatrix);
+        if (node.Runtime.Tilemap?.LocalBox is { } tiles) yield return (tiles, node.WorldMatrix);
+
+        Matrix4x4 Shifted(Matrix4x4 world, SpriteSettings look) => camera is null ? world : world * Matrix4x4.CreateTranslation(camera.ParallaxShift(look));
     }
 
     /// <summary>Where the gizmo sits: the active node's pivot, or the centre of the selection's bounds.</summary>

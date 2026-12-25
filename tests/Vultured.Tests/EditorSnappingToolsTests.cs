@@ -114,6 +114,22 @@ public sealed class EditorSnappingToolsTests
         Assert.Contains(segments, segment => !segment.Major);
     }
 
+    [Fact]
+    public void The_Rect_tool_takes_a_world_canvas_by_the_rectangle_it_draws()
+    {
+        var scene = new Scene();
+        var screen = scene.Root.Add(new Node("Screen") { Components = new() { WorldCanvas = new() { Width = 4, Height = 2 } } });
+        screen.Transform.Position = new(1, 2, 3);
+
+        var rect = Aabb.Empty;
+        foreach (var point in EditorApp.RectPoints([screen])) rect = rect.Encapsulate(point);
+
+        Assert.Equal(4, rect.Size.X, 3);
+        Assert.Equal(2, rect.Size.Y, 3);
+        Assert.Equal(EditorApp.WorldBounds([screen]), rect);
+        Assert.Equal([new Vector3(1, 2, 3)], EditorApp.RectPoints([scene.Root.Add(new Node { Transform = { Position = new(1, 2, 3) } })]));
+    }
+
     [Theory]
     [InlineData(2.1f, 1)]
     [InlineData(19.9f, 1)]

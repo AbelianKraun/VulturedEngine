@@ -254,8 +254,8 @@ internal sealed partial class EditorApp
         }
     }
 
-    /// <summary>The corners of the selection's mesh boxes, in world space, or the nodes' positions when none has a mesh.</summary>
-    private static List<Vector3> RectPoints(IEnumerable<Node> roots)
+    /// <summary>The corners of the boxes of what the selection draws, in world space, or the nodes' positions when it draws nothing.</summary>
+    internal static List<Vector3> RectPoints(IEnumerable<Node> roots)
     {
         var points = new List<Vector3>();
         foreach (var root in roots) Visit(root);
@@ -265,14 +265,9 @@ internal sealed partial class EditorApp
         void Visit(Node node)
         {
             if (!node.Visible) return;
-            if (node.Runtime.SpriteRig is { Bounds: { IsEmpty: false } bones })
-                foreach (var corner in new[] { bones.Min, bones.Max, new(bones.Min.X, bones.Max.Y, bones.Min.Z), new(bones.Max.X, bones.Min.Y, bones.Min.Z) }) points.Add(corner);
-            if ((node.MeshRenderer?.Mesh?.LocalBox ?? node.Runtime.Sprite?.LocalBox ?? node.Runtime.Tilemap?.LocalBox) is { } box)
-            {
-                var world = node.WorldMatrix;
+            foreach (var (box, world) in DrawnBoxes(node))
                 for (var corner = 0; corner < 8; corner++)
                     points.Add(Vector3.Transform(new Vector3(corner & 1, (corner >> 1) & 1, corner >> 2) * box.Size + box.Min, world));
-            }
             foreach (var child in node.Children) Visit(child);
         }
     }
