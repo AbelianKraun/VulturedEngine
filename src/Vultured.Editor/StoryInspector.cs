@@ -60,7 +60,7 @@ internal sealed partial class EditorApp
             if (EditorWidgets.TreeSection(CutsceneIcon(steps[index].Action), $"{index + 1}. {StoryEditing.Describe(steps[index], NameOf)}###step"))
             {
                 steps[index] = DrawCutsceneStep(steps[index]);
-                if (EditorWidgets.IconButton(EditorIcon.ArrowUp, "Move up", index > 0)) (steps[index - 1], steps[index]) = (steps[index], steps[index - 1]);
+                if (EditorWidgets.IconButton(EditorIcon.ChevronUp, "Move up", index > 0)) (steps[index - 1], steps[index]) = (steps[index], steps[index - 1]);
                 ImGui.SameLine();
                 if (EditorWidgets.IconButton(EditorIcon.ChevronDown, "Move down", index < steps.Count - 1)) (steps[index + 1], steps[index]) = (steps[index], steps[index + 1]);
                 ImGui.SameLine();
@@ -176,7 +176,7 @@ internal sealed partial class EditorApp
         {
             var dialogue = _assets.ReadDialogue(key, out var problems);
             EditorWidgets.Section(EditorIcon.MessageCircle, "Dialogue");
-            EditorWidgets.WrappedText($"{dialogue.Nodes.Count} nodes, {dialogue.Texts().Count() - dialogue.Speakers.Count} lines and choices, {dialogue.Speakers.Count} speakers.");
+            EditorWidgets.WrappedText(StoryEditing.Counts(dialogue));
             if (EditorWidgets.Action("Open the graph", EditorTone.Primary)) OpenDialogue(key);
             foreach (var problem in problems.Where(problem => problem.Level >= LogLevel.Warning))
                 if (EditorWidgets.TextButton(problem.ToString(), problem.Level == LogLevel.Error ? EditorPalette.Red : EditorPalette.Warning, "Show it in the graph")) OpenDialogue(key, problem.Line);

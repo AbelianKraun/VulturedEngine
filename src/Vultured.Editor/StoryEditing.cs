@@ -5,6 +5,14 @@ namespace Vultured.Editor;
 /// <summary>Checks and fields of the Dialogue, Subtitles and Cutscene components.</summary>
 internal static class StoryEditing
 {
+    /// <summary>How much a dialogue holds, in a sentence.</summary>
+    public static string Counts(DialogueAsset dialogue)
+    {
+        return $"{Count(dialogue.Nodes.Count, "node", "nodes")}, {Count(dialogue.Texts().Count() - dialogue.Speakers.Count, "line or choice", "lines and choices")}, {Count(dialogue.Speakers.Count, "speaker", "speakers")}.";
+
+        static string Count(int number, string one, string many) => $"{number} {(number == 1 ? one : many)}";
+    }
+
     public static void Check(Node node, DialogueSettings settings, ProjectAssets assets)
     {
         settings.Validate();
