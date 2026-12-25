@@ -166,8 +166,7 @@ internal sealed partial class EditorApp
     /// <param name="place">Its place beside other passes, so that it stays open in the next capture.</param>
     private void DrawFramePass(FramePass pass, int place)
     {
-        var holds = _frameDraw >= 0 && pass.AllDraws.Any(draw => draw.Index == _frameDraw);
-        if (_showFrameDraw && holds) ImGui.SetNextItemOpen(true);
+        if (_showFrameDraw && pass.AllDraws.Any(draw => draw.Index == _frameDraw)) ImGui.SetNextItemOpen(true);
         var count = pass.AllDraws.Count;
         ImGui.PushID(place);
         ImGui.PushID(pass.Name);
@@ -197,8 +196,18 @@ internal sealed partial class EditorApp
 
     private void DrawFrameRow(FrameDraw draw)
     {
+        var height = (float)EditorDensity.Dense * Scale;
+        var at = ImGui.GetCursorScreenPos();
+        // A pass can have thousands of rows. One row beside the visible ones stays, for the arrow keys.
+        if (!(_showFrameDraw && draw.Index == _frameDraw) && !ImGui.IsRectVisible(at - new Vector2(0, height), at + new Vector2(1, 2 * height)))
+        {
+            ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(ImGui.GetStyle().ItemSpacing.X, 0));
+            ImGui.Dummy(new(0, height));
+            ImGui.PopStyleVar();
+            return;
+        }
         var name = draw.Nodes.Count switch { 0 => draw.Pipeline, 1 => draw.Nodes[0].Name, var many => $"{draw.Nodes[0].Name} and {many - 1} more" };
-        if (EditorWidgets.SelectionRow($"{draw.Index}  {name}##{draw.Index}", draw.Index == _frameDraw)) ChooseFrameDraw(draw.Index);
+        if (EditorWidgets.SelectionRow($"{draw.Index}  {DisplayName(name)}###{draw.Index}", draw.Index == _frameDraw)) ChooseFrameDraw(draw.Index);
         if (_showFrameDraw && draw.Index == _frameDraw && !ImGui.IsItemVisible()) ImGui.SetScrollHereY();
     }
 
@@ -251,10 +260,10 @@ internal sealed partial class EditorApp
         {
             EditorWidgets.MenuHeading("Targets");
             for (var index = 0; index < draw.Targets.Count; index++)
-                if (EditorWidgets.SelectionRow($"{draw.Targets[index].Name}##target{index}", !texture && index == image)) ChooseFrameImage(false, index);
+                if (EditorWidgets.SelectionRow($"{DisplayName(draw.Targets[index].Name)}###target{index}", !texture && index == image)) ChooseFrameImage(false, index);
             EditorWidgets.MenuHeading("Textures");
             for (var index = 0; index < draw.Textures.Count; index++)
-                if (EditorWidgets.SelectionRow($"{draw.Textures[index].Slot}: {draw.Textures[index].Name}##texture{index}", texture && index == image)) ChooseFrameImage(true, index);
+                if (EditorWidgets.SelectionRow($"{draw.Textures[index].Slot}: {DisplayName(draw.Textures[index].Name)}###texture{index}", texture && index == image)) ChooseFrameImage(true, index);
             ImGui.EndCombo();
         }
         var view = _frameView;
@@ -277,8 +286,10 @@ internal sealed partial class EditorApp
         if (EditorWidgets.DragFloat("##frameMax", ref white, 0.005f, format: "%.4f")) (view, changed) = (view with { Max = white }, true);
         if (ImGui.IsItemHovered()) EditorWidgets.SetTooltip("The value shown white");
         ImGui.SameLine();
-        if (EditorWidgets.Action("Fit") && _framePicture is { } picture) (view, changed) = (picture.Fit(view), true);
-        if (ImGui.IsItemHovered()) EditorWidgets.SetTooltip("Spread the values the image has from black to white");
+        ImGui.BeginDisabled(_framePicture is null);
+        if (EditorWidgets.Action("Fit")) (view, changed) = (_framePicture!.Fit(view), true);
+        ImGui.EndDisabled();
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) EditorWidgets.SetTooltip("Spread the values the image has from black to white");
         ImGui.SameLine();
         var gamma = view.Gamma;
         if (EditorWidgets.Toggle("Gamma", ref gamma)) (view, changed) = (view with { Gamma = gamma }, true);
