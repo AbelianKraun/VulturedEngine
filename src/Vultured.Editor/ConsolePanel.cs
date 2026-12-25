@@ -18,6 +18,9 @@ internal sealed partial class EditorApp
     private bool _consoleVisible;
     private uint _assetsDockId;
     private bool _consoleAutoScroll = true;
+    /// <summary>The message right-clicked in this frame.</summary>
+    private string? _consoleMenu;
+    private string _consoleMenuMessage = "";
 
     private void ShowConsole(LogLevel? level = null)
     {
@@ -72,10 +75,18 @@ internal sealed partial class EditorApp
         else
         {
             ImGui.PushFont(EditorFonts.Mono);
-            foreach (var row in _consoleRows) DrawConsoleRow(row);
+            var expanded = Array.FindIndex(_consoleRows, row => row.Entry.Sequence == _consoleExpanded);
+            DrawVisibleRows(0, expanded < 0 ? _consoleRows.Length : expanded, index => DrawConsoleRow(_consoleRows[index]));
+            if (expanded >= 0)
+            {
+                // It is taller than the others.
+                DrawConsoleRow(_consoleRows[expanded]);
+                DrawVisibleRows(expanded + 1, _consoleRows.Length, index => DrawConsoleRow(_consoleRows[index]));
+            }
             ImGui.PopFont();
             if (_consoleAutoScroll && ImGui.GetScrollY() >= ImGui.GetScrollMaxY()) ImGui.SetScrollHereY(1);
         }
+        DrawConsoleMenu();
         ImGui.EndChild();
         EditorWidgets.EndPanel();
     }
@@ -119,13 +130,7 @@ internal sealed partial class EditorApp
         ImGui.PushStyleColor(ImGuiCol.Text, color);
         if (EditorWidgets.SelectionRow(label, expanded)) _consoleExpanded = expanded ? null : entry.Sequence;
         ImGui.PopStyleColor();
-        if (EditorWidgets.BeginPopupContextItem())
-        {
-            if (ImGui.MenuItem("Open in code editor", "", false, SourceLink.Find(entry.Message) is not null))
-                OpenLink(SourceLink.Find(entry.Message)!.Value);
-            if (ImGui.MenuItem("Copy message")) ImGui.SetClipboardText(entry.Message);
-            ImGui.EndPopup();
-        }
+        if (ImGui.IsItemHovered() && ImGui.IsMouseReleased(ImGuiMouseButton.Right)) _consoleMenu = entry.Message;
         if (!expanded) return;
         ImGui.Indent();
         ImGui.PushTextWrapPos(0);
@@ -142,11 +147,36 @@ internal sealed partial class EditorApp
                 ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
                 EditorWidgets.SetTooltip("Open in the code editor");
             }
-            if (ImGui.IsItemClicked()) OpenLink(place);
+            if (ImGui.IsItemClicked()) OpenConsoleLink(place);
         }
         ImGui.PopTextWrapPos();
         ImGui.Unindent();
+    }
 
-        void OpenLink(SourceLink link) => Try(() => OpenSource(link.File, link.Line, link.Column));
+    /// <summary>The menu of the row clicked last. It stays open when new messages push that row out of view.</summary>
+    private void DrawConsoleMenu()
+    {
+        if (_consoleMenu is { } clicked)
+        {
+            (_consoleMenuMessage, _consoleMenu) = (clicked, null);
+            ImGui.OpenPopup("Message menu");
+        }
+        if (!EditorWidgets.BeginPopup("Message menu")) return;
+        var link = SourceLink.Find(_consoleMenuMessage);
+        if (ImGui.MenuItem("Open in code editor", "", false, link is not null)) OpenConsoleLink(link!.Value);
+        if (ImGui.MenuItem("Copy message")) ImGui.SetClipboardText(_consoleMenuMessage);
+        ImGui.EndPopup();
+    }
+
+    private void OpenConsoleLink(SourceLink link) => Try(() => OpenSource(link.File, link.Line, link.Column));
+
+    /// <summary>Draws the rows of <paramref name="first"/> to <paramref name="end"/> that the window shows. All have the same height.</summary>
+    internal static unsafe void DrawVisibleRows(int first, int end, Action<int> draw)
+    {
+        var clipper = new ImGuiListClipperPtr(ImGuiNative.ImGuiListClipper_ImGuiListClipper());
+        clipper.Begin(end - first);
+        while (clipper.Step())
+            for (var index = clipper.DisplayStart; index < clipper.DisplayEnd; index++) draw(first + index);
+        clipper.Destroy();
     }
 }
