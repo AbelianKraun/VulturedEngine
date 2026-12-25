@@ -37,7 +37,7 @@ A drag is one undo step. The arrow at the left of the tools goes back to selecti
 
 Each layer has its `SortingLayer` and `OrderInLayer`, compared with those of the sprites. With equal values the tiles are behind the sprites. `Tint` colours the layer, `Lit` gives it the scene's lights and the [2D lights](LIGHTS2D.md), and `Collision` decides whether its solid tiles stop things. Hiding a layer does not remove its colliders.
 
-When you edit several maps together, or apply a preset, the layer settings are shared and each map keeps the tiles you painted.
+When you edit several maps together, or apply a preset, the layer settings are shared and each map keeps the tiles you painted. Two layers of a map cannot take the same name in the editor.
 
 ## Auto-tiling
 

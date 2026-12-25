@@ -228,6 +228,32 @@ public sealed class TilemapEditingTests : IDisposable
         Assert.Null(TilemapEditing.Pick(settings, 0, new(9, 9)));
     }
 
+    /// <summary>A name being typed can be that of another layer for a moment, and older scenes hold layers of one name.</summary>
+    [Fact]
+    public void Renaming_a_layer_of_several_maps_keeps_the_tiles_of_each()
+    {
+        var scene = new Scene();
+        Node[] maps = [.. new[] { 10, 20 }.Select(tile => scene.Root.Add(new Node($"Map {tile}")
+        {
+            Components = new() { Tilemap = new() { Layers = [Layer("Layer 1", tile + 1), Layer("Layer 2", tile + 2)] } },
+        }))];
+        var card = new ComponentCard([.. maps.Select(map => map.Id)], ComponentEditing.Find("tilemap"));
+        foreach (var name in new[] { "Layer ", "Layer 1", "Layer 10" }) Edit(layers => [layers[0], layers[1] with { Name = name }]);
+        Assert.Equal([("Layer 1", 11), ("Layer 10", 12)], Of(0));
+        Assert.Equal([("Layer 1", 21), ("Layer 10", 22)], Of(1));
+
+        Edit(layers => [layers[1], layers[0]]);
+        Edit(layers => [layers[0], Layer("New", 0), layers[1]]);
+        Edit(layers => [layers[0] with { Visible = false }, .. layers[1..]]);
+        Assert.Equal([("Layer 10", 12), ("New", 0), ("Layer 1", 11)], Of(0));
+        Assert.Equal([("Layer 10", 22), ("New", 0), ("Layer 1", 21)], Of(1));
+
+        static TilemapLayer Layer(string name, int tile) => new() { Name = name, Tiles = tile == 0 ? TileGrid.Empty : TileGrid.Empty.With(new(0, 0), tile) };
+        void Edit(Func<TilemapLayer[], TilemapLayer[]> change) =>
+            Assert.True(card.Edit(maps, "layers", JsonSerializer.SerializeToNode(change(maps[0].Components!.Tilemap!.Layers), Workspace.Json), _assets, new EditHistory(scene)));
+        IEnumerable<(string, int)> Of(int map) => maps[map].Components!.Tilemap!.Layers.Select(layer => (layer.Name, layer.Tiles[new(0, 0)]));
+    }
+
     private async Task<JsonElement> Call(string operation, object arguments) => JsonSerializer.SerializeToElement(
         await new EditorTools(_project).Execute(operation, JsonSerializer.SerializeToElement(arguments), CancellationToken.None), Workspace.Json);
 }

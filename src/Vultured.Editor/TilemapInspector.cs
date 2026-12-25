@@ -61,7 +61,7 @@ internal sealed partial class EditorApp
             ImGui.PushID(index);
             if (EditorWidgets.TreeSection(EditorIcon.BrickWall, $"{index}. {layers[index].Name}###layer"))
             {
-                if (DrawTilemapLayer(layers[index]) is var edited && edited != layers[index]) next = [.. layers[..index], edited, .. layers[(index + 1)..]];
+                if (DrawTilemapLayer(layers[index], layers) is var edited && edited != layers[index]) next = [.. layers[..index], edited, .. layers[(index + 1)..]];
                 if (index > 0 && EditorWidgets.Action("Move up")) next = Moved(index, index - 1);
                 if (index > 0) ImGui.SameLine();
                 if (index < layers.Length - 1 && EditorWidgets.Action("Move down")) next = Moved(index, index + 1);
@@ -83,10 +83,14 @@ internal sealed partial class EditorApp
         }
     }
 
-    private TilemapLayer DrawTilemapLayer(TilemapLayer layer)
+    private TilemapLayer DrawTilemapLayer(TilemapLayer layer, TilemapLayer[] layers)
     {
         var name = layer.Name;
-        if (EditorWidgets.InputText("Name", ref name, 65) && !string.IsNullOrWhiteSpace(name)) layer = layer with { Name = name };
+        if (CommitText("Name", ref name) && !string.IsNullOrWhiteSpace(name))
+        {
+            if (layers.Any(other => other.Name == name)) Report($"The map already has a layer named '{name}'.", error: true);
+            else layer = layer with { Name = name };
+        }
         var visible = layer.Visible;
         if (EditorWidgets.CheckProperty("Visible", ref visible)) layer = layer with { Visible = visible };
         if (EditorWidgets.BeginCombo("Sorting layer", SpriteLayers.Contains(layer.SortingLayer) ? layer.SortingLayer : $"Missing: {layer.SortingLayer}"))

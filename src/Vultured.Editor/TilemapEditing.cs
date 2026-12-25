@@ -55,13 +55,15 @@ internal static class TilemapEditing
     public static JsonNode? LayersFor(TilemapSettings map, TilemapSettings shown, JsonNode? value)
     {
         if (value is not JsonArray || value.DeepClone() is not JsonArray layers) return value;
+        var names = layers.Select(layer => layer!["name"]?.GetValue<string>()).ToArray();
+        // Only a layer that is added, removed or moved changes places. Another keeps its own, whatever it is called now: a new name may be that of another layer.
+        var inPlace = names.Length == shown.Layers.Length && !names.Order(StringComparer.Ordinal).SequenceEqual(shown.Layers.Select(old => old.Name).Order(StringComparer.Ordinal));
         for (var index = 0; index < layers.Count; index++)
         {
             var layer = layers[index]!.AsObject();
-            var name = layer["name"]?.GetValue<string>();
-            // The layer it was, also when this edit renames it.
-            var before = shown.Layers.FirstOrDefault(old => old.Name == name) ?? (layers.Count == shown.Layers.Length ? shown.Layers[index] : null);
-            var own = map.Layers.FirstOrDefault(old => old.Name == (before?.Name ?? name));
+            var at = inPlace || index < shown.Layers.Length && shown.Layers[index].Name == names[index] ? index : Array.FindIndex(shown.Layers, old => old.Name == names[index]);
+            var name = at >= 0 ? shown.Layers[at].Name : names[index];
+            var own = at >= 0 && at < map.Layers.Length && map.Layers[at].Name == name ? map.Layers[at] : map.Layers.FirstOrDefault(old => old.Name == name);
             layer["tiles"] = JsonSerializer.SerializeToNode(own?.Tiles ?? TileGrid.Empty, Workspace.Json);
         }
         return layers;
