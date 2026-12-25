@@ -6,6 +6,17 @@ namespace Vultured.Editor;
 internal static partial class EditorWidgets
 {
     /// <summary>A combo box that ends in the same chevron as the accordions, in place of ImGui's arrow button.</summary>
+    /// <summary>One of <paramref name="names"/> by its index.</summary>
+    internal static bool Combo(string label, ref int index, IReadOnlyList<string> names)
+    {
+        if (!BeginCombo(label, index >= 0 && index < names.Count ? names[index] : "")) return false;
+        var before = index;
+        for (var row = 0; row < names.Count; row++)
+            if (SelectionRow($"{names[row]}##{row}", row == before)) index = row;
+        ImGui.EndCombo();
+        return index != before;
+    }
+
     internal static bool BeginCombo(string label, string preview, AssetPreview? thumbnail = null)
     {
         var id = FieldId(label);

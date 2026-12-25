@@ -40,8 +40,8 @@ internal sealed partial class EditorApp
         }
         if (_sculptMode)
         {
-            ImGui.Combo("Sculpting brush", ref _sculptBrush, SculptModes, SculptModes.Length);
-            ImGui.Combo("Falloff curve", ref _falloffCurve, FalloffCurves, FalloffCurves.Length);
+            EditorWidgets.Combo("Sculpting brush", ref _sculptBrush, SculptModes);
+            EditorWidgets.Combo("Falloff curve", ref _falloffCurve, FalloffCurves);
             switch (SculptBrush)
             {
                 case TerrainBrushMode.Raise or TerrainBrushMode.Lower:

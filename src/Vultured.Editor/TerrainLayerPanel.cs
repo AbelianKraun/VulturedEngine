@@ -13,7 +13,7 @@ internal sealed partial class EditorApp
     {
         var names = LayerNames(settings);
         layer = Math.Clamp(layer, 0, names.Length - 1);
-        return ImGui.Combo(label, ref layer, names, names.Length);
+        return EditorWidgets.Combo(label, ref layer, names);
     }
 
     private AssetPreview? LayerPreview(LandscapeLayer layer, int index)
@@ -109,7 +109,7 @@ internal sealed partial class EditorApp
         ImGui.SetItemTooltip("Maps the layer from the sides too, so that it does not stretch on steep ground.");
         var chosen = (int)role;
         string[] roles = ["Only brushes", "Flat ground", "Slopes", "Cliffs", "Snow line"];
-        if (ImGui.Combo("Grows on", ref chosen, roles, roles.Length)) layer = layer with { Role = (TerrainLayerRole)chosen };
+        if (EditorWidgets.Combo("Grows on", ref chosen, roles)) layer = layer with { Role = (TerrainLayerRole)chosen };
         ImGui.SetItemTooltip("Where the layer is painted by itself before the brush strokes.");
         var surface = layer.Surface;
         PickSurface(ref surface);
