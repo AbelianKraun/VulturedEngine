@@ -6,7 +6,8 @@ namespace Vultured.Editor;
 
 internal sealed partial class EditorApp
 {
-    private sealed record ColliderEdit(Guid Node, int Part, ColliderSettings Initial, Vector3 Scale, Quaternion Rotation, ColliderGizmoDrag Drag)
+    /// <param name="Undo">Takes the drag back when it is not in the edit history.</param>
+    private sealed record ColliderEdit(Guid Node, int Part, ColliderSettings Initial, Vector3 Scale, Quaternion Rotation, ColliderGizmoDrag Drag, Action? Undo)
     {
         public bool Changed { get; set; }
     }
@@ -77,14 +78,14 @@ internal sealed partial class EditorApp
     }
 
     private bool DrawColliderHandles(Node node, int part, ColliderSettings settings, ColliderShape shape, (Vector3 Scale, Quaternion Rotation) pose,
-        Vector3 center, Quaternion orientation, Vector2 mouse, Vector2 windowSize, bool overView, Action<ColliderSettings, bool> write)
+        Vector3 center, Quaternion orientation, Vector2 mouse, Vector2 windowSize, bool overView, Action<ColliderSettings, bool> write, Action? undo = null)
     {
         var gizmo = new ColliderGizmo(_viewCamera, windowSize, shape, center, orientation, pose.Rotation, _colliderMode);
         var ray = _viewCamera.ScreenPointToRay(mouse, windowSize);
         var hover = overView ? gizmo.Pick(ray, 8 * Scale) : null;
         if (_colliderEdit is null && hover is { } handle && ImGui.IsMouseClicked(ImGuiMouseButton.Left)
             && gizmo.BeginDrag(handle, ray) is { } drag)
-            _colliderEdit = new(node.Id, part, settings, pose.Scale, pose.Rotation, drag);
+            _colliderEdit = new(node.Id, part, settings, pose.Scale, pose.Rotation, drag, undo);
 
         if (_colliderEdit is { } edit && edit.Part == part && edit.Drag.TryDelta(ray, out var delta))
         {
@@ -100,6 +101,16 @@ internal sealed partial class EditorApp
         }
         gizmo.Draw(_colliderEdit?.Drag.Handle ?? hover);
         return _colliderEdit is not null;
+    }
+
+    /// <summary>Esc ends the drag of a collider, hitbox, ragdoll, outline, spline or cable handle and takes back what it changed.</summary>
+    private void CancelHandleDrag()
+    {
+        if (!ImGui.IsKeyPressed(ImGuiKey.Escape, repeat: false)) return;
+        if (_colliderEdit is { Changed: true, Undo: { } undo }) undo();
+        else _cancelEdit |= _colliderEdit?.Changed == true || _collider2DEdit?.Changed == true || _outlineDrag?.Changed == true
+            || _splineDrag?.Changed == true || _cableDrag?.Changed == true;
+        DropHandles();
     }
 
     /// <summary>The outline of a mesh collider, or null without a mesh and while a mesh is being split.</summary>

@@ -51,6 +51,8 @@ internal sealed partial class EditorApp
             _collider2DEdit = null;
         if (!Editing || !ImGui.IsMouseDown(ImGuiMouseButton.Left) || single?.Id != _outlineDrag?.Node || _outlineTool != _outlineDrag?.Component) _outlineDrag = null;
 
+        CancelHandleDrag();
+
         var colliderMode = HasCollider(single) && _showColliderHandles && _transformDrag is null;
         var hitboxMode = Editing && HasHitboxes(single) && _showHitboxHandles && !colliderMode && _transformDrag is null;
         var ragdollMode = Editing && _showRagdollHandles && HasRagdoll(single) && !colliderMode && !hitboxMode && _transformDrag is null;

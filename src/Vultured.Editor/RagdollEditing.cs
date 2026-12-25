@@ -405,8 +405,9 @@ internal sealed partial class EditorApp
             var settings = chosen.Collider;
             var shape = Physics.ColliderGeometry.Shape(node, settings, new(scale), static _ => null, Physics.ConvexDecomposition.Cached);
             var placed = RagdollGizmo.Place(chosen, at, scale);
+            var key = node.Components!.CharacterRagdoll!.Profile;
             captured = DrawColliderHandles(node, part, settings, shape, (new(scale), at.Rotation), placed.Center, placed.Rotation, mouse, windowSize, overView,
-                (edited, _) => _ragdollDrafts.Set(node.Components!.CharacterRagdoll!.Profile, profile.With(chosen.With(edited))));
+                (edited, _) => _ragdollDrafts.Set(key, profile.With(chosen.With(edited))), () => _ragdollDrafts.Set(key, profile));
         }
         if (captured || !overView || !ImGui.IsMouseClicked(ImGuiMouseButton.Left)) return captured;
         var ray = _viewCamera.ScreenPointToRay(mouse, windowSize);

@@ -19,7 +19,7 @@ internal sealed partial class EditorApp
     private readonly List<DebugLine2D> _collider2DLines = [];
 
     /// <summary>Ends the drags of handles and the tile stroke in the scene view, which hold values of the scene as it was.</summary>
-    private void DropHandles() => (_colliderEdit, _collider2DEdit, _outlineDrag, _tileStroke) = (null, null, null, null);
+    private void DropHandles() => (_colliderEdit, _collider2DEdit, _outlineDrag, _splineDrag, _cableDrag, _tileStroke) = (null, null, null, null, null, null);
 
     private static bool HasCollider(Node? node) => node?.Components is { Body: not null } or { Colliders: not null } or { RigidBody2D: not null };
 
@@ -172,11 +172,6 @@ internal sealed partial class EditorApp
             if (!removing) _collider2DEdit = new(node.Id, hit.Collider, hit.Handle, start - hit.Handle.Position, settings);
             else if (Collider2DEditing.Remove(settings.Colliders[hit.Collider], hit.Handle.Index) is { } fewer) SetCollider(hit.Collider, fewer, merge: false);
             else Report("The collider needs all of its points.");
-        }
-        if (_collider2DEdit is { } held && ImGui.IsKeyPressed(ImGuiKey.Escape, repeat: false))
-        {
-            _cancelEdit |= held.Changed;
-            _collider2DEdit = null;
         }
         if (_collider2DEdit is { } edit && pointer is { } target)
         {
