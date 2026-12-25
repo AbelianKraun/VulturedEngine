@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using Vultured.Splines;
 using ImGuiNET;
 
@@ -9,8 +10,7 @@ internal sealed partial class EditorApp
     private sealed record Marquee(Vector2 Start, SelectionMode Mode);
     private Marquee? _marquee;
     private bool _grid = true;
-    private PathSettings? _previewPath;
-    private Spline? _previewCurve;
+    private readonly ConditionalWeakTable<PathSettings, Spline> _previewCurves = [];
 
     private void DrawSceneImage(Vector2 min, Vector2 size, bool overView)
     {
@@ -195,12 +195,7 @@ internal sealed partial class EditorApp
     private void DrawSpline(Node node)
     {
         if (node.Components?.Path is not { } settings) return;
-        if (!ReferenceEquals(_previewPath, settings))
-        {
-            _previewPath = settings;
-            _previewCurve = ScenePaths.Curve(settings);
-        }
-        var curve = _previewCurve!;
+        var curve = PreviewCurve(settings);
         var matrix = node.WorldMatrix;
         var count = Math.Clamp(curve.SegmentCount * 12, 12, 512);
         var previous = Vector3.Transform(curve.GetPosition(0), matrix);
@@ -213,6 +208,9 @@ internal sealed partial class EditorApp
         foreach (var point in settings.Points)
             DebugDraw.Point(Vector3.Transform(point.Position, matrix), size: 0.12f, color: Accent);
     }
+
+    /// <summary>The curve of a path, kept as long as its settings are.</summary>
+    private Spline PreviewCurve(PathSettings settings) => _previewCurves.GetValue(settings, static path => ScenePaths.Curve(path));
 
     private readonly List<GridSegment> _gridSegments = [];
 

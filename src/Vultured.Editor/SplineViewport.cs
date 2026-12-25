@@ -54,7 +54,7 @@ internal sealed partial class EditorApp
             Stem(place, place + axis * reach, color);
             Handle(handle, _splinePoint, place + axis * reach, color, 5);
         }
-        var frame = _previewCurve is { } curve && ReferenceEquals(_previewPath, path) ? curve.GetFrame(_splinePoint) : ScenePaths.Curve(path).GetFrame(_splinePoint);
+        var frame = PreviewCurve(path).GetFrame(_splinePoint);
         var side = Vector3.Transform(point.Position + frame.Right * path.Width * 0.5f * point.Scale, world);
         Stem(place, side, CableColor);
         Handle(SplineHandle.Edge, _splinePoint, side, CableColor, 5);
@@ -129,7 +129,7 @@ internal sealed partial class EditorApp
                 var facing = Vector3.Cross(axis, Vector3.Cross(ray.Direction, axis));
                 return Plane(at, facing) is { } hit ? at + axis * Vector3.Dot(hit - at, axis) : null;
             }
-            if (handle == SplineHandle.Edge) return Plane(middle, Vector3.TransformNormal(ScenePaths.Curve(path).GetTangent(_splinePoint), world));
+            if (handle == SplineHandle.Edge) return Plane(middle, Vector3.TransformNormal(PreviewCurve(path).GetTangent(_splinePoint), world));
             // The ground before the spline shaped it, or the point would never leave the height it levels the terrain to.
             if (handle == SplineHandle.Point && Renderer.Terrain?.Heightfield.Under(node.Id) is { } ground
                 && ground.Raycast(ray.Origin, ray.Direction, _viewCamera.Far, out var distance, throughHoles: true)) return ray.GetPoint(distance);
@@ -150,7 +150,7 @@ internal sealed partial class EditorApp
             if (drag.Handle == SplineHandle.Edge)
             {
                 // The handle stands at the side, so its distance is half the width there and its height over the point the roll.
-                var tangent = ScenePaths.Curve(path).GetTangent(drag.Point);
+                var tangent = PreviewCurve(path).GetTangent(drag.Point);
                 var right = Vector3.Cross(tangent, Vector3.UnitY);
                 var offset = Vector3.Transform(now, inverse) - start.Position;
                 if (right.LengthSquared() < 1e-6f) return start with { Scale = Math.Clamp(offset.Length() * 2 / path.Width, 0.05f, 100) };
@@ -172,7 +172,7 @@ internal sealed partial class EditorApp
 
         Vector3? NearCurve()
         {
-            var curve = ScenePaths.Curve(path);
+            var curve = PreviewCurve(path);
             var steps = Math.Clamp(curve.SegmentCount * 24, 24, 1024);
             var best = 12 * Scale;
             Vector3? nearest = null;
