@@ -65,7 +65,7 @@ internal static class GameTestRunner
         (GameTestCase[] Tests, byte[] Assembly)? found = null)
     {
         if (options.TimeLimit is { } limit && (!double.IsFinite(limit) || limit is <= 0 or > 86400))
-            throw new ArgumentException("The time limit must be from 0 to 86400 seconds.");
+            throw new ArgumentException("The time limit must be above 0 and up to 86400 seconds.");
         var (all, assembly) = found ?? await Discover(workspace, token);
         if (all.Length == 0) throw new ArgumentException($"The project has no tests. Add a class that derives from {nameof(GameTest)} to its {ScriptSources.TestRoot} folder.");
         var tests = Select(all, workspace.Settings.StartupScene, options);

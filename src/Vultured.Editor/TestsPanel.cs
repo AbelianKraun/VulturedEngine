@@ -33,6 +33,8 @@ internal sealed partial class EditorApp
         var found = await GameTestRunner.Discover(_project, token);
         _tests = found.Tests;
         if (found.Tests.Length == 0) return;
+        if (names is not null && Array.Find(names, name => found.Tests.All(test => test.Name != name)) is { } gone)
+            throw new InvalidOperationException($"The project no longer has the test {gone}.");
         var options = new GameTestOptions(Names: names, Update: update);
         foreach (var test in GameTestRunner.Select(found.Tests, _project.Settings.StartupScene, options)) _testQueue[test.Name] = true;
         var report = await GameTestRunner.Run(_project, options, token, result =>
@@ -93,13 +95,18 @@ internal sealed partial class EditorApp
             DrawTestToolbar();
             ImGui.Separator();
             var tests = _tests ?? [];
-            if (_testError.Length > 0) {
-                ImGui.PushStyleColor(ImGuiCol.Text, Error);
-                EditorWidgets.WrappedText(_testError);
-                ImGui.PopStyleColor();
+            if (_testError.Length > 0)
+            {
+                // The errors of a compiler can be long, and must not push the tests out of the panel.
+                var room = ImGui.GetContentRegionAvail();
+                var height = tests.Length == 0 ? 0 : MathF.Min(ImGui.CalcTextSize(_testError, false, room.X).Y + ImGui.GetStyle().ItemSpacing.Y, room.Y * .4f);
+                if (ImGui.BeginChild("##testError", new(0, height))) EditorWidgets.ErrorText(_testError);
+                ImGui.EndChild();
             }
-            else if (tests.Length == 0)
-                EditorWidgets.EmptyState(_testJob is not null ? "Looking for tests…" : $"No tests yet. Add a class that derives from GameTest to the {ScriptSources.TestRoot} folder of the project.");
+            if (tests.Length == 0)
+            {
+                if (_testError.Length == 0) EditorWidgets.EmptyState(_testJob is not null ? "Looking for tests…" : $"No tests yet. Add a class that derives from GameTest to the {ScriptSources.TestRoot} folder of the project.");
+            }
             else
             {
                 var width = ImGui.GetContentRegionAvail().X;
@@ -129,7 +136,7 @@ internal sealed partial class EditorApp
         {
             if (EditorWidgets.Toolbar(EditorIcon.Play, "Run all", enabled: _tests is { Length: > 0 })) RunTests(null);
             ImGui.SameLine();
-            if (EditorWidgets.Toolbar(EditorIcon.SkipForward, "Run selected", enabled: _selectedTest is not null)) RunTests([_selectedTest!]);
+            if (EditorWidgets.Toolbar(EditorIcon.SkipForward, "Run selected", enabled: _tests?.Any(test => test.Name == _selectedTest) == true)) RunTests([_selectedTest!]);
         }
         else if (EditorWidgets.Toolbar(EditorIcon.Square, "Stop")) _testCancel?.Cancel();
         ImGui.SameLine();
@@ -166,7 +173,7 @@ internal sealed partial class EditorApp
     {
         if (_testResults.GetValueOrDefault(test.Name) is not { } result)
         {
-            EditorWidgets.ColoredText(Muted, $"Not run yet. Starts in {GameTestRunner.SceneOf(_project, test)}.");
+            EditorWidgets.ColoredText(Muted, $"Not run yet. Starts in {test.Scene ?? _projectHeader.StartupScene}.");
             return;
         }
         EditorWidgets.ColoredText(result.Passed ? EditorPalette.Green : Error,
