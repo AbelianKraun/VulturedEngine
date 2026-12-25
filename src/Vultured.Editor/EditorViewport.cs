@@ -219,7 +219,7 @@ internal sealed partial class EditorApp
     {
         var minor = new Vector4(0.25f, 0.38f, 0.46f, 0.37f);
         var major = new Vector4(0.35f, 0.54f, 0.65f, 0.56f);
-        SceneGrid.Build(_viewCamera.Position, _viewPivot, _preferences.SnapMove, _gridSegments);
+        SceneGrid.Build(SceneGrid.Eye(_viewCamera, _viewPivot), _viewPivot, _preferences.SnapMove, _gridSegments);
         foreach (var segment in _gridSegments)
         {
             var color = segment.Major ? major : minor;

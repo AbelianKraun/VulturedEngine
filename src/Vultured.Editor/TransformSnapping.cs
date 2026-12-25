@@ -103,6 +103,13 @@ internal static class SceneGrid
         return step * MathF.Pow(10, MathF.Max(0, decades));
     }
 
+    /// <summary>
+    /// Where the grid takes the camera to be. An orthographic view shows the same from any height, so it counts as standing
+    /// over its pivot at a height where the lines cover what it shows.
+    /// </summary>
+    public static Vector3 Eye(Camera camera, Vector3 pivot) =>
+        camera.Projection == ProjectionMode.Orthographic ? pivot with { Y = 5 * camera.OrthographicSize } : camera.Position;
+
     public static void Build(Vector3 camera, Vector3 pivot, float step, List<GridSegment> segments)
     {
         segments.Clear();

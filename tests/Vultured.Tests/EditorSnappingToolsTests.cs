@@ -114,6 +114,28 @@ public sealed class EditorSnappingToolsTests
         Assert.Contains(segments, segment => !segment.Major);
     }
 
+    [Theory]
+    [InlineData(2.1f, 1)]
+    [InlineData(19.9f, 1)]
+    [InlineData(20.1f, 10)]
+    [InlineData(199, 10)]
+    public void The_grid_covers_an_orthographic_view_and_changes_step_as_it_zooms(float halfHeight, float spacing)
+    {
+        var camera = new Camera();
+        var pivot = new Vector3(70, 0, -30);
+        SceneViewPose.Align(camera, Vector3.UnitY, pivot);
+        camera.OrthographicSize = halfHeight;
+        var segments = new List<GridSegment>();
+
+        SceneGrid.Build(SceneGrid.Eye(camera, pivot), pivot, 1, segments);
+
+        Assert.Equal(spacing, SceneGrid.Spacing(1, SceneGrid.Eye(camera, pivot).Y));
+        // Lines reach the top and the bottom of the view, still well visible, and several of them cross it.
+        foreach (var edge in new[] { pivot.Z - halfHeight, pivot.Z + halfHeight })
+            Assert.Contains(segments, segment => segment.Alpha > 0.5f && MathF.Min(segment.From.Z, segment.To.Z) <= edge && MathF.Max(segment.From.Z, segment.To.Z) >= edge);
+        Assert.InRange(2 * halfHeight / spacing, 4, 40);
+    }
+
     [Fact]
     public void Rect_fits_the_plane_facing_the_camera_and_a_corner_drag_keeps_the_opposite_corner()
     {
