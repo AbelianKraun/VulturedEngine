@@ -111,14 +111,17 @@ internal sealed partial class EditorApp
     /// <summary>One transform field. A drag changes every node by the same amount, and a typed number becomes the value on every node.</summary>
     private void DrawTransformField(IReadOnlyList<Node> nodes, TransformPart part, string label, float speed, string verb)
     {
-        var value = TransformEditing.Read(nodes[0], part);
         var start = ImGui.GetCursorScreenPos();
         var width = ImGui.GetContentRegionAvail().X;
         ImGui.PushID(label);
+        var field = ImGui.GetID("angles");
+        var before = part == TransformPart.Rotation ? EditorWidgets.ShownEuler(field, nodes[0].Transform.Rotation) : TransformEditing.Read(nodes[0], part);
+        var value = before;
         var changed = EditorWidgets.DragFloat3(label, ref value, speed);
+        if (changed && part == TransformPart.Rotation) EditorWidgets.KeepEuler(field, value);
         var mixed = TransformEditing.Mixed(nodes, part);
         EditorWidgets.MarkMixed(mixed, 3);
-        DragEdit(part.ToString(), changed, () => TransformEditing.Change(nodes, part, value, typed: ImGui.GetIO().WantTextInput), nodes,
+        DragEdit(part.ToString(), changed, () => TransformEditing.Change(nodes, part, value, typed: ImGui.GetIO().WantTextInput, before), nodes,
             $"{verb} {MixedValues.Subject(nodes)}");
         MarkOverride(start, nodes, part.ToString().ToLowerInvariant());
         if (BeginFieldMenu(start, width))

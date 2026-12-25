@@ -227,10 +227,33 @@ internal static partial class EditorWidgets
     /// <summary>A rotation shown as Euler angles in degrees (X pitch, Y yaw, Z roll), edited without exposing the quaternion.</summary>
     internal static bool RotationField(string label, ref Quaternion rotation)
     {
-        var degrees = EulerDegrees(rotation);
+        var field = ImGui.GetID(label);
+        var degrees = ShownEuler(field, rotation);
         if (!DragFloat3(label, ref degrees, 0.5f)) return false;
+        KeepEuler(field, degrees);
         rotation = FromEulerDegrees(degrees);
         return true;
+    }
+
+    /// <summary>The angles last written in each rotation field. A quaternion only gives back a pitch from -90 to 90.</summary>
+    private static readonly Dictionary<uint, Vector3> _writtenEuler = [];
+
+    /// <summary>The angles to show in a field: those written there while they still make the rotation, or else its own.</summary>
+    internal static Vector3 ShownEuler(uint field, Quaternion rotation)
+    {
+        if (!_writtenEuler.TryGetValue(field, out var written)) return EulerDegrees(rotation);
+        if (MakesRotation(written, rotation)) return written;
+        _writtenEuler.Remove(field);
+        return EulerDegrees(rotation);
+    }
+
+    internal static void KeepEuler(uint field, Vector3 degrees) => _writtenEuler[field] = degrees;
+
+    internal static bool MakesRotation(Vector3 degrees, Quaternion rotation)
+    {
+        var made = FromEulerDegrees(degrees);
+        // Some 0.0005 degrees. A quaternion and its negative are the same rotation.
+        return MathF.Min((made - rotation).Length(), (made + rotation).Length()) < 4e-6f;
     }
 
     internal static Vector3 EulerDegrees(Quaternion q)

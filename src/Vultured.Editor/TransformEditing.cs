@@ -39,15 +39,17 @@ internal static class TransformEditing
     /// Applies what the user did to the first node's field. A drag moves, turns or scales every node by the same amount; a
     /// typed number becomes the value of that axis on every node.
     /// </summary>
-    public static void Change(IReadOnlyList<Node> nodes, TransformPart part, Vector3 value, bool typed)
+    /// <param name="before">What the field showed, which for a rotation can be other angles than <see cref="Read"/> gives.</param>
+    public static void Change(IReadOnlyList<Node> nodes, TransformPart part, Vector3 value, bool typed, Vector3? before = null)
     {
         if (!float.IsFinite(value.LengthSquared())) throw new ArgumentException($"{part} needs finite numbers.");
-        var shown = Read(nodes[0], part);
+        var shown = before ?? Read(nodes[0], part);
         var turn = part == TransformPart.Rotation
             ? Quaternion.Conjugate(nodes[0].Transform.Rotation) * EditorWidgets.FromEulerDegrees(value) : Quaternion.Identity;
         foreach (var node in nodes)
         {
-            var next = MixedValues.Shift(Read(node, part), shown, value, typed || nodes.Count == 1);
+            var own = part == TransformPart.Rotation && EditorWidgets.MakesRotation(shown, node.Transform.Rotation) ? shown : Read(node, part);
+            var next = MixedValues.Shift(own, shown, value, typed || nodes.Count == 1);
             switch (part)
             {
                 case TransformPart.Position: node.Transform.Position = next; break;
