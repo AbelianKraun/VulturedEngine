@@ -98,6 +98,8 @@ internal sealed partial class EditorApp
                 var resized = new LandscapeEditing(_assets).Resize(current, samples, size, _keepGround);
                 new LandscapeEditing(_assets).Validate(resized);
                 SetTerrain("Resize terrain", resized);
+                // The open form still holds the former size.
+                _terrainEdit?.Revert();
                 (_resizeSamples, _resizeSize) = (0, 0);
             });
             ImGui.TreePop();
