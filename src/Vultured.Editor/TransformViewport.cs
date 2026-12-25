@@ -35,8 +35,13 @@ internal sealed partial class EditorApp
         public (int A, int B) Side { get; init; }
         /// <summary>From where the pointer took the handle to the handle.</summary>
         public Vector2 Grab { get; init; }
-        /// <summary>Whether the pointer left the spot it pressed. Until then the 2D mode takes the press for a click.</summary>
+        /// <summary>The component icon under the pointer when it pressed.</summary>
+        public Guid? Icon { get; init; }
+        /// <summary>Whether the pointer left the spot it pressed. Until then a handle that <see cref="WaitsToMove"/> does nothing.</summary>
         public bool Moved { get; set; }
+        /// <summary>Whether the handle covers objects that a click means to select, or a plane whose snapping would move the selection on the press.</summary>
+        public bool WaitsToMove => Inside || Pick.Handle == GizmoHandle.Plane;
+        public bool Inside => Pick is { Handle: GizmoHandle.Rect, RectA: 0, RectB: 0 };
         public Vector3? PreviousRadial { get; set; }
         public float Angle { get; set; }
         public float LastAmount { get; set; }
@@ -55,7 +60,7 @@ internal sealed partial class EditorApp
     /// <summary>Increment snapping: always on from the Snap popup, or while Ctrl is held without Shift (Ctrl+Shift snaps to surfaces).</summary>
     private bool SnapIncrements => _snapTransforms || ImGui.GetIO() is { KeyCtrl: true, KeyShift: false };
 
-    private void DrawTransformGizmo(Node[] selected, Node active, Vector2 viewportOrigin, Vector2 size, bool canStart, ImDrawListPtr draw)
+    private void DrawTransformGizmo(Node[] selected, Node active, Vector2 viewportOrigin, Vector2 size, bool canStart, ImDrawListPtr draw, Guid? icon)
     {
         var roots = EditorSelection.Roots(selected, _selection.Ids).ToArray();
         var mouse = ImGui.GetIO().MousePos - viewportOrigin;
@@ -95,7 +100,7 @@ internal sealed partial class EditorApp
         draw.AddCircle(viewportOrigin + mouse, 4 * Scale, Color(Vector4.One));
         if (ImGui.IsMouseClicked(ImGuiMouseButton.Left))
             Try(() => StartTransformDrag(pick, roots, active, pick.Handle == GizmoHandle.Ring && flat is not null ? roots[0].WorldMatrix.Translation : pivot,
-                rotation, length, mouse, size, rect, sprite: flat));
+                rotation, length, mouse, size, rect, sprite: flat, icon: icon));
 
         bool Held(GizmoHandle handle, Vector3 axis) =>
             dragging is { } held && held.Handle == handle && Vector3.Dot(held.Axis, axis) > 0.999f;
@@ -278,7 +283,7 @@ internal sealed partial class EditorApp
     private static IEnumerable<Node> Subtree(Node node) => [node, .. node.Children.SelectMany(Subtree)];
 
     private void StartTransformDrag(GizmoPick pick, Node[] roots, Node active, Vector3 pivot, Quaternion rotation, float length,
-        Vector2 mouse, Vector2 size, GizmoRect? rect, Vector3? grabbed = null, (Vector2 Min, Vector2 Size)? sprite = null)
+        Vector2 mouse, Vector2 size, GizmoRect? rect, Vector3? grabbed = null, (Vector2 Min, Vector2 Size)? sprite = null, Guid? icon = null)
     {
         var ray = _viewCamera.ScreenPointToRay(mouse, size);
         var start = grabbed ?? pivot;
@@ -308,7 +313,7 @@ internal sealed partial class EditorApp
             LiveBefore = _play is null ? null : [.. targets.Select(LiveEditing.Save)],
             Linear = pick.Handle == GizmoHandle.Axis ? ColliderGizmoDrag.Start(ColliderGizmoHandle.MoveX, pivot, pick.Axis, ray) : null,
             Rect = rect ?? default,
-            Sprite = gesture, Side = side, Grab = grab,
+            Sprite = gesture, Side = side, Grab = grab, Icon = icon,
             PreviousRadial = pick.Handle == GizmoHandle.Ring ? RotationRadial(pivot, pick.Axis, mouse, size) : null,
         };
 
@@ -358,14 +363,14 @@ internal sealed partial class EditorApp
 
         var mouse = ImGui.GetIO().MousePos - origin;
         var ray = _viewCamera.ScreenPointToRay(mouse, size);
-        if (View2D)
+        if (View2D || drag.WaitsToMove)
         {
             drag.Moved |= Vector2.Distance(mouse, drag.Mouse) > 2 * Scale;
             if (!drag.Moved)
             {
                 if (ImGui.IsMouseDown(ImGuiMouseButton.Left)) return;
                 _transformDrag = null;
-                if (drag.Pick is { Handle: GizmoHandle.Rect, RectA: 0, RectB: 0 } or { Handle: GizmoHandle.Pivot }) SelectAt(mouse, size, null, SelectionMode.Replace);
+                if (drag.Inside || drag.Pick.Handle == GizmoHandle.Pivot) SelectAt(mouse, size, drag.Icon, MouseSelectionMode());
                 return;
             }
         }

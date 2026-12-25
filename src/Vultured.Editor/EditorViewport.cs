@@ -91,7 +91,7 @@ internal sealed partial class EditorApp
         var splineCaptured = Editing && single?.Components?.Path is not null && _transformDrag is null && !colliderCaptured && !cableCaptured
             && DrawSplineHandles(single, draw, min, size, localMouse, canGrab);
         if (active is not null && !cableCaptured && !splineCaptured && !colliderMode && !hitboxMode && !ragdollMode && !anchorMode && !outlineMode && _transformTool != TransformTool.View)
-            DrawTransformGizmo(selected, active, min, size, canGrab, draw);
+            DrawTransformGizmo(selected, active, min, size, canGrab, draw, iconHit);
 
         if (CanInspect && !painting && !colliderCaptured && !outlineCaptured && !cableCaptured && !splineCaptured && _transformDrag is null)
             UpdateViewportSelection(draw, min, max, size, mouse, overView, iconHit);
