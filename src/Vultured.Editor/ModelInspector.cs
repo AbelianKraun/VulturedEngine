@@ -245,7 +245,7 @@ internal sealed partial class EditorApp
         return settings;
     }
 
-    private static ModelImportSettings DrawModelClips(ModelImportSettings settings, ModelReport? report)
+    private ModelImportSettings DrawModelClips(ModelImportSettings settings, ModelReport? report)
     {
         var sources = report?.SourceClips ?? [];
         if (sources.Length == 0 && settings.Clips is null) return settings;
@@ -270,7 +270,7 @@ internal sealed partial class EditorApp
             {
                 var clip = clips[index];
                 var name = clip.Name;
-                if (EditorWidgets.InputText("Name", ref name, 128) && !string.IsNullOrWhiteSpace(name) && clips.All(other => other == clip || other.Name != name))
+                if (CommitText("Name", ref name) && NameFits("clip", name, clips.Select(other => other.Name)))
                     // A renamed clip still comes from the animation it had.
                     clip = clip with { Name = name, Source = clip.Source ?? clip.Name };
                 if (EditorWidgets.BeginCombo("Animation", clip.Source ?? clip.Name))

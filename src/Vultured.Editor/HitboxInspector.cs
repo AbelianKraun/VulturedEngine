@@ -144,7 +144,7 @@ internal sealed partial class EditorApp
     private HitboxSettings DrawHitbox(Node node, HitboxSettings hitbox, string[] bones, HitboxSettings[] all)
     {
         var name = hitbox.Name;
-        if (CommitText("Name", ref name) && !string.IsNullOrWhiteSpace(name) && all.All(other => other.Name != name.Trim())) hitbox = hitbox with { Name = name.Trim() };
+        if (CommitText("Name", ref name) && NameFits("hitbox", name.Trim(), all.Select(other => other.Name))) hitbox = hitbox with { Name = name.Trim() };
         var enabled = hitbox.Enabled;
         if (EditorWidgets.CheckProperty("Enabled", ref enabled)) hitbox = hitbox with { Enabled = enabled };
         var bone = hitbox.Bone.Length > 0 ? hitbox.Bone : null;
