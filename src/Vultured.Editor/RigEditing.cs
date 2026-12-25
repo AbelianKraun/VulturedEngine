@@ -337,7 +337,7 @@ internal static class RigEditing
     public static RigSprite2D SpriteOf(SpriteRigAsset rig, string part, string? sprite = null)
     {
         var found = rig.Parts[PartIndex(rig, part)];
-        var key = sprite ?? found.Sprite ?? throw new ArgumentException($"Part '{part}' shows no sprite at rest. Name one.");
+        var key = sprite is { Length: > 0 } ? sprite : found.Sprite ?? throw new ArgumentException($"Part '{part}' shows no sprite at rest. Name one.");
         return found.Sprites.FirstOrDefault(each => each.Key == key) ?? new RigSprite2D { Region = key };
     }
 

@@ -136,6 +136,16 @@ public sealed class SpriteRigEditorTests : IDisposable
     }
 
     [Fact]
+    public void A_mesh_for_a_part_that_shows_nothing_needs_the_name_of_an_image()
+    {
+        var rig = RigEditing.SetPart(Arm(), "Arm", part => part with { Sprite = null });
+        var (mask, sheet) = RigEditing.Image(_assets, "arm.png");
+        foreach (var none in new[] { null, "" })
+            Assert.Throws<ArgumentException>(() => RigEditing.GenerateMesh(rig, "Arm", none, mask, sheet, 12, 2, [], 0));
+        Assert.NotNull(Assert.Single(RigEditing.GenerateMesh(rig, "Arm", "arm", mask, sheet, 12, 2, [], 0).FindPart("Arm")!.Sprites).Mesh);
+    }
+
+    [Fact]
     public async Task The_part_tool_applies_the_bone_the_region_and_the_place_together()
     {
         _assets.WriteSpriteRig("arm.rig2d", Arm(), overwrite: false);
