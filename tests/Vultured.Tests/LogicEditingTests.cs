@@ -175,6 +175,31 @@ public sealed class LogicEditingTests : IDisposable
     }
 
     [Fact]
+    public void Taking_a_machine_out_of_a_state_takes_what_leads_into_it_along()
+    {
+        var graph = new StateMachineGraph
+        {
+            Machine = new()
+            {
+                States = [new("Alpha"), new("Beta") { Machine = new() { States = [new("Aim"), new("Reload")], Transitions = [new("Aim", "Reload")] } }],
+                Transitions = [new("Alpha", "Beta/Reload"), new("Alpha", "Beta")],
+            },
+        };
+        var plain = LogicGraphEditing.RemoveMachine(graph, "", "Beta");
+        plain.Validate();
+        Assert.Null(plain.Machine.States[1].Machine);
+        Assert.Equal("Beta", Assert.Single(plain.Machine.Transitions).To);
+    }
+
+    [Fact]
+    public void A_transition_moves_only_past_one_of_the_same_state()
+    {
+        var machine = new LogicMachine { States = [new("Alpha"), new("Beta")], Transitions = [new("Alpha", "Beta"), new("Beta", "Alpha"), new("Alpha", "Alpha")] };
+        Assert.Equal([(false, true), (false, false), (true, false)],
+            Enumerable.Range(0, 3).Select(number => (LogicGraphEditing.CanMove(machine, number, earlier: true), LogicGraphEditing.CanMove(machine, number, earlier: false))));
+    }
+
+    [Fact]
     public void An_open_file_undoes_by_gesture_and_takes_over_what_others_write()
     {
         _assets.WriteGraph("Guard.behaviourtree", Tree, overwrite: false);

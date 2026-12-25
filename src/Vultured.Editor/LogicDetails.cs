@@ -100,7 +100,7 @@ internal sealed partial class EditorApp
         {
             if (EditorWidgets.Action("Open machine")) ShowLogicMachine(LogicGraphEditing.Into(_logicPath, state.Name));
             ImGui.SameLine();
-            if (EditorWidgets.Action("Remove machine", EditorTone.Danger)) Edit(now => now with { Machine = null });
+            if (EditorWidgets.Action("Remove machine", EditorTone.Danger)) ChangeStates(now => LogicGraphEditing.RemoveMachine(now, path, state.Name));
         }
         DrawParts("When it begins", state.Enter, false, parts => Edit(now => now with { Enter = parts }));
         DrawParts("While it is active", state.Update, false, parts => Edit(now => now with { Update = parts }));
@@ -142,7 +142,9 @@ internal sealed partial class EditorApp
             if (EditorWidgets.CheckProperty("Also from the same state", ref self)) Edit(now => now with { ToSelf = self });
         }
         DrawParts("Conditions", transition.Conditions, true, parts => Edit(now => now with { Conditions = parts }));
-        if (EditorWidgets.IconButton(EditorIcon.ArrowUp, "Try this one earlier")) Move(earlier: true);
+        if (EditorWidgets.IconButton(EditorIcon.ChevronUp, "Move up: try it earlier", LogicGraphEditing.CanMove(machine, number, earlier: true))) Move(earlier: true);
+        ImGui.SameLine();
+        if (EditorWidgets.IconButton(EditorIcon.ChevronDown, "Move down: try it later", LogicGraphEditing.CanMove(machine, number, earlier: false))) Move(earlier: false);
         ImGui.SameLine();
         if (EditorWidgets.Action("Remove transition", EditorTone.Danger)) DeleteLogic();
         ImGui.PopID();

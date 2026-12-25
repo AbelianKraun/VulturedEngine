@@ -55,6 +55,17 @@ internal static class LogicGraphEditing
         });
     }
 
+    /// <summary>Takes the machine out of a state, with the transitions elsewhere that go into it.</summary>
+    public static StateMachineGraph RemoveMachine(StateMachineGraph graph, string path, string state)
+    {
+        var inner = Into(path, state) + "/";
+        graph = graph with
+        {
+            Machine = Map(graph.Machine, "", (place, machine) => machine with { Transitions = [.. machine.Transitions.Where(item => !Into(place, item.To).StartsWith(inner, StringComparison.Ordinal))] }),
+        };
+        return ChangeState(graph, path, state, item => item with { Machine = null });
+    }
+
     /// <exception cref="ArgumentException">The name is taken or cannot be one.</exception>
     public static StateMachineGraph RenameState(StateMachineGraph graph, string path, string state, string name)
     {
@@ -103,6 +114,10 @@ internal static class LogicGraphEditing
         (next[number], next[place]) = (next[place], next[number]);
         return With(graph, path, machine => machine with { Transitions = next });
     }
+
+    /// <summary>Whether another transition from the same state comes before or after this one.</summary>
+    public static bool CanMove(LogicMachine machine, int number, bool earlier) =>
+        (earlier ? machine.Transitions[..number] : machine.Transitions[(number + 1)..]).Any(item => item.From == machine.Transitions[number].From);
 
     /// <summary>The paths, below a machine, of the states a transition of it may go to.</summary>
     public static IEnumerable<string> Paths(LogicMachine machine, string path = "") => machine.States.SelectMany(state =>
