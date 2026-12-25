@@ -38,6 +38,7 @@ internal sealed partial class EditorApp
         EditorWidgets.Section(EditorIcon.Settings, "Model import");
         var edited = DrawModelSettings(draft, report);
         if (!ReferenceEquals(edited, draft)) _importDraft = _importDraft with { Model = edited };
+        DrawModelAvatar(key);
     }
 
     private static readonly ModelImportSettings _defaultModelImport = new();

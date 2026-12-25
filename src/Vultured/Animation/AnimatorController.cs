@@ -312,19 +312,22 @@ public sealed record AnimatorController
         }
     }
 
+    /// <summary>The clips it plays, with those of other models by the names they are shared by.</summary>
+    internal IEnumerable<string> Clips => Machines.SelectMany(static pair => AnimatorGraph.Of(pair.Machine).States).SelectMany(static state => Used(state.Settings)).Distinct();
+
+    private static string[] Used(AnimatorStateSettings state) => state.Clip is { } clip ? [clip] : [.. (state.Blend?.Points ?? []).Select(static point => point.Clip).Distinct()];
+
     /// <summary>The clips and bones it names that a model does not have.</summary>
-    internal IEnumerable<AnimatorControllerProblem> Missing(IReadOnlyCollection<string> clips, IReadOnlyCollection<string> bones)
+    /// <param name="shared">What is wrong with a clip of another model, or null when it plays.</param>
+    internal IEnumerable<AnimatorControllerProblem> Missing(IReadOnlyCollection<string> clips, IReadOnlyCollection<string> bones, Func<string, string?>? shared = null)
     {
         foreach (var layer in Layers)
             foreach (var bone in layer.Mask ?? [])
                 if (!bones.Contains(bone)) yield return new(layer.Name, $"The model has no bone '{bone}' for the mask.");
         foreach (var (layer, machine) in Machines)
             foreach (var state in AnimatorGraph.Of(machine).States)
-            {
-                string[] used = state.Settings.Clip is { } clip ? [clip] : [.. (state.Settings.Blend?.Points ?? []).Select(point => point.Clip).Distinct()];
-                foreach (var name in used)
-                    if (!clips.Contains(name)) yield return new($"{layer}/{state.Path}", $"The model has no clip '{name}'.");
-            }
+                foreach (var name in Used(state.Settings))
+                    if (!clips.Contains(name) && (AnimationLibrary.Split(name) is null ? $"The model has no clip '{name}'." : shared?.Invoke(name)) is { } problem) yield return new($"{layer}/{state.Path}", problem);
     }
 }
 

@@ -306,7 +306,8 @@ internal sealed partial class EditorApp
                     || name is "offset" or "deadZone" or "lookAhead" or "lookAheadLimit" or "lookAheadSmoothing" or "smoothing" && settings["targetNode"] is null
                     || name is "boundsMin" or "boundsMax" && settings["confine"]?.GetValue<bool>() != true);
             case "animator":
-                return !(name is "clipIndex" or "blendSpace" or "blendSpaces" or "startTime" or "loop" && settings["controller"] is not null
+                // The choice of a clip is drawn once, for both ways to name it.
+                return name != "clip" && !(name is "clipIndex" or "blendSpace" or "blendSpaces" or "startTime" or "loop" && settings["controller"] is not null
                     || name == "clipIndex" && settings["blendSpace"] is not null
                     || name is "rootMotionVertical" or "rootBone" && settings["rootMotion"]?.GetValue<string>() == nameof(RootMotionMode.Off)
                     || name is "rootMotionVertical" && settings["rootMotion"]?.GetValue<string>() == nameof(RootMotionMode.Character));

@@ -255,6 +255,6 @@ internal static class AnimatorControllerProblems
         // A model that is missing or does not import has its own entry.
         try { read = assets.Read(model); }
         catch (Exception error) when (error is not OutOfMemoryException) { return []; }
-        return controller.Missing([.. read.Animations.Select(clip => clip.Name)], [.. read.Nodes.Select(node => node.Name)]);
+        return controller.Missing([.. read.Animations.Select(clip => clip.Name)], [.. read.Nodes.Select(node => node.Name)], name => assets.SharedClipProblem(name, read));
     }
 }

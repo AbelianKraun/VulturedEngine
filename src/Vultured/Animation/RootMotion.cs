@@ -51,7 +51,7 @@ internal sealed class RootTrack
     private readonly Quaternion _restRotation;
     private readonly bool _vertical;
 
-    public RootTrack(AnimationRig rig, int bone, IReadOnlyList<AnimationClip> clips, bool vertical)
+    public RootTrack(AnimationRig rig, int bone, bool vertical)
     {
         Bone = bone;
         _vertical = vertical;
@@ -60,19 +60,25 @@ internal sealed class RootTrack
         _toModel = rig.ParentRest(bone);
         if (!Matrix4x4.Invert(_toModel, out _fromModel) || !Matrix4x4.Decompose(_toModel, out _, out _parentRotation, out _))
             throw new ArgumentException($"Root bone '{rig.Names[bone]}' has a parent with a zero or skewed scale.");
-        foreach (var clip in clips)
-        {
-            var channels = clip.Channels.Where(channel => channel.TargetNode == bone && channel.Times.Length > 0).ToArray();
-            var translation = channels.OfType<VectorChannel>().FirstOrDefault(channel => channel.Path == AnimationPath.Translation);
-            var rotation = channels.OfType<RotationChannel>().FirstOrDefault();
-            if (translation is not null || rotation is not null) _channels[clip] = (translation, rotation);
-        }
     }
 
     public int Bone { get; }
     public bool Vertical => _vertical;
 
-    public bool Animates(AnimationClip clip) => _channels.ContainsKey(clip);
+    public bool Animates(AnimationClip clip) => Channels(clip) is not (null, null);
+
+    private (VectorChannel? Translation, RotationChannel? Rotation) Channels(AnimationClip clip)
+    {
+        if (_channels.TryGetValue(clip, out var known)) return known;
+        var (translation, rotation) = ((VectorChannel?)null, (RotationChannel?)null);
+        foreach (var channel in clip.Channels)
+        {
+            if (channel.TargetNode != Bone || channel.Times.Length == 0) continue;
+            if (channel is VectorChannel { Path: AnimationPath.Translation } moves) translation ??= moves;
+            rotation ??= channel as RotationChannel;
+        }
+        return _channels[clip] = (translation, rotation);
+    }
 
     /// <summary>The motion from <paramref name="from"/> to <paramref name="to"/> seconds, past <paramref name="loops"/> ends of the clip.</summary>
     public RootMotionDelta Between(AnimationClip clip, float from, float to, int loops, bool forward)
@@ -109,7 +115,7 @@ internal sealed class RootTrack
 
     private (Vector3 Position, Quaternion Rotation) Model(AnimationClip clip, float time)
     {
-        var (translation, rotation) = _channels[clip];
+        var (translation, rotation) = Channels(clip);
         return (Vector3.Transform(translation?.Sample(time) ?? _restPosition, _toModel),
             Quaternion.Normalize(_parentRotation * (rotation?.Sample(time) ?? _restRotation)));
     }

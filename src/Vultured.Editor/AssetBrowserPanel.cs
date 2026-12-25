@@ -456,6 +456,7 @@ internal sealed partial class EditorApp
         if (ProjectAssets.IsWeatherProfile(asset)) return EditorIcon.Droplets;
         if (ProjectAssets.IsFracture(asset)) return EditorIcon.Puzzle;
         if (ProjectAssets.IsRagdoll(asset)) return EditorIcon.Bone;
+        if (ProjectAssets.IsAvatar(asset)) return EditorIcon.PersonStanding;
         if (ProjectAssets.IsAnimatorController(asset)) return EditorIcon.GitBranch;
         if (ProjectAssets.IsGraph(asset)) return asset.EndsWith(BehaviourTreeGraph.Extension, StringComparison.OrdinalIgnoreCase) ? EditorIcon.GitBranch : EditorIcon.CircleDot;
         if (ProjectAssets.IsDialogue(asset)) return EditorIcon.MessageCircle;
@@ -846,6 +847,7 @@ internal sealed partial class EditorApp
         if (_surfaceTypeDraft is not null) DrawSurfaceType(key);
         if (_weatherProfileDraft is not null) DrawWeatherProfile(key);
         if (ProjectAssets.IsRagdoll(key)) DrawRagdollAsset(key);
+        if (ProjectAssets.IsAvatar(key)) DrawAvatarAsset(key);
         DrawStoryAsset(key);
         if (_importDraft is not { } settings) return;
         if (ProjectAssets.IsModel(key)) DrawModelAsset(key);
@@ -895,6 +897,7 @@ internal sealed partial class EditorApp
                     Srgb = _importDraft!.Srgb, Lossless = _importDraft.Lossless, NormalMap = _importDraft.NormalMap,
                     Filter = _importDraft.Filter, Wrap = _importDraft.Wrap, Mipmaps = _importDraft.Mipmaps, WebMaxSize = _importDraft.WebMaxSize,
                     Sprites = _importDraft.Sprites, Model = _importDraft.Model, Streaming = _importDraft.Streaming,
+                    Avatar = _importDraft.Avatar,
                 };
                 using (_project.Lock()) _assets.SetImportSettings(key, saved);
                 _importDraft = saved;

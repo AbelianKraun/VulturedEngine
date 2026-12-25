@@ -190,6 +190,13 @@ public sealed partial class AnimatorLayer
             if (_states[i].Space == space) _states[i].Space = null;
     }
 
+    /// <summary>Stops playing a clip that is being removed.</summary>
+    internal void Forget(int clip)
+    {
+        for (var i = 0; i < _count; i++)
+            if (_states[i].Clip == clip) _states[i].Clip = -1;
+    }
+
     private void Push(int clip, BlendSpace? space, float fade, bool sync)
     {
         Enter(clip, space, fade, sync);

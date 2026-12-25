@@ -366,6 +366,8 @@ internal sealed partial class BrowserSession : IDisposable
             scene.ResolveFracture = PackageFracture;
             scene.ResolveRagdoll = PackageRagdoll;
             scene.ResolveAnimatorController = _controllers ??= AnimatorController.Cached(_project.Open);
+            scene.ResolveAnimationModel = item.Renderer.Model;
+            scene.ResolveAvatar = PackageAvatar;
             WebGpuRenderer.LoadReflections(scene, key => _pack.Open(PlayerPackage.BakeEntry(key)));
             scene.SortingLayers = _sorting;
             item.App = new AppServices(scene, assets, item.Owned.Add, () => item.Scripts!, _audio, _canvas, _gui,
@@ -561,6 +563,12 @@ internal sealed partial class BrowserSession : IDisposable
     {
         using var reader = new StreamReader(_project.Open(key));
         return RagdollProfile.Parse(reader.ReadToEnd());
+    }
+
+    private HumanoidAvatar PackageAvatar(string key)
+    {
+        using var reader = new StreamReader(_project.Open(key));
+        return HumanoidAvatar.Parse(reader.ReadToEnd());
     }
 
     private WeatherProfile PackageWeatherProfile(string key)

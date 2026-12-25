@@ -14,7 +14,7 @@ An animator controller is a state machine for an [Animator](ANIMATION.md): state
 
 **States** play one of these:
 
-- a clip
+- a clip of the model, or one of another character such as `Models/Walks.glb#Walk`, see [Humanoid characters](HUMANOID.md)
 - a blend space over one or two parameters, as in [Blend spaces](ANIMATION.md#blend-spaces)
 - a state machine of its own, such as `Air` with `Rise`, `Fall` and `Land` in it
 - nothing, for a layer that shows only now and then
@@ -92,7 +92,7 @@ Choose a character at the top of the window, or select it in the Hierarchy. The 
 
 ## Problems
 
-The [Problems list](EDITOR.md) warns about a clip or a mask bone that the model lacks, a state that no transition leads to, and a transition that can never start. They do not block Play: a state with a missing clip shows the pose of the layers below. A component whose controller file is missing or cannot be read is an error.
+The [Problems list](EDITOR.md) warns about a clip or a mask bone that the model lacks, a clip of another character that cannot play on it, a state that no transition leads to, and a transition that can never start. They do not block Play: a state with a missing clip shows the pose of the layers below. A component whose controller file is missing or cannot be read is an error.
 
 ## From the command line
 

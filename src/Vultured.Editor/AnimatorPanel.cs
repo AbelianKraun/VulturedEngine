@@ -26,7 +26,7 @@ internal sealed partial class EditorApp
     // What is selected in the open machine: a state or an arrow.
     private string? _animatorState;
     private int? _animatorArrow;
-    private (string Model, string[] Clips, string[] Bones)? _animatorModel;
+    private (string Model, ImportedModel? Data, string[] Clips, string[] Bones)? _animatorModel;
     private (AnimatorController Controller, AnimatorControllerProblem[] Problems)? _animatorProblems;
     private Guid? _liveCharacter;
 

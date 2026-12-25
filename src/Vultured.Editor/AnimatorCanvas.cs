@@ -136,7 +136,7 @@ internal sealed partial class EditorApp
             if (ImGui.BeginMenu("Add clip", AnimatorClips.Length > 0))
             {
                 foreach (var clip in AnimatorClips)
-                    if (ImGui.MenuItem($"{clip}##{clip}")) AddState(new() { Name = clip.Replace('/', ' '), Clip = clip, Position = _animatorMenuAt });
+                    if (ImGui.MenuItem($"{clip}##{clip}")) AddState(new() { Name = (AnimationLibrary.Split(clip)?.Clip ?? clip).Replace('/', ' '), Clip = clip, Position = _animatorMenuAt });
                 ImGui.EndMenu();
             }
             if (ImGui.MenuItem("Add blend space")) AddBlendState(_animatorMenuAt);

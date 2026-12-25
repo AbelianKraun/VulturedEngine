@@ -311,6 +311,7 @@ internal sealed partial class EditorApp : Application
         SyncSceneViewState();
         SyncPrefabMode();
         Try(ShowAnimatorPreview);
+        Try(ShowAvatarPreview);
         PrepareViews();
     }
 

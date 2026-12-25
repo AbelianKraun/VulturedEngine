@@ -15,7 +15,7 @@ internal sealed partial class EditorApp
     private bool DrawAnimatorField(IReadOnlyList<Node> nodes, ComponentType type, string name, JsonObject settings)
     {
         var node = nodes[0];
-        if (name == "clipIndex") return DrawClipChoice(node, settings);
+        if (name == "clipIndex") return DrawClipChoice(nodes, type, settings);
         if (name == "updateRates")
         {
             DrawUpdateRates(settings, settings[name]?.Deserialize<AnimatorUpdateRate[]>(Workspace.Json) ?? []);
@@ -31,7 +31,7 @@ internal sealed partial class EditorApp
         if (name is not ("blendSpace" or "parameters" or "blendSpaces" or "layers" or "rootBone" or "constraints")) return false;
         var animator = settings.Deserialize<AnimatorSettings>(Workspace.Json)!;
         var instance = MatchesPreviewModel(node, settings) ? _graphics.InstanceFor(node) : null;
-        var clips = instance?.Clips.Select(clip => clip.Name).Distinct().ToArray() ?? [];
+        string[] clips = instance is null ? [] : [.. instance.Clips.Where((clip, index) => !instance.IsShared(index) && clip != ModelInstance.Removed).Select(clip => clip.Name).Distinct(), .. SharedClips(animator.Asset, instance.Data)];
         var bones = instance?.Bones.Where(bone => bone.Length > 0).Distinct().ToArray() ?? [];
         var spaces = animator.BlendSpaces ?? [];
         switch (name)

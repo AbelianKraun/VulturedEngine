@@ -95,8 +95,19 @@ public static class RagdollFit
         return parts;
     }
 
+    /// <summary>The way a character looks: across its hips and shoulders, and towards the toes of its feet.</summary>
+    internal static Vector3 Forward(ImportedModel model, AnimationRig rig, Dictionary<RagdollPart, int> parts)
+    {
+        if (parts.Count == 0) return Vector3.UnitZ;
+        var chosen = parts.ToDictionary(entry => entry.Value, entry => entry.Key);
+        var skin = Skin(model, rig);
+        var whole = skin.Values.SelectMany(static points => points).Concat(chosen.Keys.Select(rig.RestPosition)).Aggregate(Aabb.Empty, static (box, point) => box.Encapsulate(point));
+        var top = chosen.Keys.First(bone => Carrier(rig, chosen, bone) < 0);
+        return new Body(rig, chosen, Hand(rig, chosen, skin, top), MathF.Max(whole.Size.X, MathF.Max(whole.Size.Y, whole.Size.Z))).Forward;
+    }
+
     /// <summary>The vertices each bone moves most, in the space of the model at rest.</summary>
-    private static Dictionary<int, List<Vector3>> Skin(ImportedModel model, AnimationRig rig)
+    internal static Dictionary<int, List<Vector3>> Skin(ImportedModel model, AnimationRig rig)
     {
         var skin = new Dictionary<int, List<Vector3>>();
         for (var id = 0; id < model.Nodes.Count; id++)

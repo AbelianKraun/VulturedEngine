@@ -124,7 +124,7 @@ internal static class RagdollBones
     }
 
     /// <summary>"mixamorig:LeftForeArm", "Bip01 L Forearm" and "forearm_l" in small words.</summary>
-    private static List<string> Tokens(string name)
+    internal static List<string> Tokens(string name)
     {
         var tokens = new List<string>();
         var word = new StringBuilder();

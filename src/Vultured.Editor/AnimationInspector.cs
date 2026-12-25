@@ -20,18 +20,33 @@ internal sealed partial class EditorApp
     private bool _dopeSheet;
     private Vector2? _curveDragRange;
 
-    private bool DrawClipChoice(Node node, JsonObject settings)
+    private bool DrawClipChoice(IReadOnlyList<Node> nodes, ComponentType type, JsonObject settings)
     {
+        var node = nodes[0];
         if (!MatchesPreviewModel(node, settings) ||
             _graphics.InstanceFor(node) is not { } instance) return false;
         var index = settings["clipIndex"]!.GetValue<int>();
-        var caption = (uint)index < (uint)instance.Clips.Count ? instance.Clips[index].Name : "Bind pose";
+        var named = settings["clip"]?.GetValue<string>();
+        var caption = named ?? ((uint)index < (uint)instance.Clips.Count ? instance.Clips[index].Name : "Bind pose");
         if (!EditorWidgets.BeginCombo("Clip", caption)) return true;
-        if (EditorWidgets.SelectionRow("Bind pose", index == -1)) settings["clipIndex"] = -1;
+        if (EditorWidgets.SelectionRow("Bind pose", index == -1 && named is null)) Choose(-1, null);
         for (var i = 0; i < instance.Clips.Count; i++)
-            if (EditorWidgets.SelectionRow($"{instance.Clips[i].Name}##{i}", index == i)) settings["clipIndex"] = i;
+            if (!instance.IsShared(i) && instance.Clips[i] != ModelInstance.Removed && EditorWidgets.SelectionRow($"{instance.Clips[i].Name}##{i}", named is null ? index == i : named == instance.Clips[i].Name)) Choose(i, null);
+        foreach (var shared in SharedClips(settings["asset"]!.GetValue<string>(), instance.Data))
+            if (EditorWidgets.SelectionRow($"{shared}##{shared}", named == shared)) Choose(-1, shared);
         ImGui.EndCombo();
         return true;
+
+        // The general code writes one field of a card at a time. The name of a shared clip and the number of an own one exclude each other.
+        void Choose(int own, string? shared)
+        {
+            if (shared is null && named is null) settings["clipIndex"] = own;
+            else Try(() => Mutate($"Change the clip of {MixedValues.Subject(nodes)}", () =>
+            {
+                foreach (var each in nodes) type.Set(each, new() { ["clip"] = shared, ["clipIndex"] = own }, _assets);
+                _graphics.Bind(_editScene);
+            }, nodes: nodes));
+        }
     }
 
     private static bool MatchesPreviewModel(Node node, JsonObject settings) =>
@@ -42,6 +57,7 @@ internal sealed partial class EditorApp
     {
         ResetAnimationPreview();
         EndAnimatorPreview();
+        StopAvatarPreview();
     }
 
     private void ResetAnimationPreview()
@@ -74,11 +90,12 @@ internal sealed partial class EditorApp
         }
         var blends = settings["blendSpace"] is not null || settings["layers"] is not null;
         var choice = _previewChoice?.Clip;
-        if (blends && model is { Clips.Count: > 0 } && NameCombo("Preview", "Everything at the start time", ref choice, model.Clips.Select(item => item.Name)))
+        if (blends && model is { Clips.Count: > 0 } && NameCombo("Preview", "Everything at the start time", ref choice, model.Clips.Where(item => item != ModelInstance.Removed).Select(item => item.Name)))
             _previewChoice = choice is null ? null : (node.Id, choice);
         // A blend is shown as it starts; to scrub or mark one of its clips, pick that clip.
-        var index = !blends ? settings["clipIndex"]!.GetValue<int>()
-            : model?.Clips.ToList().FindIndex(item => item.Name == _previewChoice?.Clip) ?? -1;
+        var shown = blends ? _previewChoice?.Clip : settings["clip"]?.GetValue<string>();
+        var index = !blends && shown is null ? settings["clipIndex"]!.GetValue<int>()
+            : model?.Clips.ToList().FindIndex(item => item.Name == shown) ?? -1;
         if (model is not { } instance || (uint)index >= (uint)instance.Clips.Count)
         {
             ResetAnimationPreview();
@@ -143,7 +160,8 @@ internal sealed partial class EditorApp
         }
         ImGui.EndChild();
         instance.Sample(clip, _previewTime, loop: false);
-        DrawClipEvents(settings["asset"]!.GetValue<string>(), clip);
+        // The events of a shared clip are those of the model it comes from.
+        if (!instance.IsShared(index)) DrawClipEvents(settings["asset"]!.GetValue<string>(), clip);
     }
 
     private void DrawKeyframes(JsonObject settings, string name, string label, Keyframe[] keys)

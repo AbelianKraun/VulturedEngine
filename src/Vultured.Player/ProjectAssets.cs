@@ -28,6 +28,10 @@ internal sealed record AssetImportSettings(string? Source = null, bool? Srgb = n
 
     /// <summary>Animation events of a model's clips, by clip name.</summary>
     public Dictionary<string, AnimationMarker[]>? Events { get; init; }
+
+    /// <summary>The avatar (<c>.avatar</c>) by which a model's clips play on other characters and theirs on it. Null leaves it to the names of its bones.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Avatar { get; init; }
 }
 
 internal sealed partial class ProjectAssets
@@ -80,7 +84,7 @@ internal sealed partial class ProjectAssets
     public static bool IsModel(string key) => Importers.Find(key) is ModelImporter;
     public static bool IsVideo(string key) => Path.GetExtension(key).ToLowerInvariant() is ".mp4" or ".webm" or ".mov" or ".mkv";
     public static bool IsShader(string key) => Path.GetExtension(key).ToLowerInvariant() is ".glsl" or ".vert" or ".frag" or ".comp" or ".wgsl";
-    private static bool IsProjectAsset(string key) => CanImport(key) || IsMaterial(key) || IsPrefab(key) || IsPreset(key) || IsInputMap(key) || IsTileset(key) || IsSurfaceType(key) || IsWeatherProfile(key) || IsAnimatorController(key) || IsFracture(key) || IsRagdoll(key) || IsDialogue(key) || IsSubtitleTrack(key) || IsGraph(key);
+    private static bool IsProjectAsset(string key) => CanImport(key) || IsMaterial(key) || IsPrefab(key) || IsPreset(key) || IsInputMap(key) || IsTileset(key) || IsSurfaceType(key) || IsWeatherProfile(key) || IsAnimatorController(key) || IsFracture(key) || IsRagdoll(key) || IsAvatar(key) || IsDialogue(key) || IsSubtitleTrack(key) || IsGraph(key);
     public static bool CanImport(string key) => IsModel(key) || IsImage(key) || IsSkybox(key) || IsVideo(key) || IsShader(key)
         || IsAudio(key) || IsLightProfile(key) || IsFont(key) || IsStringTable(key) || Path.GetExtension(key).ToLowerInvariant() is ".raw";
 
@@ -767,6 +771,8 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
         scene.ResolveFracture = assets.ReadFracture;
         scene.ResolveRagdoll = assets.ReadRagdoll;
         scene.ResolveAnimatorController = _controllers;
+        scene.ResolveAnimationModel = ReadImported;
+        scene.ResolveAvatar = assets.ReadAvatar;
         foreach (var node in SceneEditing.Traverse(scene.Root))
         {
             if (node.MeshRenderer is { } renderer) (renderer.Mesh, renderer.Material) = (MeshOf(node), MaterialOf(node));

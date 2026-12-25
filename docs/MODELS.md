@@ -118,6 +118,10 @@ A `.ktx2` file with ETC1S or UASTC is also a texture asset of its own. A `.webp`
 
 Select a model in the scene and choose a **Material variant**. It is part of the material key of each Mesh Renderer (`glb:<file>#<path>~<variant>`), so scenes, prefabs and save games keep it. Parts that show another material stay as they are.
 
+## People
+
+A model with the bones of a person plays the clips of every other one, and they play its clips. **Avatar** in the import settings says which bones those are when their names do not. See [Humanoid characters](HUMANOID.md).
+
 ## From a script
 
 ```csharp

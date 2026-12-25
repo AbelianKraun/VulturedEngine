@@ -26,6 +26,9 @@ public sealed record ImportedModel(
     public IReadOnlyList<string> Compression { get; init; } = [];
     /// <summary>The settings this model was imported with, or null for the file as it is.</summary>
     public ModelImportSettings? Settings { get; init; }
+    /// <summary>Which bones are those of a person, from the import settings. Null leaves it to their names.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public HumanoidAvatar? Avatar { get; init; }
 }
 
 /// <param name="Parent">Index of the parent node, or -1 for a root.</param>

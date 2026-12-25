@@ -63,6 +63,7 @@ internal sealed partial class EditorApp
         _models = _assets.ListModels();
         _images = _assets.ListImages();
         _audioClips = _assets.ListAudio();
+        _sharedClips = null;
         RefreshAssetBrowser();
     }
 

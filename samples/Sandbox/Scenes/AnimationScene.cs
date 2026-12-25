@@ -9,7 +9,8 @@ using Silk.NET.Input;
 /// the gallery, with another on its left that climbs over blocks by constraints and a third behind it whose cape and ponytail
 /// swing on spring bones. P pauses them all, C looks closer at the blocks, at the cape and then at the parade ground behind
 /// the camera, where a crowd takes fewer poses the farther it stands and a click says which bone of the target it hit, then
-/// at two faces that change their expression with morph targets, and at last at a runner whose clips a state machine chooses.
+/// at two faces that change their expression with morph targets, at a runner whose clips a state machine chooses, and
+/// at last at three people of different build that play the clips of one.
 /// </summary>
 internal sealed partial class AnimationScene : DemoScene
 {
@@ -34,7 +35,7 @@ internal sealed partial class AnimationScene : DemoScene
 
     public override string Name => "animation";
     public override string Description =>
-        "Easing gallery, tween sequences and groups, a ping-pong light curve, GPU skinning, a mannequin blending idle, walk and run, another whose feet, gaze and arm follow steps and a lantern, a third with a cape and a ponytail on spring bones, a crowd that saves poses by distance, a target that names the bone a shot hits, faces with expressions, blinks and mouth shapes on morph targets, a runner whose idle, walk, run and jump an animator controller chooses, and toon-shaded explorers with outlines.";
+        "Easing gallery, tween sequences and groups, a ping-pong light curve, GPU skinning, a mannequin blending idle, walk and run, another whose feet, gaze and arm follow steps and a lantern, a third with a cape and a ponytail on spring bones, a crowd that saves poses by distance, a target that names the bone a shot hits, faces with expressions, blinks and mouth shapes on morph targets, a runner whose idle, walk, run and jump an animator controller chooses, a short and a tall figure that play the clips of a mannequin through humanoid avatars, and toon-shaded explorers with outlines.";
 
     protected override void OnLoad()
     {
@@ -60,7 +61,8 @@ internal sealed partial class AnimationScene : DemoScene
 
     private void LookAtStations()
     {
-        if (_view == 5) PlaceCamera(Running + new Vector3(0, 3.4f, 8.4f), Running + new Vector3(0, 1.7f, 0));
+        if (_view == 6) PlaceCamera(Troupe + new Vector3(0.9f, 2.1f, 4.4f), Troupe + new Vector3(0, 0.95f, -1.2f));
+        else if (_view == 5) PlaceCamera(Running + new Vector3(0, 3.4f, 8.4f), Running + new Vector3(0, 1.7f, 0));
         else if (_view == 4) PlaceCamera(Faces + new Vector3(0, 1.75f, 5.2f), Faces + new Vector3(0, 1.6f, 0));
         else if (_view == 1) PlaceCamera(Climbing + new Vector3(-0.6f, 2.6f, 6.4f), Climbing + new Vector3(0, 1.5f, 0));
         else if (_view == 3) PlaceCamera(Parade + new Vector3(0, 2.7f, 5), Parade + new Vector3(0, 0.9f, -4));
@@ -247,7 +249,7 @@ internal sealed partial class AnimationScene : DemoScene
         {
             case Key.P: _paused = !_paused; break;
             case Key.C:
-                _view = (_view + 1) % 6;
+                _view = (_view + 1) % 7;
                 // Screen-space edges are as wide on a far figure as on a near one, and would blacken the crowd.
                 Scene.Rendering.Outlines.ScreenSpace = _view < 3;
                 LookAtStations();
@@ -294,6 +296,11 @@ internal sealed partial class AnimationScene : DemoScene
         if (_view == 5)
         {
             DrawRunnerLabels();
+            return;
+        }
+        if (_view == 6)
+        {
+            DrawTroupeLabels();
             return;
         }
         DrawWalkingLabels();

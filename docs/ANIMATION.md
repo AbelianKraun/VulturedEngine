@@ -2,7 +2,7 @@
 
 An **Animator** component plays the clips of a glTF model on the nodes and skins under its node. It can play one clip, as before, or blend several. Desktop and web player share the code, so everything here works in both.
 
-Get the running Animator with `App.GetAnimator(node)`. Clips, blend spaces, layers and bones are named by strings; a clip's name is the one in the glTF file.
+Get the running Animator with `App.GetAnimator(node)`. Clips, blend spaces, layers and bones are named by strings; a clip's name is the one in the glTF file. A character with the bones of a person also plays the clips of others, by names such as `Models/Walks.glb#Walk`: see [Humanoid characters](HUMANOID.md).
 
 ## Play and crossfade
 

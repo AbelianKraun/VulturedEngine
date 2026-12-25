@@ -27,6 +27,11 @@ public sealed record AnimatorSettings
     /// <summary>The glTF, GLB or OBJ asset whose clips and skins drive the hierarchy, relative to Assets.</summary>
     public string? Asset { get; init; }
     public int ClipIndex { get; init; } = -1;
+    /// <summary>
+    /// The clip to start with by name, instead of <see cref="ClipIndex"/>: one of the model's, or one of another humanoid as
+    /// <c>Models/Walks.glb#Walk</c>. See <see cref="AnimationLibrary"/>.
+    /// </summary>
+    public string? Clip { get; init; }
     public float StartTime { get; init; }
     public float Speed { get; init; } = 1;
     public bool Loop { get; init; } = true;
@@ -62,15 +67,16 @@ public sealed record AnimatorSettings
     /// <summary>
     /// An animator over <paramref name="model"/> with these settings. A name the model does not have, for example after a new
     /// export renamed a clip, is reported and left out. <paramref name="controller"/> is what <see cref="Controller"/> names, or
-    /// one made in code; load it with <see cref="AppServices.LoadAnimatorController"/>.
+    /// one made in code; load it with <see cref="AppServices.LoadAnimatorController"/>. Clips of other characters come from
+    /// <paramref name="library"/>, which is <see cref="AppServices.AnimationLibrary"/>.
     /// </summary>
-    public Animator Create(ModelInstance model, AnimatorController? controller = null) => Create(model, controller, report: true);
+    public Animator Create(ModelInstance model, AnimatorController? controller = null, AnimationLibrary? library = null) => Create(model, controller, report: true, library);
 
     internal Animator Create(ModelInstance model, bool report) => Create(model, null, report);
 
-    internal Animator Create(ModelInstance model, AnimatorController? controller, bool report)
+    internal Animator Create(ModelInstance model, AnimatorController? controller, bool report, AnimationLibrary? library = null)
     {
-        var animator = new Animator(model) { Loop = Loop || controller is not null, Speed = Speed };
+        var animator = new Animator(model) { Loop = Loop || controller is not null, Speed = Speed, Library = library, Quiet = !report };
         foreach (var parameter in Parameters ?? []) animator.SetFloat(parameter.Name, parameter.Value);
         foreach (var space in BlendSpaces ?? [])
         {
@@ -81,7 +87,13 @@ public sealed record AnimatorSettings
         foreach (var layer in Layers ?? []) Attempt(() => animator.AddLayer(layer));
         if (RootMotion != RootMotionMode.Off) Attempt(() => animator.UseRootMotion(RootMotion, RootBone, RootMotionVertical));
         if (controller is not null) Attempt(() => animator.SetController(controller, Report));
-        else animator.Select((uint)ClipIndex < (uint)model.Clips.Count ? ClipIndex : -1, StartTime);
+        else if (string.IsNullOrEmpty(Clip)) animator.Select((uint)ClipIndex < (uint)model.Clips.Count ? ClipIndex : -1, StartTime);
+        else
+        {
+            var clip = animator.FindClip(Clip);
+            if (clip < 0) Report($"the clip '{Clip}' is missing.");
+            animator.Select(clip, StartTime);
+        }
         if (controller is null && !string.IsNullOrEmpty(BlendSpace))
             Attempt(() =>
             {
@@ -91,7 +103,7 @@ public sealed record AnimatorSettings
         AddConstraints(animator, Report);
         (animator.Culling, animator.HoldPose) = (Culling, HoldPose);
         if (UpdateRates is { Length: > 0 }) Attempt(() => animator.UpdateRates = UpdateRates);
-        animator.Playing = Play;
+        (animator.Playing, animator.Quiet) = (Play, false);
         return animator;
 
         void Attempt(Action action)

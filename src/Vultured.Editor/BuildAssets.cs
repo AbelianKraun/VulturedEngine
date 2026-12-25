@@ -24,7 +24,12 @@ internal static class BuildDependencies
             Add(c?.Water?.FlowMap, BuildAssetKind.Linear);
             Add(c?.Water?.NormalMap, BuildAssetKind.Linear);
             Add(c?.Animator?.Asset, BuildAssetKind.Native);
-            Add(c?.Animator?.Controller, BuildAssetKind.Raw);
+            if (c?.Animator is { } animator)
+            {
+                if (animator.Controller is { Length: > 0 } controller) assets.UnionWith(ForAnimatorController(controller, source));
+                foreach (var clip in (animator.BlendSpaces ?? []).SelectMany(static space => space.Points).Select(static point => point.Clip)
+                    .Concat((animator.Layers ?? []).Select(static layer => layer.Motion)).Append(animator.Clip)) assets.UnionWith(ForClip(clip));
+            }
             // A name that a script registers is no file.
             foreach (var graph in new[] { c?.StateMachine?.Graph, c?.BehaviourTree?.Graph })
                 if (graph is not null && ProjectAssets.IsGraph(graph)) assets.UnionWith(ForGraph(graph, source));
@@ -37,6 +42,7 @@ internal static class BuildDependencies
             {
                 if (step.Dialogue is { Length: > 0 } talk) assets.UnionWith(ForDialogue(talk, source));
                 Add(step.Voice);
+                assets.UnionWith(ForClip(step.Clip));
             }
             Add(c?.Particles?.Texture, BuildAssetKind.Color);
             Add(c?.Trail?.Texture, BuildAssetKind.Color);
@@ -132,6 +138,19 @@ internal static class BuildDependencies
         }
     }
 
+    /// <summary>The model a clip of another character comes from. A clip of the model itself needs nothing.</summary>
+    public static IEnumerable<BuildAsset> ForClip(string? clip) =>
+        AnimationLibrary.Split(clip) is var (model, _) && ProjectAssets.IsModel(model) ? [new(model, BuildAssetKind.Native)] : [];
+
+    /// <summary>An animator controller and the models whose clips it takes.</summary>
+    public static IEnumerable<BuildAsset> ForAnimatorController(string key, ProjectAssets? source)
+    {
+        yield return Reference(key, BuildAssetKind.Raw, source);
+        // A file that is gone is named by the build when it cooks it.
+        if (source?.Has(key) != true) yield break;
+        foreach (var asset in source.ReadAnimatorController(key).Clips.SelectMany(ForClip)) yield return asset;
+    }
+
     /// <summary>A dialogue and the voices of its lines.</summary>
     public static IEnumerable<BuildAsset> ForDialogue(string key, ProjectAssets? source)
     {
@@ -151,7 +170,12 @@ internal static class BuildDependencies
             if (!found.Add(graph)) continue;
             yield return Reference(graph, BuildAssetKind.Raw, source);
             if (source?.Has(graph) != true) continue;
-            foreach (var asset in AssetsOf(source.ReadGraph(graph)))
+            var read = source.ReadGraph(graph);
+            // Play animation takes a clip of another character by its name.
+            foreach (var text in read.Parts.SelectMany(static part => part.Fields?.Select(static entry => entry.Value) ?? []).OfType<JsonValue>())
+                if (text.TryGetValue<string>(out var name))
+                    foreach (var clip in ForClip(name).Where(clip => source.Has(clip.Key))) yield return clip;
+            foreach (var asset in AssetsOf(read))
                 if (ProjectAssets.IsGraph(asset)) pending.Enqueue(asset);
                 // The build finds prefabs with those of the scripts, and cooks them like scenes.
                 else if (!ProjectAssets.IsPrefab(asset)) yield return Reference(asset, BuildAssetKind.Native, source);

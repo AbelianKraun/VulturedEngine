@@ -14,24 +14,25 @@ internal sealed partial class EditorApp
     private readonly List<(Node Node, Vector3 Position, Quaternion Rotation, Vector3 Scale)> _animatorPreviewRest = [];
     private Vector2 _animatorPreviewAt;
 
-    /// <summary>The clips of the model the open controller is made for, or of a character in the scene that uses it.</summary>
-    private string[] AnimatorClips => AnimatorModel.Clips;
+    /// <summary>The clips of the model the open controller is made for, or of a character in the scene that uses it, and those of other characters that it can play.</summary>
+    private string[] AnimatorClips => [.. AnimatorModel.Clips, .. SharedClips(AnimatorModel.Model, AnimatorModel.Data)];
 
-    private (string Model, string[] Clips, string[] Bones) AnimatorModel
+    private (string Model, ImportedModel? Data, string[] Clips, string[] Bones) AnimatorModel
     {
         get
         {
             var model = _animatorController?.PreviewModel ?? AnimatorCharacter()?.Components?.Animator?.Asset ?? "";
             if (_animatorModel is { } known && known.Model == model) return known;
+            ImportedModel? data = null;
             string[] clips = [], bones = [];
             if (model.Length > 0)
                 Try(() =>
                 {
-                    var read = _assets.Read(model);
+                    var read = data = _assets.Read(model);
                     clips = [.. read.Animations.Select(clip => clip.Name).Distinct()];
                     bones = [.. read.Nodes.Select(node => node.Name).Where(name => name.Length > 0).Distinct()];
                 });
-            _animatorModel = (model, clips, bones);
+            _animatorModel = (model, data, clips, bones);
             return _animatorModel.Value;
         }
     }
@@ -425,6 +426,7 @@ internal sealed partial class EditorApp
     private void BeginAnimatorPreview(Node node, AnimatorStateSettings state)
     {
         if (_graphics.InstanceFor(node) is not { } model) return;
+        StopAvatarPreview();
         var alone = new AnimatorController { Parameters = _animatorController!.Parameters, Base = new() { States = [state] } };
         // The scene view poses only skins, so that no pose ends up in the scene. A character of rigid parts needs its nodes moved.
         var animator = new Animator(model is { HasSkins: false, Data: { } data } ? ModelInstance.Bind(data, node) : model);

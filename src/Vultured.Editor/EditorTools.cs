@@ -195,7 +195,7 @@ internal sealed partial class EditorTools(Workspace project)
         .. ModelExportTools(),
         .. HitboxTools(),
         .. BreakableTools(),
-        .. RagdollTools(),
+        .. RagdollTools(), .. AvatarTools(),
         .. FaceTools(),
         .. AnimatorControllerTools(),
         .. LogicTools(),

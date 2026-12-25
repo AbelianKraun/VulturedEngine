@@ -51,6 +51,7 @@ internal sealed record AssetPreview(string Details, int Width = 0, int Height = 
             return new($"Fracture · {fracture.Pieces.Count} pieces{(fracture.Chunks > 1 ? $" in {fracture.Chunks} chunks" : "")}{(fracture.Source is { } mesh ? $" of {mesh}" : "")}");
         }
         if (ProjectAssets.IsRagdoll(key)) return new($"Ragdoll · {assets.ReadRagdoll(key).Bones.Length} bodies");
+        if (ProjectAssets.IsAvatar(key)) return new($"Avatar · {assets.ReadAvatar(key).Bones.Length} bones");
         if (ProjectAssets.IsLightProfile(key) || LightProfile.IsBuiltIn(key)) return LightProfileEditing.Preview(assets.ReadLightProfile(key));
         if (ProjectAssets.IsTileset(key)) return new($"Tileset · {assets.ReadTileset(key).Tiles.Length} tiles");
         if (ProjectAssets.IsImage(key) || ProjectAssets.IsSkybox(key))

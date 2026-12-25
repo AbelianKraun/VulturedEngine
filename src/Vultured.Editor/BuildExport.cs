@@ -80,7 +80,7 @@ internal static partial class BuildExport
                 dependencies = requested.Concat(native.Select(key => new BuildAsset(key, BuildAssetKind.Native))).Distinct().ToArray();
                 var captured = new ProjectAssets(snapshot.Assets);
                 var keys = dependencies.Select(asset => asset.Key).Distinct(StringComparer.Ordinal).ToArray();
-                foreach (var key in keys.Concat(keys.SelectMany(source.ImportDependencies)).Distinct(StringComparer.Ordinal))
+                foreach (var key in keys.Concat(keys.SelectMany(source.CookDependencies)).Distinct(StringComparer.Ordinal))
                 {
                     token.ThrowIfCancellationRequested();
                     Copy(source.TextureFile(key), captured.TextureFile(key));
@@ -310,7 +310,7 @@ internal static partial class BuildExport
         // A script can blend to any of them.
         var weathers = source.ListWeatherProfiles().SelectMany(key => BuildDependencies.ForWeatherProfile(key, source));
         // A script can give any of them to an Animator.
-        var controllers = source.ListAnimatorControllers().Select(key => new BuildAsset(key, BuildAssetKind.Raw));
+        var controllers = source.ListAnimatorControllers().SelectMany(key => BuildDependencies.ForAnimatorController(key, source));
         // A script can give any of them to a node.
         var graphs = source.ListGraphs().SelectMany(key => BuildDependencies.ForGraph(key, source));
         // The player can choose any language of the game.
@@ -329,9 +329,11 @@ internal static partial class BuildExport
     /// <summary>
     /// The assets the project's scripts name in a string literal, such as <c>App.LoadTexture("spark.png")</c>: every
     /// quoted text that is the key of a file under Assets/, other than a script. They ship as <c>build.extraAssets</c> do,
-    /// so a texture or sound a script loads by a literal key needs no list. Keys built at runtime still need the list.
+    /// so a texture or sound a script loads by a literal key needs no list. Keys built at runtime still need the list. A clip
+    /// of another model, such as <c>"Walks.glb#Walk"</c>, names that model.
     /// </summary>
     internal static IEnumerable<string> ScriptAssetKeys(Workspace project, ProjectAssets assets) => ScriptLiterals(project)
+        .Select(static text => AnimationLibrary.Split(text) is var (model, _) && ProjectAssets.IsModel(model) ? model : text).Distinct(StringComparer.Ordinal)
         .Where(key => key.Contains('.') && !key.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) && IsAssetFile(assets, key));
 
     private static IEnumerable<string> ScriptLiterals(Workspace project) => new ScriptSources(project).List()

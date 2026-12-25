@@ -55,10 +55,11 @@ internal sealed partial class ProjectAssets
         if (Directory.Exists(scenes))
             foreach (var file in Directory.EnumerateFiles(scenes, "*.scene.json")) yield return file;
         foreach (var file in Directory.EnumerateFiles(root, "*" + Workspace.ProjectExtension)) yield return file;
-        foreach (var key in ListFiles().Where(key => IsMaterial(key) || IsPrefab(key) || IsPreset(key) || IsTileset(key) || IsSurfaceType(key) || IsWeatherProfile(key) || IsDialogue(key) || IsAnimatorController(key) || IsGraph(key))) yield return CheckedPath(key);
-        // A model names the project materials that replace its own in its import settings.
+        foreach (var key in ListFiles().Where(key => IsMaterial(key) || IsPrefab(key) || IsPreset(key) || IsTileset(key) || IsSurfaceType(key) || IsWeatherProfile(key) || IsDialogue(key) || IsAnimatorController(key) || IsAvatar(key) || IsGraph(key))) yield return CheckedPath(key);
+        // A model names the project materials that replace its own, and its avatar, in its import settings.
         foreach (var key in ListModels())
-            if (File.Exists(CheckedPath(key + MetaExtension)) && Workspace.Read(CheckedPath(key + MetaExtension)) is var meta && meta.Contains(MaterialRemapField, StringComparison.Ordinal))
+            if (File.Exists(CheckedPath(key + MetaExtension)) && Workspace.Read(CheckedPath(key + MetaExtension)) is var meta
+                && (meta.Contains(MaterialRemapField, StringComparison.Ordinal) || meta.Contains("\"avatar\"", StringComparison.Ordinal)))
                 yield return CheckedPath(key + MetaExtension);
     }
 
@@ -212,6 +213,11 @@ internal sealed partial class ProjectAssets
                         MaterialAssets.Prefix + visit(key[MaterialAssets.Prefix.Length..]),
                     // Anything else here is a name that a script registers.
                     ("breakable", "fracture") when IsFracture(key) || key.StartsWith(GuidPrefix, StringComparison.Ordinal) => visit(key),
+                    // A clip of another character, by the model it is in.
+                    ("animator" or "points" or "states" or "steps", "clip") or ("layers", "motion") when AnimationLibrary.Split(key) is var (model, clip)
+                        && (IsModel(model) || model.StartsWith(GuidPrefix, StringComparison.Ordinal)) => $"{visit(model)}#{clip}",
+                    ("settings", "avatar") => visit(key),
+                    ("", "model") when IsModel(key) || key.StartsWith(GuidPrefix, StringComparison.Ordinal) => visit(key),
                     ("characterRagdoll", "profile") when IsRagdoll(key) || key.StartsWith(GuidPrefix, StringComparison.Ordinal) => visit(key),
                     ("stateMachine" or "behaviourTree", "graph") when IsGraph(key) || key.StartsWith(GuidPrefix, StringComparison.Ordinal) => visit(key),
                     ("", "impactPrefab" or "breakPrefab" or "footstepPrefab") or ("responses", "prefab") => visit(key),

@@ -53,6 +53,7 @@ internal readonly record struct AssetBrowserView(int Zoom, string Keyword, Asset
         if (ProjectAssets.IsDialogue(name)) return name[..^DialogueAsset.Extension.Length];
         if (ProjectAssets.IsFracture(name)) return name[..^FractureData.Extension.Length];
         if (ProjectAssets.IsRagdoll(name)) return name[..^RagdollProfile.Extension.Length];
+        if (ProjectAssets.IsAvatar(name)) return name[..^HumanoidAvatar.Extension.Length];
         if (ProjectAssets.IsStringTable(name)) return name[..^StringTable.CsvExtension.Length] + Path.GetExtension(name);
         if (ProjectAssets.IsPreset(name)) return name[..^ProjectAssets.PresetExtension.Length];
         return name;

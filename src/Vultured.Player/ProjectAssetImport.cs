@@ -129,6 +129,7 @@ internal sealed partial class ProjectAssets
         };
         var cacheRoot = CacheDirectory(Path.GetDirectoryName(Path.GetFullPath(directory))!);
         cache ??= new CookCache(cacheRoot, quality);
+        var avatar = IsModel(key) ? AvatarText(settings) : null;
         var signature = Fingerprint();
         using var input = new MemoryStream(signature, writable: false);
         var cookRecipe = IsModel(key) ? $"Model5-v{NativeAssetFile.Version}" : $"asset-{NativeAssetFile.Version}";
@@ -151,7 +152,7 @@ internal sealed partial class ProjectAssets
             }
             if (!Fingerprint().AsSpan().SequenceEqual(signature))
                 throw new IOException($"Asset '{key}' changed during import. Retry after the write finishes.");
-            NativeAssetFile.Write(output, WithEvents(asset, settings));
+            NativeAssetFile.Write(output, WithAvatar(WithEvents(asset, settings), settings, avatar));
         });
 
         byte[] Fingerprint()
@@ -169,6 +170,7 @@ internal sealed partial class ProjectAssets
             if (settings.Model is { } model) writer.Write(JsonSerializer.Serialize(model, Workspace.Json));
             if (named is not null) foreach (var (name, asset) in named.OrderBy(entry => entry.Key, StringComparer.Ordinal)) writer.Write($"{name}={asset}");
             if (settings.Events is { Count: > 0 } events) writer.Write(JsonSerializer.Serialize(events));
+            if (avatar is not null) writer.Write("avatar:" + avatar);
             using (var source = File.OpenRead(path)) writer.Write(SHA256.HashData(source));
             foreach (var file in ImportDependencies(key, settings.Sprites).Select(CheckedPath).Order(StringComparer.Ordinal))
             {
@@ -268,7 +270,7 @@ internal sealed partial class ProjectAssets
     /// <summary>The compressed sounds already opened, by path and time of writing, with what is wrong with each.</summary>
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime Stamp, string? Error)> Sounds = new(StringComparer.Ordinal);
 
-    /// <summary>The tilesets, surface types, light profiles, ragdolls and compressed sounds that cannot be read, which no importer cooks, and the atlases that miss an image.</summary>
+    /// <summary>The tilesets, surface types, light profiles, ragdolls, avatars and compressed sounds that cannot be read, which no importer cooks, and the atlases that miss an image.</summary>
     internal IEnumerable<(string Asset, string Message)> UnreadableAssets()
     {
         foreach (var key in ListFiles())
@@ -283,6 +285,7 @@ internal sealed partial class ProjectAssets
                 else if (IsGraph(key)) _ = ReadGraph(key);
                 else if (IsFracture(key)) _ = ReadFracture(key);
                 else if (IsRagdoll(key)) _ = ReadRagdoll(key);
+                else if (IsAvatar(key)) _ = ReadAvatar(key);
                 else if (IsSubtitleTrack(key)) _ = ReadSubtitles(key);
                 else if (IsLightProfile(key)) _ = ReadLightProfile(key);
                 else if (IsAtlas(key) && ReadAtlas(key).Missing(CheckedPath(key)) is { Length: > 0 } missing)

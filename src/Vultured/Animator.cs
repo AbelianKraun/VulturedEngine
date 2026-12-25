@@ -20,7 +20,8 @@ public sealed partial class Animator
     private readonly Dictionary<string, float> _parameters = new(StringComparer.Ordinal);
     private readonly List<BlendSpace> _blendSpaces = [];
     private readonly List<AnimationEvent> _raised = [];
-    private readonly IReadOnlyList<AnimationMarker>[] _events;
+    // With the name of the clip each is of, since a shared clip can take the place of one that was removed.
+    private readonly List<(string Clip, IReadOnlyList<AnimationMarker> Markers)> _events = [];
     private readonly PoseBlend _blend;
     private readonly List<AnimatorConstraint> _constraints = [];
     private ConstrainedPose? _constrained;
@@ -31,7 +32,6 @@ public sealed partial class Animator
     {
         Model = model;
         _blend = new PoseBlend(model.Rig);
-        _events = [.. model.Clips.Select(clip => (IReadOnlyList<AnimationMarker>)[.. clip.Events.OrderBy(marker => marker.Time)])];
         Base = new AnimatorLayer(this, "Base", additive: false);
         _layers.Add(Base);
     }
@@ -123,13 +123,11 @@ public sealed partial class Animator
         (_moved, _solved) = (false, false);
     }
 
-    /// <summary>Index of the clip named <paramref name="name"/>, or -1.</summary>
-    public int FindClip(string name)
-    {
-        for (var i = 0; i < Model.Clips.Count; i++)
-            if (Model.Clips[i].Name == name) return i;
-        return -1;
-    }
+    /// <summary>
+    /// Index of the clip named <paramref name="name"/>, or -1. The first use of a name of <see cref="AppServices.AnimationLibrary"/>
+    /// makes the clip for this model, which takes some milliseconds; ask for it early to have it ready.
+    /// </summary>
+    public int FindClip(string name) => Own(name) is >= 0 and var index ? index : Share(name);
 
     /// <summary>The values the blend spaces and the <see cref="Controller"/> read. A bool or trigger that is on is 1.</summary>
     public IReadOnlyDictionary<string, float> Parameters => _parameters;
@@ -258,7 +256,14 @@ public sealed partial class Animator
     internal GroundProbe? Ground { get; set; }
 
     /// <summary>The markers of a clip in order of time: those of its import settings and those added here.</summary>
-    public IReadOnlyList<AnimationMarker> Events(int clip) => _events[clip];
+    public IReadOnlyList<AnimationMarker> Events(int clip)
+    {
+        while (_events.Count < Model.Clips.Count) _events.Add(Marked(Model.Clips[_events.Count]));
+        if (_events[clip].Clip != Model.Clips[clip].Name) _events[clip] = Marked(Model.Clips[clip]);
+        return _events[clip].Markers;
+
+        static (string, IReadOnlyList<AnimationMarker>) Marked(AnimationClip clip) => (clip.Name, [.. clip.Events.OrderBy(static marker => marker.Time)]);
+    }
 
     /// <summary>Marks a moment of a clip on this animator only.</summary>
     public void AddEvent(string clip, float seconds, string name)
@@ -266,16 +271,16 @@ public sealed partial class Animator
         var index = RequireClip(clip);
         if (!(seconds >= 0 && seconds <= Model.Clips[index].Duration)) throw new ArgumentOutOfRangeException(nameof(seconds));
         ArgumentException.ThrowIfNullOrEmpty(name);
-        _events[index] = [.. _events[index].Append(new(name, seconds)).OrderBy(marker => marker.Time)];
+        _events[index] = (clip, [.. Events(index).Append(new(name, seconds)).OrderBy(marker => marker.Time)]);
     }
 
     /// <summary>Removes the markers called <paramref name="name"/>, or all of them when null, from a clip on this animator. Returns how many.</summary>
     public int RemoveEvents(string clip, string? name = null)
     {
         var index = RequireClip(clip);
-        var before = _events[index].Count;
-        _events[index] = [.. _events[index].Where(marker => name is not null && marker.Name != name)];
-        return before - _events[index].Count;
+        var before = Events(index).Count;
+        _events[index] = (clip, [.. Events(index).Where(marker => name is not null && marker.Name != name)]);
+        return before - _events[index].Markers.Count;
     }
 
     /// <summary>
@@ -300,7 +305,7 @@ public sealed partial class Animator
             var index = string.IsNullOrEmpty(bone) ? Model.Rig.RootBone : Model.Rig.Find(bone);
             if (index < 0) throw new ArgumentException(string.IsNullOrEmpty(bone)
                 ? "The model has no skin, so name the root bone." : $"The model has no bone '{bone}'.", nameof(bone));
-            track = new RootTrack(Model.Rig, index, Model.Clips, vertical && mode != RootMotionMode.Character);
+            track = new RootTrack(Model.Rig, index, vertical && mode != RootMotionMode.Character);
         }
         (_root, RootMotionMode, RootMotion) = (track, mode, RootMotionDelta.None);
         Evaluate();

@@ -855,12 +855,12 @@ internal static class ComponentEditing
             if (settings.ClipIndex >= model.Animations.Count)
                 throw new ArgumentException($"Asset '{asset}' has {model.Animations.Count} animations.");
         }
-        else if (settings.ClipIndex != -1) throw new ArgumentException("Select a model before selecting a clip.");
-        CheckAnimatorBlending(settings, settings.Asset is null ? null : assets.Read(settings.Asset));
+        else if (settings.ClipIndex != -1 || settings.Clip is not null) throw new ArgumentException("Select a model before selecting a clip.");
+        CheckAnimatorBlending(settings, settings.Asset is null ? null : assets.Read(settings.Asset), assets);
         AnimatorConstraintEditing.Check(settings, settings.Asset is null ? null : assets.Read(settings.Asset));
     }
 
-    private static void CheckAnimatorBlending(AnimatorSettings settings, ImportedModel? model)
+    private static void CheckAnimatorBlending(AnimatorSettings settings, ImportedModel? model, ProjectAssets assets)
     {
         var spaces = settings.BlendSpaces ?? [];
         var layers = settings.Layers ?? [];
@@ -877,11 +877,11 @@ internal static class ComponentEditing
             {
                 Range(point.X, "x", float.MinValue);
                 Range(point.Y, "y", float.MinValue);
-                if (model is not null && model.Animations.All(clip => clip.Name != point.Clip))
-                    throw new ArgumentException($"The model has no clip '{point.Clip}'.");
+                CheckClip(point.Clip);
             }
         }
         CheckMotion(settings.BlendSpace, clips: false);
+        if (settings.Clip is { } start) CheckClip(start);
         foreach (var layer in layers)
         {
             Range(layer.Weight, "weight", 0, 1);
@@ -893,9 +893,17 @@ internal static class ComponentEditing
 
         void CheckMotion(string? motion, bool clips)
         {
-            if (motion is not null && spaces.All(space => space.Name != motion)
-                && !(clips && (model is null || model.Animations.Any(clip => clip.Name == motion))))
+            if (motion is null || spaces.Any(space => space.Name == motion)) return;
+            if (clips && AnimationLibrary.Split(motion) is not null) CheckClip(motion);
+            else if (!clips || model is not null && model.Animations.All(clip => clip.Name != motion))
                 throw new ArgumentException($"There is no {(clips ? "clip or " : "")}blend space '{motion}'.");
+        }
+
+        void CheckClip(string name)
+        {
+            if (model is null || model.Animations.Any(clip => clip.Name == name)) return;
+            if (AnimationLibrary.Split(name) is null) throw new ArgumentException($"The model has no clip '{name}'.");
+            if (assets.SharedClipProblem(name, model) is { } problem) throw new ArgumentException(problem);
         }
 
         void CheckBone(string bone)

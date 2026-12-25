@@ -20,7 +20,7 @@ public sealed partial class Scene
             {
                 if (report) Log.Write(LogLevel.Warning, $"Animator on '{model.Root.Name}': {error.Message}", new(LogTopic.Game, model.Root));
             }
-        return settings.Create(model, controller, report);
+        return settings.Create(model, controller, report, AnimationLibrary);
     }
 }
 

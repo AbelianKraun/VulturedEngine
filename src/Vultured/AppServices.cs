@@ -211,7 +211,11 @@ public sealed partial class AppServices
     {
         node.CountEdit();
         if (animator is null) Animators.Remove(node);
-        else Animators[node] = animator;
+        else
+        {
+            animator.Library ??= _scene.AnimationLibrary;
+            Animators[node] = animator;
+        }
     }
 
     /// <summary>The visible water under <paramref name="position"/>: of those covering its XZ, the one whose surface is nearest its Y.</summary>

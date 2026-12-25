@@ -25,7 +25,7 @@ public sealed class ModelInstance
         _applied = new PoseParts[Rig.Count];
         Data = data;
         Root = root;
-        Clips = clips;
+        _clips = [.. clips];
         _skins = skins;
         _poses = animated.ToDictionary(entry => entry.Key, entry => new RestPose(entry.Value, entry.Value.Transform.Position,
             entry.Value.Transform.Rotation, entry.Value.Transform.Scale));
@@ -72,7 +72,62 @@ public sealed class ModelInstance
     }
 
     public Node Root { get; }
-    public IReadOnlyList<AnimationClip> Clips { get; }
+    /// <summary>The clips of the model, and after them those of other characters that an Animator made for it.</summary>
+    public IReadOnlyList<AnimationClip> Clips => _clips;
+    private readonly List<AnimationClip> _clips;
+
+    /// <summary>What stands where a shared clip was, so that the others keep their index.</summary>
+    internal static readonly AnimationClip Removed = new("", []);
+    private readonly SortedDictionary<int, HumanoidClip> _shared = [];
+    private HumanoidAvatar? _avatar;
+
+    /// <summary>The avatar that shared clips are made by. Null here leaves it to the names of the bones.</summary>
+    internal HumanoidAvatar? Avatar
+    {
+        get => _avatar ?? Data?.Avatar;
+        set
+        {
+            if (value is not null) _ = HumanoidRig.Of(Skeleton, value);
+            var before = _avatar;
+            _avatar = value;
+            try
+            {
+                var made = _shared.Select(entry => (entry.Key, Clip: entry.Value.For(Skeleton, Avatar, _clips[entry.Key].Name))).ToArray();
+                foreach (var (index, clip) in made) _clips[index] = clip;
+            }
+            catch (ArgumentException)
+            {
+                _avatar = before;
+                throw;
+            }
+        }
+    }
+
+    private ImportedModel Skeleton => Data ?? throw new ArgumentException("Clips of other characters need a model that was imported.");
+
+    internal bool IsShared(int clip) => _shared.ContainsKey(clip);
+
+    internal int AddClip(string name, HumanoidClip clip)
+    {
+        var made = clip.For(Skeleton, Avatar, name);
+        var index = _clips.IndexOf(Removed);
+        if (index < 0)
+        {
+            index = _clips.Count;
+            _clips.Add(made);
+        }
+        else _clips[index] = made;
+        _shared[index] = clip;
+        return index;
+    }
+
+    internal bool RemoveClip(int index)
+    {
+        if (!_shared.Remove(index)) return false;
+        _clips[index] = Removed;
+        return true;
+    }
+
     /// <summary>What was imported, or null for an instance over plain nodes.</summary>
     internal ImportedModel? Data { get; }
     internal AnimationReach? Reach => field ??= Data is null ? null : AnimationReach.For(Data);

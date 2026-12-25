@@ -218,6 +218,10 @@ try {
         # catches in the air (checked in the log below).
         'animation-controller' = @('--scene', 'animation', '--frames', '230', '--input-script',
             '"wait 0.1;key C down;wait 0.05;key C up;wait 0.05;key C down;wait 0.05;key C up;wait 0.05;key C down;wait 0.05;key C up;wait 0.05;key C down;wait 0.05;key C up;wait 0.05;key C down;wait 0.05;key C up;wait 0.2;key N down;wait 0.05;key N up;wait 1.1;key N down;wait 0.05;key N up;wait 1.3;key M down;wait 0.05;key M up"')
+        # C six times looks at three people of different build that play the clips of one: U makes them run (checked in the log
+        # below).
+        'animation-humanoid' = @('--scene', 'animation', '--frames', '200', '--input-script',
+            '"wait 0.1;key C down;wait 0.05;key C up;wait 0.05;key C down;wait 0.05;key C up;wait 0.05;key C down;wait 0.05;key C up;wait 0.05;key C down;wait 0.05;key C up;wait 0.05;key C down;wait 0.05;key C up;wait 0.05;key C down;wait 0.05;key C up;wait 0.7;key U down;wait 0.05;key U up"')
         'ui'          = @('--scene', 'ui', '--frames', '60')
         # The GUI widget gallery opened over the hall.
         'ui-gallery'  = @('--scene', 'ui', '--frames', '60',
@@ -568,6 +572,11 @@ try {
                 $output -notmatch 'Animation demo: runner Walk to Run, speed > 2 ' -or
                 $output -notmatch 'Animation demo: runner Run to Air/Rise, jump is on, grounded is on')) {
             Write-Host "FAIL $name : expected the parameters of the Behaviour to take the runner from idle through walk and run into the air"
+            return $false
+        }
+        if ($name -eq 'animation-humanoid' -and ($output -notmatch 'Animation demo: stroller#Stroll moves Stout 0\.[67] m/s, Mannequin 1\.[23] m/s, Lanky 1\.[67] m/s' -or
+                $output -notmatch 'Animation demo: stroller#Run moves Stout 1\.[789] m/s, Mannequin 3\.[123] m/s, Lanky 4\.[0123] m/s')) {
+            Write-Host "FAIL $name : expected the clips of the mannequin to move each figure by the length of its legs"
             return $false
         }
         if ($name -eq 'water-boat' -and $output -notmatch 'Boat demo: back on the quay, [3-9]\.\d m/s, heading (2[7-9]|3[0-4])\d') {
