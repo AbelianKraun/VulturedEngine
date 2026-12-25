@@ -1,4 +1,5 @@
 using Vultured.Physics;
+using System.Text.Json.Nodes;
 using ImGuiNET;
 
 namespace Vultured.Editor;
@@ -83,22 +84,24 @@ internal sealed partial class EditorApp
             ImGui.EndCombo();
         }
         if (nodes.Any(node => node.Tag != active.Tag)) EditorWidgets.MarkMixed();
-        Overridden("tag");
+        Menu("tag", active.Tag, mixed: nodes.Any(node => node.Tag != active.Tag), "tag", (node, value) => node.Tag = value?.GetValue<string>());
         start = ImGui.GetCursorScreenPos();
         var mask = active.LayerMask;
         var mixed = nodes.Any(node => node.LayerMask != active.LayerMask);
         if (EditorWidgets.MaskCombo("Render layers", ref mask, PhysicsLayers.Count, Layers.NameOf))
             Change($"Change render layers of {subject}", node => node.LayerMask = mask);
         if (mixed) EditorWidgets.MarkMixed();
-        Overridden("layerMask");
+        Menu("layerMask", active.LayerMask, mixed, "render layers", (node, value) => node.LayerMask = value!.GetValue<uint>());
 
-        void Overridden(string path)
+        void Menu(string path, JsonNode? value, bool mixed, string label, Action<Node, JsonNode?> write)
         {
             MarkOverride(start, nodes, path);
             ImGui.PushID(path);
-            if (OverridesAt(nodes, path) is { Length: > 0 } items && BeginFieldMenu(start, width))
+            if (BeginFieldMenu(start, width))
             {
-                DrawOverrideItems(items);
+                DrawFieldClipboard(path, value, label, copied => Change($"Paste {label} to {subject}", node => write(node, copied)));
+                if (mixed && ImGui.MenuItem($"Use the value of {active.Name}")) Change($"Match {label} of {subject}", node => write(node, value));
+                DrawOverrideMenu(nodes, path);
                 ImGui.EndPopup();
             }
             ImGui.PopID();
