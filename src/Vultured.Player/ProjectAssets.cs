@@ -506,7 +506,13 @@ internal sealed partial class ProjectAssets
     public SpriteSheet? ReadSprites(string key)
     {
         using var stream = OpenTexture(key, PreferredSrgb(key));
-        return stream is null ? null : CookedTexture.ReadData(stream, out _)?.Sprites;
+        if (stream is null) return null;
+        if (!stream.CanSeek) return CookedTexture.ReadData(stream, out _)?.Sprites;
+        // The regions lie before the pixels, which nobody needs here.
+        var start = stream.Position;
+        if (CookedTexture.ReadLayout(stream) is { } layout) return layout.Sprites;
+        stream.Position = start;
+        return CookedTexture.ReadData(stream, out _)?.Sprites;
     }
 
     public static bool IsRasterImage(string path) => Path.GetExtension(path).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".tga" or ".bmp";

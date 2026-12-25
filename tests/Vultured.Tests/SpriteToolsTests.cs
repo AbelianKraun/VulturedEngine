@@ -171,6 +171,18 @@ public sealed class SpriteToolsTests : IDisposable
         await Assert.ThrowsAnyAsync<ArgumentException>(() => Edit(new { scene = Main, nodeId = id, component = "shadowCaster2D", index = 0, point = new[] { 0, 0 } }));
     }
 
+    [Fact]
+    public void Reading_the_regions_of_an_image_leaves_its_pixels_on_disk()
+    {
+        Save("large.png", 1024, 1024, (_, _) => true);
+        _assets.SetImportSettings("large.png", _assets.ImportSettings("large.png") with { Lossless = true, Sprites = new() { CellWidth = 512, CellHeight = 512 } });
+        Assert.Equal(4, _assets.ReadSprites("large.png")!.Regions.Count);
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        _ = _assets.ReadSprites("large.png");
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 1 << 20);
+    }
+
     private void Save(string name, int width, int height, Func<int, int, bool> opaque)
     {
         var file = Path.Combine(_project.Assets, name);
