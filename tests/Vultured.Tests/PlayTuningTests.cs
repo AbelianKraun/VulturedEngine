@@ -244,7 +244,7 @@ public sealed class PlayTuningTests : IDisposable
         Assert.Equal(50, SavedGuard.Components!.Particles!.Rate);
     }
 
-    [Fact]
+    [PhysXFact]
     public void Paths_rigs_graphs_animators_ragdolls_and_ground_layers_are_tuned_like_everything_else()
     {
         _project.Edit("Main", null, scene =>
