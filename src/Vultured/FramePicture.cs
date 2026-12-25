@@ -42,6 +42,13 @@ internal sealed class FramePicture(string name, string format, int width, int he
         }
     }
 
+    /// <summary><paramref name="view"/> with the values its channel has spread from black to white.</summary>
+    public PictureView Fit(PictureView view)
+    {
+        var (min, max) = Range(view.Channel);
+        return view with { Min = min, Max = max };
+    }
+
     /// <summary>
     /// The least and the greatest value of a channel. Leaves out what is not finite and, in a depth image that has
     /// anything drawn, the 1 it was cleared to.

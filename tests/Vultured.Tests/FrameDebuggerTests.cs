@@ -148,6 +148,7 @@ public sealed class FrameReportTests
         Assert.Equal(188, picture.ToRgba(picture.View())[0]);
         Assert.False(picture.View(PictureChannel.G).Gamma);
         Assert.Equal((-1, 4), picture.Range(PictureChannel.Rgb));
+        Assert.Equal(new PictureView(PictureChannel.Rgb, -1, 4, true), picture.Fit(new(PictureChannel.Rgb, 0, 9, true)));
     }
 }
 

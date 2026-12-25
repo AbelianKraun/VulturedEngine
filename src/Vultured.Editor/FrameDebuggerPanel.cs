@@ -277,11 +277,7 @@ internal sealed partial class EditorApp
         if (EditorWidgets.DragFloat("##frameMax", ref white, 0.005f, format: "%.4f")) (view, changed) = (view with { Max = white }, true);
         if (ImGui.IsItemHovered()) EditorWidgets.SetTooltip("The value shown white");
         ImGui.SameLine();
-        if (EditorWidgets.Action("Fit") && _framePicture is { } fit)
-        {
-            var (min, max) = fit.Range(view.Channel);
-            (view, changed) = (view with { Min = min, Max = white }, true);
-        }
+        if (EditorWidgets.Action("Fit") && _framePicture is { } picture) (view, changed) = (picture.Fit(view), true);
         if (ImGui.IsItemHovered()) EditorWidgets.SetTooltip("Spread the values the image has from black to white");
         ImGui.SameLine();
         var gamma = view.Gamma;
