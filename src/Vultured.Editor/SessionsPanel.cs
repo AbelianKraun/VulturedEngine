@@ -82,17 +82,23 @@ internal sealed partial class EditorApp
         if (recording.Failure is { } failure) EditorWidgets.ErrorText(failure.Split('\n')[0].Trim());
         else if (!recording.IsComplete) ImGui.TextColored(Warning, "It breaks off: the game crashed, was ended, or still runs.");
 
-        var idle = _job is null && !EditingPrefab;
-        if (EditorWidgets.Toolbar(EditorIcon.Play, "Replay", EditorTone.Primary, idle)) Try(() => ReplaySession(recording));
+        var blocked = CommandUnavailable(EditorCommand.PlayStop) ?? (_job is null ? null : "Wait for the current task to finish.");
+        void TellBlocked()
+        {
+            if (blocked is not null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled | ImGuiHoveredFlags.DelayShort)) EditorWidgets.SetTooltip(blocked);
+        }
+        if (EditorWidgets.Toolbar(EditorIcon.Play, "Replay", EditorTone.Primary, blocked is null)) Try(() => ReplaySession(recording));
+        TellBlocked();
         ImGui.SameLine();
-        if (EditorWidgets.Toolbar(EditorIcon.SkipForward, "Replay to", enabled: idle && _sessionStart > 0)) Try(() => ReplaySession(recording, _sessionStart));
+        if (EditorWidgets.Toolbar(EditorIcon.SkipForward, "Replay to", enabled: blocked is null && _sessionStart > 0)) Try(() => ReplaySession(recording, _sessionStart));
+        TellBlocked();
         ImGui.SameLine();
         ImGui.SetNextItemWidth(-1);
         EditorWidgets.SliderFloat("##sessionStart", ref _sessionStart, 0, (float)recording.Duration);
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort))
             EditorWidgets.SetTooltip("Seconds from the start. The game starts over, runs there as fast as it can and pauses.");
         foreach (var (mark, index) in recording.Marks.Select((mark, index) => (mark, index)))
-            if (EditorWidgets.TextButton(FormattableString.Invariant($"{mark.Seconds:0.0} s  {mark.Text}##{index}"), Accent, "Replay to this mark") && idle)
+            if (EditorWidgets.TextButton(FormattableString.Invariant($"{mark.Seconds:0.0} s  {mark.Text}##{index}"), Accent, blocked ?? "Replay to this mark") && blocked is null)
                 Try(() => ReplaySession(recording, Math.Max(mark.Seconds, 1e-3)));
 
         ImGui.Separator();
