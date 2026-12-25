@@ -20,8 +20,9 @@ internal sealed partial class EditorApp
         else
             foreach (var node in SceneEditing.Traverse(_editScene.Root))
             {
-                if (node is { Visible: true, Runtime.Tilemap: { } map }) AddTiles(node, map);
-                if (node is { Visible: true, Components.RigidBody2D: { } body } && Placement2D.TryRead(node, out var place))
+                if (node.Runtime.Tilemap is null && node.Components?.RigidBody2D is null || !node.VisibleInHierarchy) continue;
+                if (node.Runtime.Tilemap is { } map) AddTiles(node, map);
+                if (node.Components?.RigidBody2D is { } body && Placement2D.TryRead(node, out var place))
                     foreach (var collider in body.Colliders)
                     {
                         var shape = collider.ToShape(place.Scale);

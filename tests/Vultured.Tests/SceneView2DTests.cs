@@ -58,6 +58,12 @@ public sealed class SceneView2DTests
         map.Transform.Position = new(0.25f, 0, 0);
         Assert.Equal(new Vector2(4.25f, 1), SceneView2D.Grid(scene, null, SceneSnap2D.Tile, 16)!.Value.Snap(new(4, 0.9f)));
         Assert.Null(SceneView2D.Grid(scene, null, SceneSnap2D.None, 16));
+
+        var group = scene.Root.Add(new Node("Group"));
+        group.Add(map);
+        Assert.NotNull(SceneView2D.Tiles(scene, null));
+        group.Visible = false;
+        Assert.Null(SceneView2D.Tiles(scene, null));
     }
 
     [Fact]

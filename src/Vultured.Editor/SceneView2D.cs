@@ -128,7 +128,7 @@ internal static class SceneView2D
         Node? map = null;
         for (var node = selected; node is not null && map is null; node = node.Parent)
             if (node.Components?.Tilemap is not null) map = node;
-        map ??= SceneEditing.Traverse(scene.Root).FirstOrDefault(node => node.Visible && node.Components?.Tilemap is not null);
+        map ??= SceneEditing.Traverse(scene.Root).FirstOrDefault(node => node.Components?.Tilemap is not null && node.VisibleInHierarchy);
         if (map is null) return null;
         var world = map.WorldMatrix;
         var step = Vector2.Abs(map.Components!.Tilemap!.CellSize * new Vector2(new Vector2(world.M11, world.M12).Length(), new Vector2(world.M21, world.M22).Length()));
