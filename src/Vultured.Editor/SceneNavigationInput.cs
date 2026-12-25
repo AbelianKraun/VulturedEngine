@@ -132,7 +132,7 @@ internal sealed partial class EditorApp
 
     private void StartFollowing()
     {
-        var nodes = SelectedInView();
+        var nodes = SelectedNodes();
         if (nodes.Length == 0) return;
         FrameNodes(nodes);
         _followed = nodes.Select(node => node.Id).ToArray();

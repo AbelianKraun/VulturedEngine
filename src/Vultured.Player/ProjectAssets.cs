@@ -556,6 +556,7 @@ internal sealed partial class ProjectAssets
 
     public void ValidateImage(string key, bool singleRow = false)
     {
+        if (!FirstCheck(singleRow ? $"row {key}" : $"image {key}")) return;
         if (!IsImage(key)) throw new ArgumentException("Expected a PNG, JPEG, TGA, BMP or KTX2 image or an atlas in Assets.");
         if (IsAtlas(key))
         {
@@ -566,6 +567,22 @@ internal sealed partial class ProjectAssets
         using var stream = Open(key);
         int height = IsKtx2(key) ? CookedTexture.ReadData(stream).Height : CookedTexture.ReadImage(stream).Height;
         if (singleRow && height != 1) throw new ArgumentException("A toon ramp must be a one-row image.");
+    }
+
+    [ThreadStatic] private static HashSet<string>? _checkedFiles;
+
+    /// <summary>Until it is disposed, this thread reads each file it checks once, however many nodes use it.</summary>
+    internal static CheckScope CheckFilesOnce() => new(_checkedFiles ??= []);
+
+    /// <summary>Whether a file still has to be read for a check: always outside <see cref="CheckFilesOnce"/>.</summary>
+    internal static bool FirstCheck(string file) => _checkedFiles?.Add(file) ?? true;
+
+    internal readonly struct CheckScope(HashSet<string> files) : IDisposable
+    {
+        public void Dispose()
+        {
+            if (_checkedFiles == files) _checkedFiles = null;
+        }
     }
 
     /// <summary>Checks that an image has the layout of a colour table (<see cref="ColorLut"/>).</summary>

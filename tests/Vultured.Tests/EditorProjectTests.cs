@@ -328,6 +328,43 @@ public sealed class EditorProjectTests : IDisposable
     }
 
     [Fact]
+    public void Renaming_a_script_renames_its_type_in_every_scene_and_prefab()
+    {
+        var project = NewProject("Renamed Script");
+        var sources = new ScriptSources(project);
+        const string source = "using Vultured;\nnamespace Game.Doors;\npublic sealed class Door : Behaviour\n{\n    public Door() { }\n    public float Speed;\n    static Door() { }\n}\n";
+        sources.Write("Assets/Door.cs", source, overwrite: false);
+        sources.Write("Assets/Key.cs", "namespace Game.Doors; public static class Key { public static Door Find() => null!; }", overwrite: false);
+        // Its own name is not the type.
+        var node = new Node("Door");
+        node.Behaviours.AddRange(["Game.Doors.Door", "Game.Doors.DoorBell"]);
+        node.BehaviourFields = new() { ["Game.Doors.Door"] = new() { ["Speed"] = 2 } };
+        var main = project.Load("Main");
+        main.Scene.Root.Add(node);
+        project.Prefabs.Create("Door.prefab.json", node);
+        project.Prefabs.Instantiate(main.Scene, "Door.prefab.json");
+        project.Save("Main", main.Scene, main.Revision);
+        project.Save("Other", main.Scene, null);
+
+        sources.Move("Assets/Door.cs", "Assets/Gate.cs");
+
+        Assert.Equal(source.Replace("class Door", "class Gate").Replace("Door()", "Gate()"), sources.Read("Assets/Gate.cs"));
+        Assert.Equal(["Assets/Key.cs"], sources.Naming("Door"));
+        foreach (var scene in new[] { "Main", "Other" })
+        {
+            var doors = SceneEditing.Traverse(project.Load(scene).Scene.Root).Where(each => each.Behaviours.Count > 0).ToArray();
+            Assert.Equal(2, doors.Length);
+            Assert.All(doors, door =>
+            {
+                Assert.Equal(["Game.Doors.Gate", "Game.Doors.DoorBell"], door.Behaviours);
+                Assert.Equal(2, door.BehaviourFields!["Game.Doors.Gate"]["Speed"]!.GetValue<int>());
+            });
+            Assert.DoesNotContain("Game.Doors.Door\"", Workspace.Read(project.ScenePath(scene)));
+        }
+        Assert.DoesNotContain("Game.Doors.Door\"", File.ReadAllText(Path.Combine(project.Assets, "Door.prefab.json")));
+    }
+
+    [Fact]
     public async Task Moving_a_script_between_Assets_folders_keeps_the_node_reference()
     {
         var project = NewProject("Moved Script");

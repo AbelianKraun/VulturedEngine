@@ -158,7 +158,7 @@ internal sealed partial class EditorApp
     private void MoveSpriteOrder(SpriteOrderMove move) => OrderSprites(move switch
     {
         SpriteOrderMove.Forward => "Bring forward", SpriteOrderMove.Backward => "Send backward", SpriteOrderMove.Front => "Bring to front", _ => "Send to back",
-    }, SpriteOrder.Targets(SelectedInEditScene()), nodes =>
+    }, SpriteOrder.Targets(SelectedNodes()), nodes =>
     {
         _editScene.SortingLayers = SpriteLayers;
         if (SpriteOrder.Move(_editScene, nodes, move).Length == 0) Report(move is SpriteOrderMove.Forward or SpriteOrderMove.Front ? "Nothing in the sorting layer is in front of it." : "Nothing in the sorting layer is behind it.");
@@ -259,7 +259,7 @@ internal sealed partial class EditorApp
         }
         ImGui.SetNextWindowSizeConstraints(new(240 * Scale, 0), new(float.MaxValue));
         if (!EditorWidgets.BeginPopup("##sorting")) return;
-        var nodes = SpriteOrder.Targets(SelectedInEditScene());
+        var nodes = SpriteOrder.Targets(SelectedNodes());
         if (nodes.Length == 0) ImGui.CloseCurrentPopup();
         else
         {

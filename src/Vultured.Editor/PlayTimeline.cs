@@ -69,7 +69,7 @@ internal sealed partial class EditorApp
         if (EditorWidgets.Toolbar(EditorIcon.Save, "Save…"))
         {
             Pause();
-            ChooseRecording(SelectedInView());
+            ChooseRecording(SelectedNodes());
             ImGui.OpenPopup(RecordingDialog);
         }
         DrawRecordingDialog();
@@ -127,7 +127,7 @@ internal sealed partial class EditorApp
         // The hierarchy shows the scene as it is saved. This list also has what scripts spawned.
         if (EditorWidgets.BeginCombo("##recordingObject", RecordingLabel(_recordingNodes)))
         {
-            if (SelectedInView() is { Length: > 0 } selected && EditorWidgets.SelectionRow($"Selection: {RecordingLabel(selected)}")) ChooseRecording(selected);
+            if (SelectedNodes() is { Length: > 0 } selected && EditorWidgets.SelectionRow($"Selection: {RecordingLabel(selected)}")) ChooseRecording(selected);
             if (EditorWidgets.SelectionRow("Whole scene")) ChooseRecording([]);
             foreach (var node in Scene.Root.Children)
                 if (EditorWidgets.SelectionRow($"{node.Name}##{node.Id}", _recordingNodes is [var only] && only == node)) ChooseRecording([node]);

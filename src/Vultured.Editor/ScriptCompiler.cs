@@ -67,7 +67,8 @@ internal sealed partial class ScriptSources(Workspace project)
 
     /// <summary>
     /// Moves or renames a script. A move keeps the class, so nodes that use it keep working; a rename also renames the
-    /// class declaration, since the drag-and-drop attach finds the behaviour by file name.
+    /// class with its constructors, since the drag-and-drop attach finds the behaviour by file name, and the type in the
+    /// saved scenes and prefabs that use it.
     /// </summary>
     public string Move(string file, string destination)
     {
@@ -91,13 +92,41 @@ internal sealed partial class ScriptSources(Workspace project)
         {
             var text = Workspace.Read(source);
             var renamed = Regex.Replace(text, $@"\b(class|struct|record)(\s+){oldName}\b", $"$1$2{newName}");
+            renamed = Regex.Replace(renamed, $@"((?:\b(?:public|private|protected|internal|static)\s+|~\s*)){oldName}(?=\s*\()", $"$1{newName}");
+            var edits = TemplateProject.PlanTypeRename(project.PathOnDisk, TypeIn(text, oldName), TypeIn(text, newName));
+            var written = 0;
             // Under another case it is the same file, which takes its new name first.
             if (recased) File.Move(source, target);
-            Workspace.Write(target, renamed, overwrite: recased);
-            if (!recased) File.Delete(source);
+            try
+            {
+                Workspace.Write(target, renamed, overwrite: recased);
+                for (; written < edits.Count; written++) Workspace.Write(edits[written].File, edits[written].After);
+                if (!recased) File.Delete(source);
+            }
+            catch
+            {
+                foreach (var (document, before, _) in edits.Take(written)) Workspace.Write(document, before);
+                if (recased)
+                {
+                    Workspace.Write(target, text);
+                    File.Move(target, source);
+                }
+                else if (File.Exists(source)) File.Delete(target);
+                throw;
+            }
         }
         return Normalize(destination);
     }
+
+    /// <summary>The full name of the class <paramref name="name"/> in <paramref name="source"/>.</summary>
+    private static string TypeIn(string source, string name) =>
+        Regex.Match(source, @"^\s*namespace\s+([\w.]+)", RegexOptions.Multiline) is { Success: true } match ? $"{match.Groups[1].Value}.{name}" : name;
+
+    /// <summary>The full name of the class that <paramref name="file"/> defines, by its source.</summary>
+    public string TypeOf(string file) => TypeIn(Read(file), Path.GetFileNameWithoutExtension(file));
+
+    /// <summary>The scripts and tests that name a class, which a rename leaves as they are.</summary>
+    public string[] Naming(string name) => [.. List().Concat(ListTests()).Where(file => Regex.IsMatch(Read(file), $@"\b{name}\b"))];
 
     public void Delete(string file)
     {

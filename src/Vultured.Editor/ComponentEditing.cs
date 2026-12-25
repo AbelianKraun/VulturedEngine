@@ -578,6 +578,7 @@ internal static class ComponentEditing
 
     public static void ValidateScene(Scene scene, ProjectAssets assets)
     {
+        using var once = ProjectAssets.CheckFilesOnce();
         foreach (var node in SceneEditing.Traverse(scene.Root))
             foreach (var component in Types)
                 component.Validate(node, assets);
@@ -1488,14 +1489,17 @@ internal static class ComponentEditing
             }
             else if (!mesh.StartsWith("glb:", StringComparison.Ordinal) || mesh.IndexOf('#') is var hash && hash < 5)
                 throw new ArgumentException($"Use a builtin: or glb: mesh key, not '{mesh}'.");
-            else _ = assets.Read(mesh[4..hash]);
+            else if (ProjectAssets.FirstCheck(mesh[..hash])) _ = assets.Read(mesh[4..hash]);
         }
         if (settings.Overrides is { } overrides) assets.ValidateOverrides(overrides);
         Range(settings.LodBias, "lodBias", 0);
         if (settings.ForcedLod is < 0) throw new ArgumentException("forcedLod must be 0 for the full mesh, a level after it, or null.");
         if (settings.Material is { } material)
         {
-            if (material.StartsWith(MaterialAssets.Prefix, StringComparison.Ordinal)) assets.ReadMaterial(material[MaterialAssets.Prefix.Length..]);
+            if (material.StartsWith(MaterialAssets.Prefix, StringComparison.Ordinal))
+            {
+                if (ProjectAssets.FirstCheck(material)) assets.ReadMaterial(material[MaterialAssets.Prefix.Length..]);
+            }
             else if (material.StartsWith("builtin:", StringComparison.Ordinal) && material is not ("builtin:Ground" or "builtin:Default"))
                 throw new ArgumentException($"Unknown built-in material '{material}'.");
             else if (!material.StartsWith("builtin:", StringComparison.Ordinal) && !material.StartsWith("glb:", StringComparison.Ordinal))

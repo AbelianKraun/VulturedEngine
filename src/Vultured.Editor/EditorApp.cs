@@ -104,8 +104,18 @@ internal sealed partial class EditorApp : Application
     internal override bool UseSimulationDeltaForVideos => true;
     internal override void BeginCanvasFrame() { } // The editor chooses whether to retain the paused HUD after reading controls.
 
-    private Node[] SelectedInView() => _selection.Ids.Count == 0 ? []
-        : SceneEditing.Traverse(_editScene.Root).Where(node => _selection.Ids.Contains(node.Id)).ToArray();
+    private (Scene Scene, long Version, EditorSelection Selection, long Revision)? _selectedSource;
+    private Node[] _selectedNodes = [];
+
+    /// <summary>The selected nodes of the edited scene in the order of its tree. The scene is walked again only after an edit or another selection.</summary>
+    private Node[] SelectedNodes()
+    {
+        if (_selection.Ids.Count == 0) return [];
+        (Scene, long, EditorSelection, long)? source = SceneVersion is { } version ? (_editScene, version, _selection, _selection.Revision) : null;
+        if (source is not null && source == _selectedSource) return _selectedNodes;
+        _selectedSource = source;
+        return _selectedNodes = [.. SceneEditing.Traverse(_editScene.Root).Where(node => _selection.Ids.Contains(node.Id))];
+    }
     private bool Editing => _job is null && _play is null && _drop is null && !_gitChangesWorktree;
 
     protected override void OnLoad()
@@ -357,7 +367,7 @@ internal sealed partial class EditorApp : Application
             Log.Info(FormattableString.Invariant(
                 $"Scene view: camera {_viewCamera.Position:F2}, pivot {_viewPivot:F2}, tool {_transformTool}, {_pivotMode}, {(_localAxes ? "Local" : "Global")}"));
             if (View2D) Log.Info(FormattableString.Invariant($"2D mode: zoom {SceneView2D.Zoom(_viewCamera, _sceneViewSize.Y, _pixelsPerUnit):0.###}, snap {_sceneViewState.Snap2D}, {_pixelsPerUnit:0.###} pixels per unit"));
-            foreach (var node in SelectedInView())
+            foreach (var node in SelectedNodes())
                 Log.Info(FormattableString.Invariant($"Selected: {node.Name} at {node.WorldMatrix.Translation:F2}, children {node.Children.Count}"));
             Log.Info($"Nodes: {SceneEditing.Traverse(Authored.Root).Count()}, undo steps: {_history.Position}");
             if (_visibleInspector is { } page) Log.Info($"Inspector: {page}");

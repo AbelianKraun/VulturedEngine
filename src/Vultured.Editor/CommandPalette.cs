@@ -31,7 +31,7 @@ internal sealed partial class EditorApp
             _ when _drop is not null => "Keep or cancel the objects that are falling first.",
             _ when !Editing && !(Tuning && ChangesNodesOnly(command)) => _play is null ? "Wait for the current task to finish." : "Stop Play to edit the scene.",
             EditorCommand.BringForward or EditorCommand.SendBackward or EditorCommand.BringToFront or EditorCommand.SendToBack
-                when SpriteOrder.Targets(SelectedInEditScene()).Length == 0 => "Select a sprite first.",
+                when SpriteOrder.Targets(SelectedNodes()).Length == 0 => "Select a sprite first.",
             EditorCommand.Undo when !FocusedHistory.CanUndo => "Nothing to undo.",
             EditorCommand.Redo when !FocusedHistory.CanRedo => "Nothing to redo.",
             EditorCommand.Parent when selected < 2 => "Select the children, then the new parent last.",
@@ -104,7 +104,7 @@ internal sealed partial class EditorApp
             case EditorCommand.Grid: _grid = !_grid; break;
             case EditorCommand.Focus:
                 _followed = null;
-                FrameNodes(SelectedInView());
+                FrameNodes(SelectedNodes());
                 break;
             case EditorCommand.FollowSelection: StartFollowing(); break;
             case EditorCommand.TogglePivot:

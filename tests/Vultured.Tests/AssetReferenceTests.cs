@@ -112,6 +112,28 @@ public sealed class AssetReferenceTests : IDisposable
     }
 
     [Fact]
+    public void A_scene_check_reads_a_file_that_many_nodes_use_once()
+    {
+        var key = _assets.ImportFile(Fixture("swatch.png"));
+        _assets.WriteMaterial("Painted.material.json", new SurfaceSettings { Albedo = key }, overwrite: false);
+        var scene = new Scene();
+        var settings = new MeshRendererSettings { Mesh = "builtin:Cube", Material = MaterialAssets.Prefix + "Painted.material.json" };
+        for (var index = 0; index < 50; index++) scene.Root.Add(new Node($"Box {index}") { Components = new() { MeshRenderer = settings } });
+        ComponentEditing.ValidateScene(scene, _assets);
+        var once = GC.GetAllocatedBytesForCurrentThread();
+        ComponentEditing.ValidateScene(scene, _assets);
+        once = GC.GetAllocatedBytesForCurrentThread() - once;
+        var alone = GC.GetAllocatedBytesForCurrentThread();
+        _assets.ReadMaterial("Painted.material.json");
+        alone = GC.GetAllocatedBytesForCurrentThread() - alone;
+        Assert.InRange(once, alone / 2, alone * 5);
+
+        // The next check reads the file again.
+        File.Delete(_assets.TextureFile(key));
+        Assert.ThrowsAny<IOException>(() => ComponentEditing.ValidateScene(scene, _assets));
+    }
+
+    [Fact]
     public void A_prefab_without_a_mesh_previews_as_its_icon()
     {
         var root = new Node("Root");

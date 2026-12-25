@@ -326,8 +326,11 @@ internal sealed partial class EditorTools(Workspace project)
             Scripts.Create(a.Text("name"), a.TextOrNull("folder") ?? ScriptSources.DefaultFolder),
             [Value("name", "PascalCase C# type name, also the file name."),
                 Value("folder", "Project folder under Assets, e.g. Assets/Scripts/Gameplay or Assets/Enemies/Zombie. Defaults to Assets/Scripts.", false)]),
-        Sync("script_move", "Move or rename a C# source file between folders of Assets. A rename also renames the class.", false, a =>
-            new { file = Scripts.Move(a.Text("file"), a.Text("destination")) },
+        Sync("script_move", "Move or rename a C# source file between folders of Assets. A rename also renames the class, and the type in the saved scenes and prefabs that use it. namedIn lists the scripts that still have the old name.", false, a =>
+        {
+            var (from, file) = (Path.GetFileNameWithoutExtension(a.Text("file")), Scripts.Move(a.Text("file"), a.Text("destination")));
+            return new { file, namedIn = Path.GetFileNameWithoutExtension(file) == from ? [] : Scripts.Naming(from) };
+        },
             [Value("file", ScriptFile), Value("destination", "New path relative to the project, including the .cs extension.")]),
         Sync("script_delete", "Delete a C# source file.", false, a =>
         {

@@ -31,6 +31,7 @@ internal static class TransformEditing
             var other = Read(node, part);
             for (var axis = 0; axis < 3; axis++)
                 if (MathF.Abs(other[axis] - first[axis]) > tolerance) mixed |= 1 << axis;
+            if (mixed == 0b111) break;
         }
         return mixed;
     }

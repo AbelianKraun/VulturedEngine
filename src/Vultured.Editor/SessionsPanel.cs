@@ -137,7 +137,7 @@ internal sealed partial class EditorApp
         EditorWidgets.Toggle("The game does exactly the same", ref _sessionTestSame);
         EditorWidgets.Toggle("No script reports a problem", ref _sessionTestProblems);
         ImGui.Separator();
-        var selected = SelectedInView();
+        var selected = SelectedNodes();
         for (var index = 0; index < _sessionChecks.Count; index++) DrawSessionCheck(index);
         if (EditorWidgets.Toolbar(EditorIcon.Plus, "Position")) _sessionChecks.Add(new(SessionCheckKind.EndsAt, PathOf(selected), selected is [var node, ..] ? node.WorldMatrix.Translation : default));
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort)) EditorWidgets.SetTooltip("Starts with the selected object and where it is now, such as at the end of a replay.");

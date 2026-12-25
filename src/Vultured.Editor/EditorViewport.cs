@@ -17,7 +17,7 @@ internal sealed partial class EditorApp
         var max = min + size;
         var mouse = ImGui.GetIO().MousePos;
         var localMouse = mouse - min;
-        var selected = SelectedInView();
+        var selected = SelectedNodes();
         var active = selected.FirstOrDefault(node => node.Id == _selection.Active);
         var single = selected is [var node] ? node : null;
         var draw = ImGui.GetWindowDrawList();

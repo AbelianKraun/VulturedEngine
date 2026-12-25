@@ -600,7 +600,7 @@ internal sealed partial class EditorApp
     /// <summary>The selected nodes of the open scene, the active one first: the inspector shows its values.</summary>
     private Node[] InspectedNodes()
     {
-        var nodes = SelectedInEditScene();
+        var nodes = SelectedNodes();
         return [.. nodes.OrderByDescending(node => node.Id == _selection.Active)];
     }
 

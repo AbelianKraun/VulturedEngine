@@ -351,7 +351,7 @@ internal sealed partial class EditorApp
         {
             DrawRevealAsset(InAssets(file));
             if (ImGui.MenuItem("Open in IDE")) Try(() => ProjectIde.Open(_project, path));
-            if (ImGui.MenuItem("Attach to selection", "", false, _selection.Ids.Count > 0)) AttachScript(file, SelectedInEditScene());
+            if (ImGui.MenuItem("Attach to selection", "", false, _selection.Ids.Count > 0)) AttachScript(file, SelectedNodes());
             if (ImGui.MenuItem("Rename"))
             {
                 _renamingScript = file;
@@ -363,9 +363,6 @@ internal sealed partial class EditorApp
         }
         ImGui.PopID();
     }
-
-    private Node[] SelectedInEditScene() =>
-        SceneEditing.Traverse(_editScene.Root).Where(node => _selection.Ids.Contains(node.Id)).ToArray();
 
     /// <summary>Attaches the behaviour <paramref name="file"/> defines to <paramref name="nodes"/>, in one undo step.</summary>
     private void AttachScript(string file, IReadOnlyList<Node> nodes) => Try(() =>
@@ -390,35 +387,35 @@ internal sealed partial class EditorApp
     }
 
     /// <summary>
-    /// Moves or renames a script. Nodes keep the class through a move; a rename renames the class too, so the nodes of the
-    /// open scene switch to the new type in one undo step.
+    /// Moves or renames a script. Nodes keep the class through a move. A rename renames the class too, with the type in the files
+    /// of the scenes and prefabs, so the open ones that use it are read again.
     /// </summary>
     private void MoveScript(string file, string destination)
     {
         if (file == destination) return;
-        var oldType = ScriptSources.BehaviourType(file, _scriptTypes);
-        var moved = _sources.Move(file, destination);
-        var oldName = Path.GetFileNameWithoutExtension(file);
-        var newName = Path.GetFileNameWithoutExtension(moved);
-        if (oldName != newName && oldType is not null)
+        var (oldName, newName) = (Path.GetFileNameWithoutExtension(file), Path.GetFileNameWithoutExtension(destination));
+        var renamed = oldName != newName;
+        string[] users = [];
+        if (renamed)
         {
-            var newType = oldType[..^oldName.Length] + newName;
-            var nodes = SceneEditing.Traverse(_editScene.Root).Where(node => node.Behaviours.Contains(oldType)).ToArray();
-            if (nodes.Length > 0)
-                Mutate($"Rename behaviour {oldName} to {newName}", () =>
-                {
-                    foreach (var node in nodes)
-                    {
-                        node.Behaviours[node.Behaviours.IndexOf(oldType)] = newType;
-                        if (node.BehaviourFields?.Remove(oldType, out var fields) == true) node.BehaviourFields[newType] = fields;
-                    }
-                }, nodes: nodes);
+            var type = _sources.TypeOf(file);
+            var open = _openScenes.Select(pair => (Name: pair.Key, pair.Value.Scene, pair.Value.Dirty)).Append((Name: _sceneName, Scene: _editScene, Dirty: _dirty));
+            var found = open.Where(scene => SceneEditing.Traverse(scene.Scene.Root).Any(node => node.Behaviours.Contains(type))).ToArray();
+            if (found.Length > 0 && !Editing) throw new InvalidOperationException($"Stop Play to rename {oldName}, which the open scene uses.");
+            if (found.FirstOrDefault(scene => scene.Dirty).Name is { } unsaved)
+                throw new InvalidOperationException($"Save {unsaved} first. It uses {oldName}, and the rename reads it again.");
+            users = [.. found.Select(scene => scene.Name)];
         }
+        var moved = _sources.Move(file, destination);
+        foreach (var name in users)
+            if (_openScenes.ContainsKey(name)) _openScenes[name] = ReadDocument(name);
+        if (users.Contains(_sceneName)) Load(_sceneName);
         RefreshScriptFiles();
         OpenAssetFolder(ParentFolder(InAssets(moved)), reveal: true);
         SelectScript(moved);
         if (_scriptJob is null) StartScriptCompile();
-        Report($"Moved {file} to {moved}");
+        var naming = renamed ? _sources.Naming(oldName) : [];
+        Report(naming.Length == 0 ? $"Moved {file} to {moved}" : $"Moved {file} to {moved}. {string.Join(", ", naming)} still name{(naming.Length == 1 ? "s" : "")} {oldName}.");
     }
 
     private void DrawScriptDialogs()
@@ -426,7 +423,7 @@ internal sealed partial class EditorApp
         if (_renamingScript is not null) ImGui.OpenPopup("Rename script");
         if (EditorWidgets.BeginDialog("Rename script", 380))
         {
-            ImGui.TextWrapped("The class is renamed with the file.");
+            EditorWidgets.EmptyState("The class is renamed with the file, in the saved scenes and prefabs too.");
             if (ImGui.IsWindowAppearing()) ImGui.SetKeyboardFocusHere();
             ImGui.SetNextItemWidth(-1);
             var enter = EditorWidgets.InputTextWithHint("##scriptName", "Class name", ref _scriptRename, 65,
@@ -781,7 +778,7 @@ internal sealed partial class EditorApp
     {
         if (ProjectAssets.IsMaterial(key))
         {
-            var selected = SelectedInEditScene();
+            var selected = SelectedNodes();
             var name = DisplayName(Path.GetFileName(key));
             var nodes = AssetDrop.TakingMaterial(selected);
             if (nodes.Length == 0)
@@ -875,7 +872,7 @@ internal sealed partial class EditorApp
         if (_audioPreviewKey == key && EditorWidgets.Action("Stop audio preview")) StopAudioPreview();
         if (ProjectAssets.IsModel(key) || ProjectAssets.IsPrefab(key) || ProjectAssets.IsMaterial(key))
         {
-            var needsSelection = ProjectAssets.IsMaterial(key) && AssetDrop.TakingMaterial(SelectedInEditScene()).Length == 0;
+            var needsSelection = ProjectAssets.IsMaterial(key) && AssetDrop.TakingMaterial(SelectedNodes()).Length == 0;
             ImGui.BeginDisabled(needsSelection);
             if (EditorWidgets.Action(ProjectAssets.IsMaterial(key) ? "Assign to selection" : "Add to scene")) Try(() => UseAsset(key));
             ImGui.EndDisabled();
@@ -970,7 +967,7 @@ internal sealed partial class EditorApp
         if (EditorWidgets.Action("Open in IDE")) Try(() => ProjectIde.Open(_project, path));
         if (wide) ImGui.SameLine();
         ImGui.BeginDisabled(type is null || _selection.Ids.Count == 0);
-        if (EditorWidgets.Action("Attach to selection")) AttachScript(file, SelectedInEditScene());
+        if (EditorWidgets.Action("Attach to selection")) AttachScript(file, SelectedNodes());
         ImGui.EndDisabled();
         if (_selection.Ids.Count == 0 && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
             EditorWidgets.SetTooltip("Select objects to attach this behaviour.");

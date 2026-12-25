@@ -199,17 +199,33 @@ internal static class TemplateProject
             Rewrite(file, text =>
             {
                 var root = JsonNode.Parse(text)!;
-                return RenameBehaviours(root, from + ".", to + ".") ? root.ToJsonString(Indented) : text;
+                return RenameBehaviours(root, name => name.StartsWith(from + ".", StringComparison.Ordinal) ? to + name[from.Length..] : name)
+                    ? root.ToJsonString(Indented) : text;
             });
         }
     }
 
-    private static bool RenameBehaviours(JsonNode? node, string from, string to)
+    /// <summary>The scenes, prefabs and other documents that name a behaviour type, with their text under its new name.</summary>
+    internal static List<(string File, string Before, string After)> PlanTypeRename(string project, string from, string to)
+    {
+        var edits = new List<(string, string, string)>();
+        var escaped = JsonEncodedText.Encode(from).Value;
+        foreach (var file in Documents(project))
+        {
+            var text = Workspace.Read(file);
+            if (!text.Contains(from, StringComparison.Ordinal) && !text.Contains(escaped, StringComparison.OrdinalIgnoreCase)) continue;
+            var root = JsonNode.Parse(text)!;
+            if (RenameBehaviours(root, name => name == from ? to : name)) edits.Add((file, text, root.ToJsonString(Indented)));
+        }
+        return edits;
+    }
+
+    private static bool RenameBehaviours(JsonNode? node, Func<string, string> rename)
     {
         var changed = false;
         if (node is JsonArray items)
         {
-            foreach (var item in items) changed |= RenameBehaviours(item, from, to);
+            foreach (var item in items) changed |= RenameBehaviours(item, rename);
             return changed;
         }
         if (node is not JsonObject data) return false;
@@ -218,24 +234,23 @@ internal static class TemplateProject
             if (key == "behaviours" && value is JsonArray types)
             {
                 for (var index = 0; index < types.Count; index++)
-                    if (types[index] is JsonValue type && type.TryGetValue<string>(out var name) && Starts(name))
-                        (types[index], changed) = (to + name[from.Length..], true);
+                    if (types[index] is JsonValue type && type.TryGetValue<string>(out var name) && rename(name) is var renamed && renamed != name)
+                        (types[index], changed) = (renamed, true);
             }
             else if (key == "behaviourFields" && value is JsonObject fields)
             {
                 foreach (var (name, values) in fields.ToArray())
                 {
-                    if (!Starts(name)) continue;
+                    var renamed = rename(name);
+                    if (renamed == name) continue;
                     fields.Remove(name);
-                    fields[to + name[from.Length..]] = values;
+                    fields[renamed] = values;
                     changed = true;
                 }
             }
-            else changed |= RenameBehaviours(value, from, to);
+            else changed |= RenameBehaviours(value, rename);
         }
         return changed;
-
-        bool Starts(string name) => name.StartsWith(from, StringComparison.Ordinal);
     }
 
     /// <summary>Writes the file only when its text changes, keeping its byte order mark.</summary>
