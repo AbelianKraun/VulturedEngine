@@ -234,6 +234,26 @@ public sealed class AssetReferenceTests : IDisposable
         Assert.Contains("class PlayerMove ", scripts.Read("Assets/PlayerMove.cs"));
     }
 
+    [Fact]
+    public void The_check_of_the_project_reads_only_the_assets_that_changed()
+    {
+        var picture = _assets.ImportFile(Fixture("swatch.png"));
+        var model = _assets.ImportFile(ExportTriangle("tri", 1));
+        Assert.Empty(_assets.WarmImportedAssets());
+        // Nobody can read them, so a second look at either would fail.
+        if (OperatingSystem.IsWindows())
+            using (File.Open(_assets.TextureFile(picture), FileMode.Open, FileAccess.Read, FileShare.None))
+            using (File.Open(_assets.TextureFile("tri.bin"), FileMode.Open, FileAccess.Read, FileShare.None))
+                Assert.Empty(_assets.WarmImportedAssets());
+
+        File.WriteAllBytes(_assets.TextureFile("tri.bin"), [1, 2, 3]);
+        Assert.Equal(model, Assert.Single(_assets.WarmImportedAssets()).Asset);
+        Assert.Equal(model, Assert.Single(_assets.WarmImportedAssets()).Asset);
+        File.Delete(_assets.TextureFile("tri.bin"));
+        File.Copy(Path.Combine(_workspace.PathOnDisk, "tri.bin"), _assets.TextureFile("tri.bin"));
+        Assert.Empty(_assets.WarmImportedAssets());
+    }
+
     /// <summary>Writes a glTF file with one triangle in a buffer of its own, as an export from a modeling tool does, and returns its path.</summary>
     private string ExportTriangle(string name, float width)
     {

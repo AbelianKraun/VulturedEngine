@@ -355,17 +355,40 @@ internal sealed partial class ProjectAssets
         if (!decoder.HasStream) throw new InvalidDataException("The file has no sound.");
     }
 
+    /// <summary>The files each asset was last cooked from without an error, with their sizes and times.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string[] Files, string State)> _cooked = new(StringComparer.Ordinal);
+
+    private static string StateOf(string[] files) => string.Join('|', files.Select(path => new FileInfo(path) is { Exists: true } file ? $"{file.Length}:{file.LastWriteTimeUtc.Ticks}" : "-"));
+
+    /// <summary>
+    /// Cooks <paramref name="key"/> unless the files it comes from have the sizes and times of the last time. An atlas packs what its
+    /// folder holds and a model can take the project's materials by name, so those are always read.
+    /// </summary>
+    private void CookChanged(string key)
+    {
+        if (_cooked.TryGetValue(key, out var last) && StateOf(last.Files) == last.State) return;
+        _cooked.TryRemove(key, out _);
+        _ = Metadata(key);
+        string[] files = [CheckedPath(key), CheckedPath(key + MetaExtension), .. CookDependencies(key).Select(CheckedPath)];
+        var state = StateOf(files);
+        Cook(key);
+        if (!IsAtlas(key) && ImportSettings(key).Model?.Materials != ModelMaterials.UseExisting) _cooked[key] = (files, state);
+    }
+
     /// <summary>Cooks the assets that changed and returns the ones that do not import.</summary>
-    internal List<(string Asset, string Message)> WarmImportedAssets()
+    internal List<(string Asset, string Message)> WarmImportedAssets(CancellationToken cancel = default)
     {
         var failures = new List<(string, string)>();
         foreach (var key in ListFiles().Where(HasNativeAsset))
-            try { Cook(key); }
+        {
+            cancel.ThrowIfCancellationRequested();
+            try { CookChanged(key); }
             catch (Exception error) when (error is not OutOfMemoryException)
             {
                 failures.Add((key, error.Message));
                 Log.Warning($"Cannot import '{key}': {error.Message}");
             }
+        }
         return failures;
     }
 }
