@@ -295,6 +295,7 @@ internal sealed partial class ProjectAssets
     /// </summary>
     public void Reimport(string key, string? source = null)
     {
+        key = key.Replace('\\', '/');
         if (!File.Exists(TextureFile(key))) throw new FileNotFoundException($"Imported asset '{key}' was not found.");
         var settings = ImportSettings(key);
         var path = source ?? settings.Source ?? throw new ArgumentException("Supply the original file path.");

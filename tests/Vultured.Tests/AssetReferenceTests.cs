@@ -176,6 +176,8 @@ public sealed class AssetReferenceTests : IDisposable
         var source = ExportTriangle("tri", 1);
         var key = _assets.ImportFile(source);
         Assert.Equal(1, Width(key));
+        // A model that is broken for its own reasons is not in the way.
+        File.WriteAllText(_assets.TextureFile("broken.gltf"), "not a model");
 
         ExportTriangle("tri", 3);
         _assets.Reimport(key);

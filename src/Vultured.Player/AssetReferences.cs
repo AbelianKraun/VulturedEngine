@@ -92,8 +92,13 @@ internal sealed partial class ProjectAssets
         return result.Order(StringComparer.Ordinal).ToArray();
     }
 
-    private IEnumerable<string> ModelUsers(string key, string? except = null) =>
-        ListModels().Where(model => model != key && model != except && ImportDependencies(model).Contains(key, StringComparer.Ordinal));
+    /// <summary>The models that name the file <paramref name="key"/>. One that cannot be read names nothing.</summary>
+    private string[] ModelUsers(string key, string? except = null) => [.. ListModels().Where(model =>
+    {
+        if (model == key || model == except) return false;
+        try { return ImportDependencies(model).Contains(key, StringComparer.Ordinal); }
+        catch (Exception error) when (error is not OutOfMemoryException) { return false; }
+    })];
 
     /// <summary>The atlases that pack the image <paramref name="key"/>. One whose folder is gone packs nothing.</summary>
     private IEnumerable<string> AtlasUsers(string key)
