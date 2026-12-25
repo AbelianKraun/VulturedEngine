@@ -47,6 +47,7 @@ public sealed class Spline
     private readonly List<SplinePoint> _points = [];
     private SplineType _type;
     private bool _closed;
+    private bool _level;
     private Cubic[] _cubics = [];
     private bool _cubicsDirty = true;
     private bool _tableDirty = true;
@@ -98,6 +99,24 @@ public sealed class Spline
         foreach (var position in positions) spline._points.Add(new SplinePoint(position));
         spline.Invalidate();
         return spline;
+    }
+
+    /// <summary>
+    /// Keeps the frames upright instead of rotation-minimising: their right side lies level but for the roll, as a road over
+    /// hills needs. A stretch that runs straight up keeps the frame before it.
+    /// </summary>
+    public bool Level
+    {
+        get => _level;
+        set { _level = value; Invalidate(); }
+    }
+
+    /// <summary>At least the length of a segment, from its own four control places alone.</summary>
+    internal float SegmentReach(int segment)
+    {
+        EnsureCubics();
+        var c = _cubics[segment];
+        return Vector3.Distance(c.A, c.B) + Vector3.Distance(c.B, c.C) + Vector3.Distance(c.C, c.D);
     }
 
     // ---- Editing ----------------------------------------------------------------------------------------------
@@ -480,6 +499,12 @@ public sealed class Spline
     {
         var up = MathF.Abs(tangents[0].Y) > 0.999f ? -Vector3.UnitZ : Vector3.UnitY;
         _normals[0] = Orthogonalize(up, tangents[0], Vector3.UnitX);
+        if (_level)
+        {
+            for (var i = 1; i < _normals.Length; i++)
+                _normals[i] = Orthogonalize(MathF.Abs(tangents[i].Y) > 0.999f ? _normals[i - 1] : Vector3.UnitY, tangents[i], _normals[i - 1]);
+            return;
+        }
         for (var i = 0; i + 1 < _normals.Length; i++)
         {
             var v1 = _positions[i + 1] - _positions[i];

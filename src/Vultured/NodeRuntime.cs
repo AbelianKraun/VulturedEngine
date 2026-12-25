@@ -3,7 +3,7 @@ namespace Vultured;
 /// <summary>
 /// The runtime halves of a node's components: objects that exist while the matching settings do and hold what settings
 /// cannot, such as GPU resources, textures resolved from keys and simulation state. Scripts reach each one through
-/// <c>App</c> (<c>GetMeshRenderer</c>, <c>GetSprite</c>, <c>GetTilemap</c>, <c>GetSpriteAnimator</c>, <c>GetLight2D</c>, <c>GetShadowCaster2D</c>, <c>GetLight</c>, <c>GetCamera</c>, <c>GetVirtualCamera</c>, <c>GetShakeSource</c>, <c>GetCamera2D</c>, <c>GetDecal</c>, <c>GetProjector</c>, <c>GetWater</c>, <c>GetForceZone</c>, <c>GetWindZone</c>, <c>GetWorldCanvas</c>, <c>GetCable</c>, <c>GetBreakable</c>, <c>GetCharacterRagdoll</c>, <c>GetSpringBones</c>, <c>GetMorphTargets</c>, <c>GetPostVolume</c>, <c>GetWeatherRegion</c>, <c>GetReflectionProbe</c>, <c>GetAcousticZone</c>, <c>GetFluid</c>, <c>GetDynamicLayers</c>).
+/// <c>App</c> (<c>GetMeshRenderer</c>, <c>GetSprite</c>, <c>GetTilemap</c>, <c>GetSpriteAnimator</c>, <c>GetLight2D</c>, <c>GetShadowCaster2D</c>, <c>GetLight</c>, <c>GetCamera</c>, <c>GetVirtualCamera</c>, <c>GetShakeSource</c>, <c>GetCamera2D</c>, <c>GetDecal</c>, <c>GetProjector</c>, <c>GetWater</c>, <c>GetForceZone</c>, <c>GetWindZone</c>, <c>GetWorldCanvas</c>, <c>GetCable</c>, <c>GetBreakable</c>, <c>GetCharacterRagdoll</c>, <c>GetSpringBones</c>, <c>GetMorphTargets</c>, <c>GetPostVolume</c>, <c>GetWeatherRegion</c>, <c>GetReflectionProbe</c>, <c>GetAcousticZone</c>, <c>GetFluid</c>, <c>GetDynamicLayers</c>, <c>GetSpline</c>).
 /// </summary>
 internal sealed class NodeRuntime(Node node)
 {
@@ -38,6 +38,7 @@ internal sealed class NodeRuntime(Node node)
     private Breakable? _breakable;
     private CharacterRagdoll? _characterRagdoll;
     private WorldCanvas? _worldCanvas;
+    private Splines.SceneSpline? _spline;
 
     public MeshRenderer? MeshRenderer => node.Components?.MeshRenderer is null ? null : _meshRenderer ??= new(node);
     public Sprite? Sprite => node.Components?.Sprite is null ? null : _sprite ??= new(node);
@@ -74,6 +75,7 @@ internal sealed class NodeRuntime(Node node)
     public Breakable? Breakable => node.Components?.Breakable is null ? null : _breakable ??= new(node);
     public CharacterRagdoll? CharacterRagdoll => node.Components?.CharacterRagdoll is null ? null : _characterRagdoll ??= new(node);
     public WorldCanvas? WorldCanvas => node.Components?.WorldCanvas is null ? null : _worldCanvas ??= new(node);
+    public Splines.SceneSpline? Spline => node.Components?.Path is null ? null : _spline ??= new(node);
 
     /// <summary>Drops the halves whose settings are gone, so a component added again starts fresh.</summary>
     public void Prune(NodeComponents? components)
@@ -102,6 +104,7 @@ internal sealed class NodeRuntime(Node node)
             _layers?.Dispose();
             _layers = null;
         }
+        if (components?.Path is null) _spline = null;
         if (!HasLight(components)) _light = null;
         if (components?.Camera is null) _camera = null;
         if (components?.VirtualCamera is null) _virtualCamera = null;

@@ -675,6 +675,7 @@ internal sealed partial class BrowserSession : IDisposable
             item.Scripts!.Update(_time);
             item.Ripples.Update(item.Scene, _time.Total);
             UpdateCharacters(item);
+            item.App.Splines.Update();
             item.App.Terrain.Update();
             item.Scene.Navigation.Update(item.Scene.Root, _time.Delta);
             item.App.Systems.Update(item.App.Entities, _time.Delta);

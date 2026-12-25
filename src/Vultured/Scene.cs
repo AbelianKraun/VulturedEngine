@@ -205,7 +205,14 @@ public sealed class Node
         }
     }
 
-    public bool Visible { get; set; } = true;
+    /// <summary>False too while a road or river of the terrain's <see cref="LandscapeSettings.EditLayers"/> clears a placed object away.</summary>
+    public bool Visible { get => ShownByAuthor && !Cleared; set => ShownByAuthor = value; }
+
+    /// <summary><see cref="Visible"/> as the scene and its scripts set it.</summary>
+    internal bool ShownByAuthor { get; private set; } = true;
+
+    /// <summary>An edit layer of the terrain keeps the ground clear here. Never saved: it follows from the layers.</summary>
+    internal bool Cleared { get; set; }
 
     /// <summary>Whether this node and every ancestor are <see cref="Visible"/>.</summary>
     internal bool VisibleInHierarchy

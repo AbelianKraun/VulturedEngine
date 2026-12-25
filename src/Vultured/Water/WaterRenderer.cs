@@ -39,6 +39,7 @@ internal sealed unsafe partial class WaterRenderer : IDisposable
     private readonly Dictionary<WaterBody, Surface> _surfaces = [];
     private readonly uint[] _oceanIndexCounts = new uint[OceanGrid.Levels];
     private Mesh? _oceanMesh;
+    private Texture? _along, _smallWaves;
 
     /// <param name="sceneLayout">Layout of <see cref="OpaqueSceneInputs.Set"/>, bound at set 1 while surfaces draw.</param>
     public WaterRenderer(GraphicsDevice gd, DescriptorSetLayout frameLayout, DescriptorSetLayout sceneLayout, SampleCountFlags samples, DebugPipelines debug)
@@ -92,8 +93,7 @@ internal sealed unsafe partial class WaterRenderer : IDisposable
             new DescriptorPoolSize(DescriptorType.UniformBuffer, 2),
             new DescriptorPoolSize(DescriptorType.CombinedImageSampler, 4));
         var sets = new DescriptorSet[2];
-        var flow = body.FlowTexture ?? defaultTexture;
-        var normal = body.NormalTexture ?? defaultTexture;
+        var (flow, normal) = Textures(body, defaultTexture);
         for (var i = 0; i < sets.Length; i++)
         {
             var set = sets[i] = AllocateSet(pool, _bodyLayout, $"Water surface grid {i}");
@@ -107,12 +107,19 @@ internal sealed unsafe partial class WaterRenderer : IDisposable
         _surfaces.Add(body, new Surface(mesh, buffers, pool, sets, body.SurfaceVersion, flow, normal));
     }
 
+    /// <summary>The maps a body is drawn with: its own, or without them what flows along the mesh, or still and flat water.</summary>
+    private (Texture Flow, Texture Normal) Textures(WaterBody body, Texture still)
+    {
+        if (!body.Current.FlowsAlong) return (body.FlowTexture ?? still, body.NormalTexture ?? still);
+        return (body.FlowTexture ?? (_along ??= new(_gd, 1, 1, WaterFlow.AlongTexel, srgb: false, "Water flow along its mesh")),
+            body.NormalTexture ?? (_smallWaves ??= new(_gd, WaterFlow.RippleSide, WaterFlow.RippleSide, WaterFlow.RipplePixels(), srgb: false, "Water ripples")));
+    }
+
     /// <summary>Rebuilds the GPU copy of <paramref name="body"/> when its surface, ripple area or textures changed.</summary>
     public void Refresh(WaterBody body, Texture defaultTexture)
     {
         var surface = _surfaces[body];
-        if (surface.Version == body.SurfaceVersion && surface.Flow == (body.FlowTexture ?? defaultTexture)
-            && surface.Normal == (body.NormalTexture ?? defaultTexture)) return;
+        if (surface.Version == body.SurfaceVersion && (surface.Flow, surface.Normal) == Textures(body, defaultTexture)) return;
         Release(body, surface);
         Add(body, defaultTexture);
     }
@@ -356,6 +363,8 @@ internal sealed unsafe partial class WaterRenderer : IDisposable
         _fft?.Dispose();
         _waves.Dispose();
         _oceanMesh?.Dispose();
+        _along?.Dispose();
+        _smallWaves?.Dispose();
         _gd.DeferDestroy(() =>
         {
             Vk.DestroyPipeline(_gd.Device, _graphicsPipeline, null);

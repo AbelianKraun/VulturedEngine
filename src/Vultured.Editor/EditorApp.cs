@@ -295,6 +295,7 @@ internal sealed partial class EditorApp : Application
         if (_play is null)
         {
             ShowWind(_editScene);
+            Try(() => _graphics.FollowTerrain(_editScene));
             UpdatePlacement(Time.Delta);
             if (_drop is null && _assetWatcher?.TakeReady() == true)
                 Try(() =>
@@ -446,9 +447,9 @@ internal sealed partial class EditorApp : Application
     private void JumpHistory(int position)
     {
         var start = Stopwatch.GetTimestamp();
-        try { _history.Jump(position, _editScene, Restore, sculpt =>
+        try { _history.Jump(position, _editScene, Restore, (layer, sculpt) =>
         {
-            _editScene.Landscape = _editScene.Landscape! with { Sculpt = sculpt };
+            _editScene.Landscape = _editScene.Landscape!.WithSculpt(layer, sculpt);
             _graphics.ApplyTerrain(_editScene);
         }); }
         finally { RecordHistoryTime(start); }

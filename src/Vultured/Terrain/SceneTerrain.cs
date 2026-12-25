@@ -16,7 +16,7 @@ internal interface ITerrainGround
 /// and fill holes while the game runs. Changes take effect at once in the picture, the shadows, the physics, the grass and
 /// the plants. They go into <see cref="Scene.Landscape"/>, which creates and removes the terrain itself.
 /// </summary>
-public sealed class SceneTerrain
+public sealed partial class SceneTerrain
 {
     private readonly Scene _scene;
     private readonly Func<ITerrainGround?> _ground;
@@ -66,7 +66,7 @@ public sealed class SceneTerrain
     /// <summary>Whether there is ground at a world position: on the terrain and not in a hole.</summary>
     public bool HasGround(float x, float z) => _ground()?.Heightfield.HasGround(x, z) == true;
 
-    /// <summary>Paints a layer in a circle around a world position.</summary>
+    /// <summary>Paints a layer in a circle around a world position, on <see cref="ActiveEditLayer"/>.</summary>
     /// <param name="strength">Share of the ground in the middle that changes over to the layer, from 0 to 1.</param>
     /// <param name="falloff">Share of the radius over which the strength fades out, from 0 to 1.</param>
     public void Paint(int layer, Vector2 center, float radius, float strength = 1, float falloff = 0.5f)
@@ -77,7 +77,13 @@ public sealed class SceneTerrain
         Check(center, radius);
         if (!(strength is >= 0 and <= 1)) throw new ArgumentOutOfRangeException(nameof(strength));
         if (!(falloff is >= 0 and <= 1)) throw new ArgumentOutOfRangeException(nameof(falloff));
-        if (_apply is null || _scene.Landscape is not { } settings) ground.Paint(layer, center, radius, strength, falloff);
+        if (ActiveEditLayer is { } active)
+        {
+            var edit = EditLayers[TerrainEditLayers.Find(EditLayers, active)];
+            if (edit.Kind != TerrainLayerKind.Sculpt) throw new InvalidOperationException($"The edit layer '{edit.Name}' makes its own ground. Select the base or a sculpt layer to paint.");
+            SetEditLayers(TerrainEditLayers.Set(EditLayers, edit with { Brushes = [.. edit.Brushes ?? [], new(layer, center, radius, strength, falloff)] }));
+        }
+        else if (_apply is null || _scene.Landscape is not { } settings) ground.Paint(layer, center, radius, strength, falloff);
         else
         {
             _scene.Landscape = settings with { Brushes = [.. settings.Brushes ?? [], new(layer, center, radius, strength, falloff)] };
@@ -112,18 +118,18 @@ public sealed class SceneTerrain
     /// by height and slope, grass, plants and what <see cref="Scene.PaintScatter"/> placed follow at once, and marks in the ground
     /// that moved are smoothed. Navigation baked with <see cref="NavigationBakeSettings.Terrain"/> follows by the next frame.
     /// </summary>
-    public void WriteHeights(TexelRect samples, ReadOnlySpan<float> heights) => Edit(Ground.Heightfield.Sculpted(samples, heights));
+    public void WriteHeights(TexelRect samples, ReadOnlySpan<float> heights) => Edit(Ground.Heightfield.Sculpted(samples, heights, ActiveEditLayer));
 
     /// <summary>Applies one touch of a sculpting brush. What follows it is as in <see cref="WriteHeights"/>.</summary>
     /// <exception cref="ArgumentException">A value of the brush is out of range, or one its mode needs is missing.</exception>
-    public void Sculpt(TerrainBrush brush) => Edit(Ground.Heightfield.Sculpted(brush));
+    public void Sculpt(TerrainBrush brush) => Edit(Ground.Heightfield.Sculpted(brush, ActiveEditLayer));
 
     /// <summary>Reads a square grey PNG or RAW image of the project for <see cref="TerrainBrush.Stamp"/>. Keep it: this reads the file each time.</summary>
     /// <remarks>An exported game carries an image that a script names in a string when it was imported as a heightmap.</remarks>
     public TerrainStamp LoadStamp(string key) =>
         (StampReader ?? throw new InvalidOperationException("This scene has no project to load a stamp from."))(key);
 
-    /// <summary>Takes back everything that was sculpted, in the editor and since.</summary>
+    /// <summary>Takes back everything that was sculpted on <see cref="ActiveEditLayer"/>, in the editor and since.</summary>
     public void ResetHeights()
     {
         _ = Ground;
@@ -144,23 +150,27 @@ public sealed class SceneTerrain
         var (next, rebase) = settings.Resize(samples, size, keepGround);
         _scene.Landscape = next;
         _apply();
-        if (rebase) Edit(TerrainSculpt.Between(Ground.Heightfield, field));
+        if (rebase) SetGround(Ground.Heightfield, TerrainSculpt.Between(Ground.Heightfield.Base, field.Base), next.EditLayers);
     }
 
-    /// <summary>Goes back to the sculpting of an earlier moment on the same ground.</summary>
-    internal void Return(TerrainSculpt? sculpt) => Edit(sculpt);
+    /// <summary>Goes back to the sculpting and the edit layers of an earlier moment on the same ground.</summary>
+    internal void Return(TerrainSculpt? sculpt, TerrainEditLayer[]? layers)
+    {
+        var field = Ground.Heightfield;
+        if (ReferenceEquals(sculpt, field.Sculpt) && ReferenceEquals(layers, EditLayers is TerrainEditLayer[] { Length: > 0 } now ? now : null)) return;
+        SetGround(field, sculpt, layers);
+    }
 
+    /// <summary>Gives the active layer other heights.</summary>
     private void Edit(TerrainSculpt? next)
     {
         var field = Ground.Heightfield;
-        if (ReferenceEquals(next, field.Sculpt)) return;
-        Watch();
-        if (_apply is null || _scene.Landscape is not { } settings) field.Sculpt = next;
-        else
+        if (ActiveEditLayer is { } active)
         {
-            _scene.Landscape = settings with { Sculpt = next };
-            _apply();
+            var layer = EditLayers[TerrainEditLayers.Find(EditLayers, active)];
+            if (!ReferenceEquals(next, layer.Sculpt)) SetEditLayers(TerrainEditLayers.Set(EditLayers, layer with { Sculpt = next }));
         }
+        else if (!ReferenceEquals(next, field.Sculpt)) SetGround(field, next, (Settings is { } settings ? settings.EditLayers : _ownLayers));
     }
 
     /// <summary>Follows the heights of the terrain that is there now, whoever changes them.</summary>
@@ -179,6 +189,7 @@ public sealed class SceneTerrain
         _replaced = old is not null && field is not null && !SameGround(old, field)
             ? (Vector2.Min(old.Origin, field.Origin), Vector2.Max(old.Origin + new Vector2(old.WorldSize), field.Origin + new Vector2(field.WorldSize))) : null;
         _watched = field;
+        _clearedFor = null;
 
         // Other layers or grass build the terrain again too, on the same ground.
         static bool SameGround(Heightfield a, Heightfield b) => (a.Samples, a.CellSize, a.Origin) == (b.Samples, b.CellSize, b.Origin) && a.Holes.Count == b.Holes.Count && a.Heights.SequenceEqual(b.Heights);
@@ -215,10 +226,16 @@ public sealed class SceneTerrain
                 yield return (node, rise);
     }
 
-    /// <summary>Brings navigation up to date with the ground that moved since the last call. The host calls it once a frame.</summary>
+    /// <summary>Brings the roads and rivers up to date with their splines, and navigation with the ground that moved since the last call. The host calls it once a frame.</summary>
     internal void Update()
     {
         Watch();
+        if (_watched is { } ground)
+        {
+            FollowSplines(ground);
+            ClearPlaced(ground);
+        }
+        else ShowPlaced();
         if (_moved.IsEmpty && _replaced is null) return;
         var (field, moved, replaced) = (_watched!, _moved.Take(), _replaced);
         _replaced = null;

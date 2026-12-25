@@ -89,10 +89,18 @@ public sealed class Terrain : ITerrainGround, IDisposable
         _vertexPatch = new GpuPatch(gd, "Terrain vertices");
         heightfield.Holes.Changed += OnHolesChanged;
         heightfield.HeightsChanged += OnHeightsChanged;
+        heightfield.CoverChanged += OnCoverChanged;
         _changedCells = new(0, 0, heightfield.Samples - 1, heightfield.Samples - 1);
     }
 
     private void OnHolesChanged(TexelRect cells) => _changedCells = _changedCells.Union(cells);
+
+    private void OnCoverChanged(TexelRect samples)
+    {
+        Splat.Follow(Heightfield, samples, cover: true);
+        FlushSplat();
+        Vegetation?.Follow(Heightfield, samples);
+    }
 
     private void OnHeightsChanged(HeightChange change)
     {
@@ -209,6 +217,7 @@ public sealed class Terrain : ITerrainGround, IDisposable
     {
         Heightfield.Holes.Changed -= OnHolesChanged;
         Heightfield.HeightsChanged -= OnHeightsChanged;
+        Heightfield.CoverChanged -= OnCoverChanged;
         _vertexPatch.Dispose();
         foreach (var cut in _cutChunks.Values) cut.Indices?.Dispose();
         foreach (var set in _vegetationSets) set.Dispose();

@@ -112,7 +112,7 @@ internal sealed class StateSubject
             state.Write(position);
             state.Write(rotation);
             state.Write(Node.Transform.Scale);
-            state.Write((int)(Node.Visible ? Flags.Visible : 0));
+            state.Write((int)(Node.ShownByAuthor ? Flags.Visible : 0));
             Close(StateKind.Transform);
         }
 #if VULTURED_BROWSER

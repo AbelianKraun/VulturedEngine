@@ -365,7 +365,8 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     {
         foreach (var node in WebSceneRendering.VisibleNodes(scene.Root))
         {
-            if (DrawWorldCanvas(node, camera) || node.MeshRenderer is not { } renderer || node.IsInPieces) continue;
+            if (DrawWorldCanvas(node, camera) || node.MeshRenderer is not { } renderer || node.IsInPieces
+                || node.Components?.Water is { Shape: WaterShape.Mesh }) continue;
             var cable = node.Runtime.Cable;
             if ((cable is null ? renderer.Mesh : cable.Draw(scene.Cables.Alpha)) is not { IsDisposed: false, IndexCount: > 0 } mesh) continue;
             var material = renderer.Material;

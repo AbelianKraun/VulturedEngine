@@ -275,7 +275,7 @@ internal sealed partial class EditorApp
     private static readonly (string Label, JsonObject Patch)[] WaterPresets =
     [
         ("Ocean", new() { ["shape"] = nameof(WaterShape.Infinite), ["waves"] = nameof(WaterWaves.Ocean), ["size"] = new JsonObject { ["x"] = 64, ["y"] = 64 } }),
-        ("River", new() { ["shape"] = nameof(WaterShape.Mesh), ["waves"] = nameof(WaterWaves.Flow) }),
+        ("River", new() { ["shape"] = nameof(WaterShape.Mesh), ["waves"] = nameof(WaterWaves.Flow), ["flowAlong"] = true }),
         ("Pool", new() { ["shape"] = nameof(WaterShape.Rectangle), ["waves"] = nameof(WaterWaves.Still) }),
         ("Puddle", new()
         {
@@ -327,6 +327,7 @@ internal sealed partial class EditorApp
                 return !(name == "size" && settings["shape"]?.GetValue<string>() == nameof(WaterShape.Mesh)
                     || name is "preset" or "windSpeed" or "windDirectionDegrees" or "followWind" && waves != nameof(WaterWaves.Ocean)
                     || name is "windSpeed" or "windDirectionDegrees" && settings["followWind"]?.GetValue<bool>() == true
+                    || name is "flowAlong" && (waves != nameof(WaterWaves.Flow) || settings["shape"]?.GetValue<string>() != nameof(WaterShape.Mesh))
                     || name is "flowMap" or "flowRate" or "flowDistance" && waves != nameof(WaterWaves.Flow)
                     || name is "normalMap" or "normalTiling" or "rainRipples" or "shoreBlend" or "wetShore" or "screenReflections"
                         or "roughness" && waves == nameof(WaterWaves.Ocean)

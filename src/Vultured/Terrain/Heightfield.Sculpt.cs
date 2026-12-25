@@ -36,13 +36,13 @@ public sealed partial class Heightfield
     public int HeightsVersion { get; private set; }
 
     /// <summary>
-    /// What the edits so far changed of the heights this field was made with, or null. Setting another one moves only the
+    /// What sculpting the base so far changed of the heights this field was made with, or null. Setting another one moves only the
     /// ground between the two, which is how undo, a loaded scene and a script's strokes all arrive here.
     /// </summary>
     public TerrainSculpt? Sculpt
     {
         get => _sculpt;
-        internal set => Follow(value);
+        internal set => Compose(value, _edits);
     }
 
     /// <summary>The samples inside a rectangle of the world, clipped to the field.</summary>
@@ -70,7 +70,7 @@ public sealed partial class Heightfield
     /// and the physics bodies made from this field follow. In a running scene use <see cref="SceneTerrain.WriteHeights"/>,
     /// which also moves navigation, ground marks and placed objects.
     /// </summary>
-    public void WriteHeights(TexelRect samples, ReadOnlySpan<float> heights) => Sculpt = Sculpted(samples, heights);
+    public void WriteHeights(TexelRect samples, ReadOnlySpan<float> heights) => Sculpt = Sculpted(samples, heights, null);
 
     /// <summary>Applies one touch of a brush. In a running scene use <see cref="SceneTerrain.Sculpt"/>.</summary>
     public void Apply(TerrainBrush brush) => Sculpt = Sculpted(brush);
@@ -78,103 +78,37 @@ public sealed partial class Heightfield
     /// <summary>Takes back every edit of the heights.</summary>
     public void ResetHeights() => Sculpt = null;
 
-    /// <summary>The sculpt that has the effect of a brush, without changing the field.</summary>
-    internal TerrainSculpt? Sculpted(TerrainBrush brush)
+    /// <summary>The sculpt that has the effect of a brush on the base, without changing the field.</summary>
+    internal TerrainSculpt? Sculpted(TerrainBrush brush) => Sculpted(brush, null);
+
+    /// <summary>The sculpt that gives a rectangle new heights, without changing the field, which has no edit layers above.</summary>
+    internal TerrainSculpt? Sculpted(TexelRect samples, ReadOnlySpan<float> heights)
     {
-        ArgumentNullException.ThrowIfNull(brush);
-        brush.Validate();
-        var rect = brush.Reach(this);
-        return rect.IsEmpty ? _sculpt : Sculpted(rect, brush.Shape(this, rect));
+        Check(samples, heights);
+        var wanted = heights.ToArray();
+        var changed = (_sculpt ?? new TerrainSculpt(Samples)).Changed(samples, (x, z, unit) =>
+        {
+            var i = z * Samples + x;
+            var height = wanted[(z - samples.Y) * samples.Width + x - samples.X];
+            // Rounding must not move ground that the edit left alone.
+            return height == _heights[i] ? unit : TerrainSculpt.ToUnits(height - (_base ?? _heights)[i]);
+        });
+        return _sculpt is null && changed.TileCount == 0 ? null : changed;
     }
 
-    /// <summary>The sculpt that gives a rectangle new heights, without changing the field.</summary>
-    internal TerrainSculpt? Sculpted(TexelRect samples, ReadOnlySpan<float> heights)
+    private void Check(TexelRect samples, ReadOnlySpan<float> heights)
     {
         Check(samples);
         if (heights.Length != samples.Width * samples.Height)
             throw new ArgumentException($"Expected {samples.Width * samples.Height} heights, got {heights.Length}.", nameof(heights));
         foreach (var height in heights)
             if (!(MathF.Abs(height) <= 100_000)) throw new ArgumentOutOfRangeException(nameof(heights), "Heights are -100000 to 100000 metres.");
-        const int side = TerrainSculpt.TileSide;
-        var ground = _base ?? _heights;
-        var sculpt = _sculpt ?? new TerrainSculpt(Samples);
-        var changes = new List<(int, int[]?)>();
-        for (var tz = samples.Y / side; tz <= (samples.Y + samples.Height - 1) / side; tz++)
-        for (var tx = samples.X / side; tx <= (samples.X + samples.Width - 1) / side; tx++)
-        {
-            var tile = tz * sculpt.TilesPerSide + tx;
-            var before = sculpt.Units(tile);
-            var units = before.IsEmpty ? new int[side * side] : before.ToArray();
-            var changed = false;
-            for (var z = Math.Max(tz * side, samples.Y); z < Math.Min((tz + 1) * side, samples.Y + samples.Height); z++)
-            for (var x = Math.Max(tx * side, samples.X); x < Math.Min((tx + 1) * side, samples.X + samples.Width); x++)
-            {
-                var i = z * Samples + x;
-                var height = heights[(z - samples.Y) * samples.Width + x - samples.X];
-                // Rounding must not move ground that the edit left alone.
-                if (height == _heights[i]) continue;
-                ref var unit = ref units[(z - tz * side) * side + x - tx * side];
-                var next = TerrainSculpt.ToUnits(height - ground[i]);
-                changed |= next != unit;
-                unit = next;
-            }
-            if (changed) changes.Add((tile, units));
-        }
-        return changes.Count == 0 ? _sculpt : sculpt.With(changes);
     }
 
     private void Check(TexelRect samples)
     {
         if (samples.IsEmpty || samples.Clamp(Samples, Samples) != samples)
             throw new ArgumentOutOfRangeException(nameof(samples), $"The rectangle must lie on the {Samples} by {Samples} samples of the terrain.");
-    }
-
-    private void Follow(TerrainSculpt? next)
-    {
-        if (next?.Samples is { } samples && samples != Samples) next = next.Resample(Samples);
-        if (ReferenceEquals(next, _sculpt)) return;
-        const int side = TerrainSculpt.TileSide;
-        var perSide = (Samples + side - 1) / side;
-        var moved = new List<int>();
-        var changed = new TexelRegions();
-        for (var tile = 0; tile < perSide * perSide; tile++)
-        {
-            if (TerrainSculpt.Same(_sculpt, next, tile)) continue;
-            var was = _sculpt is null ? [] : _sculpt.Units(tile);
-            var now = next is null ? [] : next.Units(tile);
-            int left = side, top = side, right = -1, bottom = -1;
-            for (var i = 0; i < side * side; i++)
-            {
-                if ((was.IsEmpty ? 0 : was[i]) == (now.IsEmpty ? 0 : now[i])) continue;
-                (left, right) = (Math.Min(left, i % side), Math.Max(right, i % side));
-                (top, bottom) = (Math.Min(top, i / side), i / side);
-            }
-            if (right < 0) continue;
-            moved.Add(tile);
-            changed.Add(new TexelRect(tile % perSide * side + left, tile / perSide * side + top, right - left + 1, bottom - top + 1).Clamp(Samples, Samples));
-        }
-        if (changed.IsEmpty)
-        {
-            _sculpt = next;
-            return;
-        }
-        HeightChange[] changes = [.. changed.Take().Select(area => new HeightChange(area, ReadHeights(area)))];
-        _base ??= [.. _heights];
-        _sculpt = next;
-        foreach (var tile in moved)
-        {
-            var units = next is null ? [] : next.Units(tile);
-            var (left, top) = (tile % perSide * side, tile / perSide * side);
-            for (var z = top; z < Math.Min(top + side, Samples); z++)
-            for (var x = left; x < Math.Min(left + side, Samples); x++)
-            {
-                var unit = units.IsEmpty ? 0 : units[(z - top) * side + x - left];
-                _heights[z * Samples + x] = _base[z * Samples + x] + unit / TerrainSculpt.UnitsPerMetre;
-            }
-        }
-        foreach (var change in changes) Measure(change.Rect);
-        HeightsVersion++;
-        foreach (var change in changes) HeightsChanged?.Invoke(change);
     }
 
     /// <summary>Keeps the lowest and highest point exact by looking only at the rows an edit touched.</summary>

@@ -4,7 +4,7 @@ internal static class ScenePaths
 {
     public static Spline Curve(PathSettings path)
     {
-        var spline = new Spline(path.Type, path.Closed);
+        var spline = new Spline(path.Type, path.Closed) { Level = path.Level };
         foreach (var point in path.Points) spline.AddPoint(point);
         if (path.Type == SplineType.Bezier && path.AutoHandles) spline.AutoSmoothHandles();
         return spline;

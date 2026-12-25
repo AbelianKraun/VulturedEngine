@@ -53,7 +53,7 @@ internal sealed class NodeCopy
         copy.MotionCut = true;
         copy.Name = source.Name;
         copy.Tag = source.Tag;
-        copy.Visible = source.Visible;
+        copy.Visible = source.ShownByAuthor;
         copy.PrefabSource = source.PrefabSource;
         copy.LayerMask = source.LayerMask;
         copy.Swing = null;

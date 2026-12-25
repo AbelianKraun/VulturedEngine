@@ -50,7 +50,7 @@ internal sealed unsafe class GrassFieldRenderer : IDisposable
     private readonly HashSet<Node> _activeContacts = [];
     private Terrain? _terrain;
     private GrassFieldMap? _map;
-    private int _holesVersion;
+    private (int Cut, int Bare) _holesVersion;
     private readonly TexelRegions _changedHeights = new();
     private readonly GpuPatch _heightPatch;
     private GpuBuffer? _terrainData, _trail, _blades;
@@ -147,7 +147,7 @@ internal sealed unsafe class GrassFieldRenderer : IDisposable
         var field = terrain.Heightfield;
         _tileSide = (int)MathF.Ceiling(field.WorldSize / GrassFieldMath.TileSize);
         _trailSide = (int)Math.Clamp(MathF.Ceiling(field.WorldSize * 2), 32, 1024);
-        if (_terrainData is null || !ReferenceEquals(_map, settings.FieldMap) || _holesVersion != field.Holes.Version)
+        if (_terrainData is null || !ReferenceEquals(_map, settings.FieldMap) || _holesVersion != (field.Holes.Version, field.BareVersion))
         {
             UploadTerrainData(field, settings.FieldMap);
             Barrier(cmd, PipelineStageFlags2.TransferBit, AccessFlags2.TransferWriteBit,
@@ -182,7 +182,7 @@ internal sealed unsafe class GrassFieldRenderer : IDisposable
         config[4] = new(Math.Clamp(settings.FullDensityDistance, 0, maxDistance), Math.Clamp(settings.MinBladeHeight, 0, height),
             height, width);
         config[5] = new(limit, _capacity, BitConverter.Int32BitsToSingle(settings.Seed), sourceCount);
-        config[6] = Species(settings.ShortGrass) with { W = field.Holes.Count > 0 ? 1 : 0 };
+        config[6] = Species(settings.ShortGrass) with { W = field.Holes.Count > 0 || field.HasBare ? 1 : 0 };
         config[7] = Species(settings.TallGrass);
         config[8] = Species(settings.Flowers);
         config[9] = new(GrassFieldMath.Recovery(delta, settings.RecoveryHalfLife), 2 * height * maxScale,
@@ -280,12 +280,13 @@ internal sealed unsafe class GrassFieldRenderer : IDisposable
         var heights = MemoryMarshal.Cast<float, uint>(field.Heights);
         var tiles = _tileSide <= CachedTileSideLimit ? _tileSide * _tileSide : 0;
         var texels = (map?.Resolution ?? 1) * (map?.Resolution ?? 1);
-        var holes = field.Holes;
+        var (holes, cellsPerSide) = (field.Holes, field.Samples - 1);
+        var bare = holes.Count > 0 || field.HasBare;
         var holeStart = heights.Length + 2 * (tiles + texels);
-        var data = new uint[holeStart + (holes.Count > 0 ? (holes.CellsPerSide * holes.CellsPerSide + 31) / 32 : 0)];
-        for (var z = 0; holes.Count > 0 && z < holes.CellsPerSide; z++)
-        for (var x = 0; x < holes.CellsPerSide; x++)
-            if (holes[x, z]) data[holeStart + (z * holes.CellsPerSide + x >> 5)] |= 1u << (z * holes.CellsPerSide + x & 31);
+        var data = new uint[holeStart + (bare ? (cellsPerSide * cellsPerSide + 31) / 32 : 0)];
+        for (var z = 0; bare && z < cellsPerSide; z++)
+        for (var x = 0; x < cellsPerSide; x++)
+            if (holes[x, z] || field.IsBare(x, z)) data[holeStart + (z * cellsPerSide + x >> 5)] |= 1u << (z * cellsPerSide + x & 31);
         heights.CopyTo(data);
         for (var i = 0; i < tiles; i++)
         {
@@ -307,7 +308,7 @@ internal sealed unsafe class GrassFieldRenderer : IDisposable
         _terrainData?.Dispose();
         _terrainData = buffer;
         _map = map;
-        _holesVersion = holes.Version;
+        _holesVersion = (holes.Version, field.BareVersion);
     }
 
     public void RecordGeneration(CommandBuffer cmd, in Matrix4x4 projection, Vector3 eye, Vector4 wind, float distance,

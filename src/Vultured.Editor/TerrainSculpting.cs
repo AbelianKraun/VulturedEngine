@@ -76,7 +76,7 @@ internal sealed partial class EditorApp
                     break;
             }
         }
-        if (current.Sculpt is { TileCount: > 0 } sculpt)
+        if (current.SculptOf(ActiveEditLayer(current) ?? Guid.Empty) is { TileCount: > 0 } sculpt)
         {
             EditorWidgets.EmptyState($"{sculpt.TileCount} of {sculpt.TilesPerSide * sculpt.TilesPerSide} tiles sculpted");
             if (EditorWidgets.Action("Reset sculpting") && Renderer.Terrain is { } terrain) Try(() =>
@@ -117,10 +117,11 @@ internal sealed partial class EditorApp
 
     private TerrainStroke Stroke(Terrain terrain)
     {
-        if (_terrainStroke is { } running && running.Owner == _editScene && running.Field == terrain.Heightfield) return running;
+        var layer = ActiveEditLayer(_editScene.Landscape);
+        if (_terrainStroke is { } running && running.Owner == _editScene && running.Field == terrain.Heightfield && running.Layer == layer) return running;
         CommitTerrainStroke();
         var scene = _editScene;
-        return _terrainStroke = new(scene, terrain.Heightfield, () => _graphics.ApplyTerrain(scene));
+        return _terrainStroke = new(scene, terrain.Heightfield, () => _graphics.ApplyTerrain(scene), layer);
     }
 
     /// <summary>Ends the stroke under way, if there is one, with one step in the history.</summary>

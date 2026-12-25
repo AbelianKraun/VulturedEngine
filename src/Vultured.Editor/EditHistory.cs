@@ -89,9 +89,9 @@ internal sealed class EditHistory
         Trim();
     }
 
-    /// <param name="sculpt">Gives the terrain other sculpted heights. With it, going over strokes that moved nothing but the
+    /// <param name="sculpt">Gives an edit layer of the terrain, or its base for an empty id, other sculpted heights. With it, going over strokes that moved nothing but the
     /// ground costs what they touched and not the size of the scene.</param>
-    public void Jump(int position, Scene scene, Action<string> restore, Action<TerrainSculpt?>? sculpt = null)
+    public void Jump(int position, Scene scene, Action<string> restore, Action<Guid, TerrainSculpt?>? sculpt = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(position);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(position, _steps.Count);
@@ -99,14 +99,16 @@ internal sealed class EditHistory
         if (position == Position) return;
         var keys = _steps.Take(Math.Min(position, Position)..Math.Max(position, Position)).SelectMany(step => step.Changes.Keys).ToHashSet();
         var ground = sculpt is not null && scene.Landscape is not null && keys.All(SceneEditState.IsSculpt);
-        var tiles = keys.Select(key => key.Tile).OfType<int>().ToArray();
+        var tiles = keys.Where(SceneEditState.IsSculpt).ToLookup(key => key.Node, key => key.Tile);
         var state = ground ? new SceneEditState() : SceneEditState.Capture(scene);
-        if (ground) state.AddSculpt(scene.Landscape!.Sculpt, tiles);
+        if (ground)
+            foreach (var layer in tiles) state.AddSculpt(scene.Landscape!.SculptOf(layer.Key), layer.OfType<int>(), layer.Key);
         for (var index = Position; index < position; index++)
             Apply(_steps[index], redo: true);
         for (var index = Position - 1; index >= position; index--)
             Apply(_steps[index], redo: false);
-        if (ground) sculpt!(state.Sculpt(scene.Landscape!.Sculpt, tiles));
+        if (ground)
+            foreach (var layer in tiles) sculpt!(layer.Key, state.Sculpt(scene.Landscape!.SculptOf(layer.Key), layer.OfType<int>(), layer.Key));
         else restore(state.ToSceneJson());
         Position = position;
         Version++;

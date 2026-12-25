@@ -6,6 +6,7 @@ namespace Vultured.Editor;
 
 internal enum SceneEditPart { Settings, Node, Placement }
 
+/// <param name="Node">The node, or for sculpted heights the edit layer of the terrain that has them; empty for its base.</param>
 /// <param name="Tile">A tile of the terrain's sculpted heights, kept by itself so that a stroke records only the ground it moved.</param>
 internal readonly record struct SceneEditKey(SceneEditPart Part, Guid Node, string? Setting = null, int? Tile = null);
 
@@ -41,31 +42,35 @@ internal sealed class SceneEditState : Dictionary<SceneEditKey, string>
     {
         foreach (var setting in SceneSerializer.SaveSettings(scene).EnumerateObject())
             Add(new(SceneEditPart.Settings, Guid.Empty, setting.Name), setting.Value.GetRawText());
-        if (scene.Landscape?.Sculpt is not { } sculpt) return;
-        AddSculpt(sculpt, sculpt.Touched);
+        if (scene.Landscape is not { } landscape) return;
+        AddSculpt(landscape.Sculpt, landscape.Sculpt?.Touched ?? []);
+        foreach (var layer in landscape.EditLayers ?? []) AddSculpt(layer.Sculpt, layer.Sculpt?.Touched ?? [], layer.Id);
     }
 
     /// <summary>Some tiles of the sculpted heights, with the samples per side that number them. None of it for null.</summary>
-    public void AddSculpt(TerrainSculpt? sculpt, IEnumerable<int> tiles)
+    /// <param name="layer">The edit layer, or empty for the base.</param>
+    public void AddSculpt(TerrainSculpt? sculpt, IEnumerable<int> tiles, Guid layer = default)
     {
         if (sculpt is null) return;
-        Add(SculptSamples, sculpt.Samples.ToString(CultureInfo.InvariantCulture));
+        var key = SculptSamples with { Node = layer };
+        Add(key, sculpt.Samples.ToString(CultureInfo.InvariantCulture));
         // A step to or from another resolution names tiles that this one may lack.
         var count = sculpt.TilesPerSide * sculpt.TilesPerSide;
         foreach (var tile in tiles)
-            if (tile < count && sculpt.Json(tile) is { } json) Add(SculptSamples with { Tile = tile }, json);
+            if (tile < count && sculpt.Json(tile) is { } json) Add(key with { Tile = tile }, json);
     }
 
     public static bool IsSculpt(SceneEditKey key) => key.Setting == SculptSamples.Setting;
 
     /// <summary><paramref name="current"/> with the given tiles as this state has them.</summary>
-    public TerrainSculpt? Sculpt(TerrainSculpt? current, IEnumerable<int> tiles)
+    public TerrainSculpt? Sculpt(TerrainSculpt? current, IEnumerable<int> tiles, Guid layer = default)
     {
-        if (!TryGetValue(SculptSamples, out var text)) return null;
+        var key = SculptSamples with { Node = layer };
+        if (!TryGetValue(key, out var text)) return null;
         var samples = int.Parse(text, CultureInfo.InvariantCulture);
         // A step between two resolutions holds every tile of both.
         var kept = current?.Samples == samples ? current : new(samples);
-        return kept.WithJson(tiles.Select(tile => (Tile: tile, Json: this.GetValueOrDefault(SculptSamples with { Tile = tile })))
+        return kept.WithJson(tiles.Select(tile => (Tile: tile, Json: this.GetValueOrDefault(key with { Tile = tile })))
             .Where(tile => tile.Json is not null || tile.Tile < kept.TilesPerSide * kept.TilesPerSide));
     }
 
@@ -92,17 +97,15 @@ internal sealed class SceneEditState : Dictionary<SceneEditKey, string>
         var nodes = new Dictionary<Guid, JsonObject>();
         var next = new Dictionary<(Guid Parent, Guid Previous), Guid>();
         var children = new HashSet<Guid>();
-        var tiles = new JsonObject();
-        string? samples = null;
+        var sculpts = new Dictionary<Guid, JsonObject>();
         foreach (var (key, value) in this)
         {
             switch (key.Part)
             {
-                case SceneEditPart.Settings when key == SculptSamples:
-                    samples = value;
-                    break;
-                case SceneEditPart.Settings when key.Tile is { } tile:
-                    tiles.Add(tile.ToString(CultureInfo.InvariantCulture), JsonNode.Parse(value));
+                case SceneEditPart.Settings when IsSculpt(key):
+                    if (!sculpts.TryGetValue(key.Node, out var sculpt)) sculpts.Add(key.Node, sculpt = new() { ["tiles"] = new JsonObject() });
+                    if (key.Tile is { } tile) sculpt["tiles"]!.AsObject().Add(tile.ToString(CultureInfo.InvariantCulture), JsonNode.Parse(value));
+                    else sculpt["samples"] = JsonNode.Parse(value);
                     break;
                 case SceneEditPart.Settings:
                     document.Add(key.Setting!, JsonNode.Parse(value));
@@ -116,8 +119,11 @@ internal sealed class SceneEditState : Dictionary<SceneEditKey, string>
                     break;
             }
         }
-        if (samples is not null && document["landscape"] is JsonObject landscape)
-            landscape["sculpt"] = new JsonObject { ["samples"] = JsonNode.Parse(samples), ["tiles"] = tiles };
+        if (document["landscape"] is JsonObject landscape)
+        {
+            foreach (var owner in (landscape["editLayers"] as JsonArray ?? []).Prepend(landscape))
+                if (sculpts.TryGetValue(owner == landscape ? Guid.Empty : owner!["id"]!.GetValue<Guid>(), out var heights) && heights.ContainsKey("samples")) owner!["sculpt"] = heights;
+        }
         var root = nodes.Keys.Single(id => !children.Contains(id));
         var visited = 0;
         document.Add("root", Build(root));

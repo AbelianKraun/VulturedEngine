@@ -154,6 +154,11 @@ try {
         # J takes the digging back and presses a relief into the ground.
         'terrain-sculpt-stamp' = @('--scene', 'terrain', '--frames', '120',
             '--input-script', '"wait 0.1;key Number3 down;wait 0.1;key Number3 up;wait 0.8;key J down;wait 0.1;key J up"')
+        # 4 lays a road and a river over the hills on terrain layers and moves a point of the road (checked in the log below).
+        'terrain-roads' = @('--scene', 'terrain', '--frames', '150', '--input-script', '"wait 0.1;key Number4 down;wait 0.1;key Number4 up"')
+        # R turns the layer of the road off again: the hill and its trees are back.
+        'terrain-roads-off' = @('--scene', 'terrain', '--frames', '150',
+            '--input-script', '"wait 0.1;key Number4 down;wait 0.1;key Number4 up;wait 1.2;key R down;wait 0.1;key R up"')
         'physics'     = @('--scene', 'physics', '--frames', '180')
         # C makes the bullet's collision detection continuous, P frees the box from its plane.
         'physics-bodies' = @('--scene', 'physics', '--frames', '180',
@@ -924,6 +929,14 @@ try {
         }
         if ($name -eq 'terrain-sculpt-stamp' -and $output -notmatch 'pressed rings into the ground, [23]\.\d m high') {
             Write-Host "FAIL $name : expected the rings pressed into the ground"
+            return $false
+        }
+        if ($name -like 'terrain-roads*' -and ($output -notmatch 'the pass moved \d+ m, (\d+) of 263169 samples' -or [int]$Matches[1] -gt 40000)) {
+            Write-Host "FAIL $name : expected a moved point of the road to compose only the ground around it"
+            return $false
+        }
+        if ($name -eq 'terrain-roads-off' -and $output -notmatch "'Hill road' is off") {
+            Write-Host "FAIL $name : expected the layer of the road to be off"
             return $false
         }
         if ($name -eq 'terrain-tunnel-changed' -and ($output -notmatch 'the hole is filled\.' -or

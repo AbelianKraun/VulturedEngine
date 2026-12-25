@@ -304,6 +304,47 @@ public sealed record PathSettings
     public string? Module { get; init; }
     public ModuleFit Fit { get; init; }
     public bool Collision { get; init; }
+    /// <summary>Keeps the path upright but for the roll of its points, as a road over hills needs. Off, it banks with the curve as little as it can.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Level { get; init; }
+
+    /// <exception cref="ArgumentException">A value is out of range, or there are too few points.</exception>
+    public void Validate()
+    {
+        if (!Enum.IsDefined(Type) || !Enum.IsDefined(Geometry) || !Enum.IsDefined(Fit))
+            throw new ArgumentException("Unknown spline type or geometry mode.");
+        if (Points is not { Length: >= 2 and <= 256 } || (Closed && Points.Length < 3))
+            throw new ArgumentException("A spline needs 2–256 points and at least three for a closed curve.");
+        for (var index = 0; index < Points.Length; index++)
+        {
+            var point = Points[index];
+            Vector(point.Position, "point position");
+            Vector(point.HandleIn, "incoming handle");
+            Vector(point.HandleOut, "outgoing handle");
+            Range(point.Scale, "point scale", 0.001f, 1000);
+            Range(point.Roll, "point roll", -1000, 1000);
+            if (index > 0 && Vector3.DistanceSquared(Points[index - 1].Position, point.Position) < 1e-8f)
+                throw new ArgumentException("Adjacent control points need distinct positions.");
+        }
+        if (Closed && Vector3.DistanceSquared(Points[^1].Position, Points[0].Position) < 1e-8f)
+            throw new ArgumentException("A closed spline must have distinct first and last control points.");
+        Range(Width, "width", 0.01f, 1000);
+        Range(MetersPerV, "metersPerV", 0.01f, 1000);
+        Range(Spacing, "spacing", 0.01f, 10000);
+        if (Collision && Geometry == PathGeometry.None) throw new ArgumentException("Spline collision requires generated mesh geometry.");
+
+        static void Vector(Vector3 value, string name)
+        {
+            Range(value.X, name, -100000, 100000);
+            Range(value.Y, name, -100000, 100000);
+            Range(value.Z, name, -100000, 100000);
+        }
+
+        static void Range(float value, string name, float min, float max)
+        {
+            if (!(value >= min && value <= max)) throw new ArgumentException($"{name} must be between {min} and {max}.");
+        }
+    }
 }
 
 public sealed record PathFollowerSettings

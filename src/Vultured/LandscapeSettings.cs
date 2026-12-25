@@ -33,12 +33,31 @@ public sealed record LandscapeSettings
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TerrainSculpt? Sculpt { get; init; }
 
+    /// <summary>
+    /// Edits over the ground that the settings above make, from the first to the last: sculpted, computed or along splines, and
+    /// each can be changed, moved, turned off or removed at any time. <see cref="SceneTerrain.AddEditLayer"/> adds one at run time.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TerrainEditLayer[]? EditLayers { get; init; }
+
     /// <summary>Samples along each side that the <see cref="Heightmap"/> is resampled to. Null keeps the image's own.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? HeightmapSamples { get; init; }
 
+    /// <summary>These settings without the sculpted heights of the base and of the edit layers.</summary>
+    internal LandscapeSettings WithoutSculpts() => Sculpt is null && EditLayers?.Any(layer => layer.Sculpt is not null) != true ? this
+        : this with { Sculpt = null, EditLayers = EditLayers?.Select(layer => layer.Sculpt is null ? layer : layer with { Sculpt = null }).ToArray() };
+
+    /// <summary>The sculpted heights of an edit layer, or of the base for <see cref="Guid.Empty"/>.</summary>
+    internal TerrainSculpt? SculptOf(Guid layer) => layer == Guid.Empty ? Sculpt
+        : TerrainEditLayers.IndexOf(EditLayers, layer) is >= 0 and var index ? EditLayers![index].Sculpt : null;
+
+    /// <summary>These settings with other sculpted heights for an edit layer, or for the base for <see cref="Guid.Empty"/>.</summary>
+    internal LandscapeSettings WithSculpt(Guid layer, TerrainSculpt? sculpt) => layer == Guid.Empty ? this with { Sculpt = sculpt }
+        : this with { EditLayers = TerrainEditLayers.Set(EditLayers, EditLayers![TerrainEditLayers.Find(EditLayers, layer)] with { Sculpt = sculpt }) };
+
     /// <summary>What a host can follow without building the terrain again is left out, so that two of these compare equal then.</summary>
-    internal LandscapeSettings Foundation => this with { Brushes = null, Holes = null, Grass = null, Scatter = null, Sculpt = null };
+    internal LandscapeSettings Foundation => this with { Brushes = null, Holes = null, Grass = null, Scatter = null, Sculpt = null, EditLayers = null };
 
     /// <summary>Whether both make the same terrain but for what <see cref="Foundation"/> leaves out.</summary>
     internal bool SharesFoundation(LandscapeSettings other) =>
@@ -64,10 +83,16 @@ public sealed record LandscapeSettings
             {
                 Brushes = Brushes?.Select(brush => brush with { Center = brush.Center * scale, Radius = brush.Radius * scale }).ToArray(),
                 Holes = Holes?.Select(hole => hole with { Center = hole.Center * scale, Radius = hole.Radius * scale }).ToArray(),
+                EditLayers = EditLayers?.Select(layer => layer.Stretched(scale)).ToArray(),
             };
         if (size is not null) next = next with { Size = size.Value };
         // Erosion carves another ground out of other samples.
         var rebase = scale != 1 && keepGround || scale == 1 && samples is not null && Erosion is not null;
+        next = next with
+        {
+            EditLayers = next.EditLayers?.Select(layer => layer.Sculpt is not { } sculpt ? layer
+                : layer with { Sculpt = scale != 1 && keepGround ? sculpt.Moved(Size, samples ?? sculpt.Samples, next.Size) : sculpt.Resample(samples ?? sculpt.Samples) }).ToArray(),
+        };
         return (rebase ? next with { Sculpt = null } : samples is null ? next : next with { Sculpt = Sculpt?.Resample(samples.Value) }, rebase);
     }
 
@@ -130,10 +155,10 @@ public sealed record LandscapeSettings
             return old[from] with { Role = LandscapeLayer.RoleAt(null, to) == role ? null : role };
         }).ToArray();
         var brushes = Brushes?.Select(brush => brush with { Layer = Array.IndexOf(order, brush.Layer) }).Where(brush => brush.Layer >= 0).ToArray();
-        return this with { Layers = layers, Brushes = brushes, Grass = Grass is null ? null : Grass with { Layer = Math.Max(Array.IndexOf(order, Grass.Layer), 0) } };
+        return this with { Layers = layers, Brushes = brushes, EditLayers = EditLayers?.Select(layer => layer.Arranged(order)).ToArray(), Grass = Grass is null ? null : Grass with { Layer = Math.Max(Array.IndexOf(order, Grass.Layer), 0) } };
     }
 
-    /// <summary>The weights of the layers over a heightfield: the automatic rules, then the brushes.</summary>
+    /// <summary>The weights of the layers over a heightfield: the automatic rules, then the brushes. The edit layers follow with <see cref="Heightfield.Compose(TerrainSculpt, IReadOnlyList{TerrainEditLayer}, Scene, Func{string, TerrainStamp})"/>.</summary>
     internal SplatMap BuildSplat(Heightfield field)
     {
         var splat = new SplatMap(Options.SplatResolution, field.Origin, field.WorldSize, ActiveLayers.Count);

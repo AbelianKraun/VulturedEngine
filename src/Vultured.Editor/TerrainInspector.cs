@@ -30,7 +30,7 @@ internal sealed class TerrainEdit(Scene scene)
     {
         if (!Changed || _pending is null || Owner.Landscape is not { } current) return;
         Changed = false;
-        var settings = _pending with { Brushes = current.Brushes, Holes = current.Holes, Scatter = current.Scatter, Sculpt = current.Sculpt };
+        var settings = _pending with { Brushes = current.Brushes, Holes = current.Holes, Scatter = current.Scatter, Sculpt = current.Sculpt, EditLayers = current.EditLayers };
         if (settings != current)
         {
             try
@@ -194,6 +194,9 @@ internal sealed partial class EditorApp
             _viewCamera.Position = new(offset, current.BaseHeight + current.Height + offset * 0.55f, offset);
             _viewCamera.LookAt(new(0, current.BaseHeight + current.Height / 2, 0));
         }
+        DrawEditLayers(current);
+        if (_editScene.Landscape is not { } layered) return;
+        current = layered;
         DrawTerrainBrush(current);
         DrawTerrainSculpt(current);
         if (EditorWidgets.CheckProperty("Scatter foliage or prefab", ref _scatterMode) && _scatterMode) (_holeMode, _sculptMode) = (false, false);
@@ -336,7 +339,7 @@ internal sealed partial class EditorApp
             Try(() => MutateSettings("Paint terrain", () =>
             {
                 LandscapeEditing.CheckBrush(brush, settings.ActiveLayers.Count);
-                _editScene.Landscape = settings with { Brushes = [.. settings.Brushes ?? [], brush] };
+                _editScene.Landscape = TerrainPathEditing.Painted(settings, ActiveEditLayer(settings), brush);
                 _graphics.ApplyTerrain(_editScene);
             }, mergeUndo: _lastPaint is not null));
             _lastPaint = point;

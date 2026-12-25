@@ -84,6 +84,10 @@ public sealed class SplatMap
     /// <summary>What painted the map, so that ground whose shape changes can be painted again as a fresh map would be.</summary>
     private SplatRule[]? _rules;
     private int _fallback;
+    private Heightfield? _field;
+    /// <summary>What <see cref="Follow"/> painted for the last state of the ground, so that heights and cover that changed together cost once.</summary>
+    private readonly List<TexelRect> _followed = [];
+    private int _followedVersion = -1;
     private readonly List<LandscapeBrush> _strokes = [];
 
     public int Resolution { get; }
@@ -195,7 +199,7 @@ public sealed class SplatMap
     public void Fill(int layer)
     {
         ValidateLayer(layer);
-        (_rules, _fallback) = (null, 0);
+        (_rules, _fallback) = (null, layer);
         _strokes.Clear();
         Array.Clear(_weights);
         for (var i = 0; i < Resolution * Resolution; i++) _weights[i * LayerCount + layer] = 1f;
@@ -214,6 +218,14 @@ public sealed class SplatMap
         ValidateLayer(layer);
         if (radius <= 0 || strength <= 0) return default;
         var stroke = new LandscapeBrush(layer, center, radius, Math.Min(strength, 1f), Math.Clamp(falloff, 0f, 1f));
+        if (_field is { } field && AnyCover(field))
+        {
+            // The edit layers go over the stroke, so the ground under it is painted again from the start.
+            _strokes.Add(stroke);
+            var reach = TexelsOf(center - new Vector2(radius) - Origin, center + new Vector2(radius) - Origin);
+            Repaint(field, reach);
+            return reach;
+        }
         var changed = Paint(stroke, new(0, 0, Resolution, Resolution));
         if (changed.IsEmpty) return default;
         _strokes.Add(stroke);
@@ -222,7 +234,15 @@ public sealed class SplatMap
         return changed;
     }
 
-    private TexelRect Paint(LandscapeBrush stroke, TexelRect clip)
+    private static bool AnyCover(Heightfield field)
+    {
+        foreach (var edit in field.Edits)
+            if (edit.Covers) return true;
+        return false;
+    }
+
+    /// <summary>Paints one stroke inside a rectangle of texels, without keeping it or its bytes.</summary>
+    internal TexelRect Paint(LandscapeBrush stroke, TexelRect clip)
     {
         var (layer, center, radius, strength, falloff) = stroke;
         var texel = WorldSize / Resolution;
@@ -244,14 +264,7 @@ public sealed class SplatMap
 
             var profile = distance <= inner ? 1f : 1f - SmoothStep(inner, radius, distance);
             var amount = strength * profile;
-            var i = (y * Resolution + x) * LayerCount;
-            if (amount <= 0f || _weights[i + layer] == 1f) continue;
-            var texelWeights = _weights.AsSpan(i, LayerCount);
-            Count(texelWeights, -1);
-            for (var l = 0; l < texelWeights.Length; l++)
-                texelWeights[l] = l == layer ? texelWeights[l] + amount * (1f - texelWeights[l]) : texelWeights[l] * (1f - amount);
-            Limit(texelWeights, keep: layer);
-            Count(texelWeights, 1);
+            if (!Paint(layer, x, y, amount)) continue;
             left = Math.Min(left, x);
             top = Math.Min(top, y);
             right = Math.Max(right, x);
@@ -261,6 +274,27 @@ public sealed class SplatMap
         return right < left ? default : new TexelRect(left, top, right - left + 1, bottom - top + 1);
     }
 
+    private bool Paint(int layer, int x, int y, float amount)
+    {
+        var i = (y * Resolution + x) * LayerCount;
+        if (amount <= 0f || _weights[i + layer] == 1f) return false;
+        var texelWeights = _weights.AsSpan(i, LayerCount);
+        Count(texelWeights, -1);
+        for (var l = 0; l < texelWeights.Length; l++)
+            texelWeights[l] = l == layer ? texelWeights[l] + amount * (1f - texelWeights[l]) : texelWeights[l] * (1f - amount);
+        Limit(texelWeights, keep: layer);
+        Count(texelWeights, 1);
+        return true;
+    }
+
+    /// <summary>Moves each texel of a rectangle towards a layer by its own amount, row by row, without keeping it or its bytes.</summary>
+    internal void Paint(int layer, TexelRect texels, ReadOnlySpan<float> amounts)
+    {
+        for (var y = 0; y < texels.Height; y++)
+        for (var x = 0; x < texels.Width; x++)
+            Paint(layer, texels.X + x, texels.Y + y, amounts[y * texels.Width + x]);
+    }
+
     /// <summary>
     /// Replaces the whole map from rules on height and slope. Each texel's weights are the rules' claims,
     /// normalised; a texel nobody claims goes to <paramref name="fallbackLayer"/>.
@@ -268,31 +302,50 @@ public sealed class SplatMap
     public void AutoPaint(Heightfield field, ReadOnlySpan<SplatRule> rules, int fallbackLayer = 0)
     {
         ValidateLayer(fallbackLayer);
-        (_rules, _fallback) = (rules.ToArray(), fallbackLayer);
+        (_rules, _fallback, _field) = (rules.ToArray(), fallbackLayer, field);
         _strokes.Clear();
-        AutoPaint(field, rules, fallbackLayer, new(0, 0, Resolution, Resolution));
+        AutoPaint(field, _rules, fallbackLayer, new(0, 0, Resolution, Resolution));
+        foreach (var edit in field.Edits) edit.Paint(this, new(0, 0, Resolution, Resolution));
         ReplaceAll();
     }
 
     /// <summary>
-    /// Paints the ground around changed heights again: the rules of the last <see cref="AutoPaint"/>, then the strokes since.
-    /// A map that no rules painted stays as it is.
+    /// Paints the ground around changed heights again: the rules of the last <see cref="AutoPaint"/>, the strokes since and the
+    /// terrain's edit layers. A map that no rules painted stays as it is, unless the layers paint it.
     /// </summary>
-    internal void Follow(Heightfield field, TexelRect samples)
+    /// <param name="cover">The edit layers paint differently there, whatever the heights do.</param>
+    internal void Follow(Heightfield field, TexelRect samples, bool cover = false)
     {
-        if (_rules is null || samples.IsEmpty) return;
-        var texel = WorldSize / Resolution;
+        _field = field;
+        if (_rules is null && !cover || samples.IsEmpty) return;
         // The slope looks two cells away, and sheltered snow as far as Shelter.
         var margin = new Vector2(Shelter(field) + field.CellSize);
-        var min = (new Vector2(samples.X, samples.Y) * field.CellSize - margin) / texel;
-        var max = (new Vector2(samples.X + samples.Width - 1, samples.Y + samples.Height - 1) * field.CellSize + margin) / texel;
-        int x0 = (int)MathF.Floor(min.X), y0 = (int)MathF.Floor(min.Y);
-        var rect = new TexelRect(x0, y0, (int)MathF.Ceiling(max.X) - x0 + 1, (int)MathF.Ceiling(max.Y) - y0 + 1).Clamp(Resolution, Resolution);
+        var min = new Vector2(samples.X, samples.Y) * field.CellSize - margin;
+        var max = new Vector2(samples.X + samples.Width - 1, samples.Y + samples.Height - 1) * field.CellSize + margin;
+        var rect = TexelsOf(min, max);
+        if (_followedVersion != field.HeightsVersion) _followed.Clear();
+        _followedVersion = field.HeightsVersion;
+        if (rect.IsEmpty || _followed.Exists(done => done.Union(rect) == done)) return;
+        _followed.Add(rect);
+        Repaint(field, rect);
+    }
+
+    /// <summary>The texels around a rectangle, in metres from <see cref="Origin"/>.</summary>
+    private TexelRect TexelsOf(Vector2 min, Vector2 max)
+    {
+        var texel = WorldSize / Resolution;
+        int x0 = (int)MathF.Floor(min.X / texel), y0 = (int)MathF.Floor(min.Y / texel);
+        return new TexelRect(x0, y0, (int)MathF.Ceiling(max.X / texel) - x0 + 1, (int)MathF.Ceiling(max.Y / texel) - y0 + 1).Clamp(Resolution, Resolution);
+    }
+
+    private void Repaint(Heightfield field, TexelRect rect)
+    {
         if (rect.IsEmpty) return;
         Count(rect, -1);
-        AutoPaint(field, _rules, _fallback, rect);
+        AutoPaint(field, _rules ?? [], _fallback, rect);
         Count(rect, 1);
         foreach (var stroke in _strokes) Paint(stroke, rect);
+        foreach (var edit in field.Edits) edit.Paint(this, rect);
         Requantize(rect);
         _dirty = _dirty.Union(rect);
     }
@@ -307,16 +360,34 @@ public sealed class SplatMap
     /// <summary>How far around a place the ground decides whether snow lies sheltered there.</summary>
     private static float Shelter(Heightfield field) => Math.Max(field.CellSize * 2, field.WorldSize * 0.006f);
 
-    private void AutoPaint(Heightfield field, ReadOnlySpan<SplatRule> rules, int fallbackLayer, TexelRect rect)
+    /// <summary>Does the rows of a rectangle, on several threads when there are enough of them. A row must not touch another.</summary>
+    private static void EachRow(TexelRect rect, Action<int> row)
+    {
+        if (OperatingSystem.IsBrowser() || rect.Width * rect.Height < 4096)
+            for (var y = rect.Y; y < rect.Y + rect.Height; y++) row(y);
+        else Parallel.For(rect.Y, rect.Y + rect.Height, row);
+    }
+
+    private void AutoPaint(Heightfield field, SplatRule[] rules, int fallbackLayer, TexelRect rect)
+    {
+        foreach (var rule in rules) ValidateLayer(rule.Layer);
+        EachRow(rect, y => AutoPaint(field, rules, fallbackLayer, rect, y));
+    }
+
+    private void AutoPaint(Heightfield field, SplatRule[] rules, int fallbackLayer, TexelRect rect, int y)
     {
         var texel = WorldSize / Resolution;
         Span<float> claim = stackalloc float[LayerCount];
         var shelter = false;
         foreach (var rule in rules) shelter |= rule.ShelteredSnow;
         var reach = Shelter(field);
-        for (var y = rect.Y; y < rect.Y + rect.Height; y++)
         for (var x = rect.X; x < rect.X + rect.Width; x++)
         {
+            if (rules.Length == 0)
+            {
+                for (var l = 0; l < LayerCount; l++) _weights[(y * Resolution + x) * LayerCount + l] = l == fallbackLayer ? 1f : 0f;
+                continue;
+            }
             float wx = Origin.X + (x + 0.5f) * texel, wz = Origin.Y + (y + 0.5f) * texel;
             var height = field.GetHeight(wx, wz);
             var slope = field.GetSlope(wx, wz) * (180f / MathF.PI);
@@ -334,7 +405,6 @@ public sealed class SplatMap
             claim.Clear();
             foreach (var rule in rules)
             {
-                ValidateLayer(rule.Layer);
                 var h = height + jitter * (rule.Noise + rule.HeightNoise);
                 if (rule.ShelteredSnow) h += hollow * rule.HeightBlend * 3f;
                 var s = slope + jitter * rule.Noise;
@@ -430,20 +500,7 @@ public sealed class SplatMap
 
     private void Requantize(TexelRect rect)
     {
-        Span<byte> bytes = stackalloc byte[MaxLayers];
-        for (var y = rect.Y; y < rect.Y + rect.Height; y++)
-        for (var x = rect.X; x < rect.X + rect.Width; x++)
-        {
-            var texel = y * Resolution + x;
-            Quantize(_weights.AsSpan(texel * LayerCount, LayerCount), bytes);
-            var present = 0;
-            for (var l = 0; l < LayerCount; l++)
-            {
-                _texels[((l >> 2) * Resolution * Resolution + texel) * 4 + (l & 3)] = bytes[l];
-                if (bytes[l] > 0) present |= 1 << l;
-            }
-            _present[texel] = (ushort)present;
-        }
+        EachRow(rect, y => Requantize(rect, y));
 
         var patches = PatchesOf(rect);
         for (var py = patches.Y; py < patches.Y + patches.Height; py++)
@@ -455,6 +512,23 @@ public sealed class SplatMap
             for (var y = reach.Y; y < reach.Y + reach.Height; y++)
                 foreach (var texel in _present.AsSpan(y * Resolution + reach.X, reach.Width)) present |= texel;
             _patches[py * PatchesPerSide + px] = (ushort)present;
+        }
+    }
+
+    private void Requantize(TexelRect rect, int y)
+    {
+        Span<byte> bytes = stackalloc byte[MaxLayers];
+        for (var x = rect.X; x < rect.X + rect.Width; x++)
+        {
+            var texel = y * Resolution + x;
+            Quantize(_weights.AsSpan(texel * LayerCount, LayerCount), bytes);
+            var present = 0;
+            for (var l = 0; l < LayerCount; l++)
+            {
+                _texels[((l >> 2) * Resolution * Resolution + texel) * 4 + (l & 3)] = bytes[l];
+                if (bytes[l] > 0) present |= 1 << l;
+            }
+            _present[texel] = (ushort)present;
         }
     }
 

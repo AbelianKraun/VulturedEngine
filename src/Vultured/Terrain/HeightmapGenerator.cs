@@ -44,6 +44,14 @@ public static class HeightmapGenerator
         return heights;
     }
 
+    /// <summary>Hills and hollows <paramref name="scale"/> metres apart: three octaves of noise, from about -1 to 1.</summary>
+    internal static float Hills(Vector2 world, float scale, int seed)
+    {
+        var (sum, size, frequency) = (0f, 1f, 1 / scale);
+        for (var octave = 0; octave < 3; octave++, size *= 0.5f, frequency *= 2) sum += size * GradientNoise(world * frequency, seed + octave * 17);
+        return Math.Clamp(sum, -1, 1);
+    }
+
     /// <summary>2D gradient (Perlin) noise in about -1..1, deterministic for a seed.</summary>
     public static float GradientNoise(Vector2 p, int seed)
     {

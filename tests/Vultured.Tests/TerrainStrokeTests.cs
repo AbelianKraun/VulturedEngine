@@ -47,7 +47,7 @@ public sealed class TerrainStrokeTests(ITestOutputHelper output)
         foreach (var position in new[] { 11, 6, 7, 8, 0, 12, 3, 4, 12, 0, 1 })
         {
             // Through the ground alone where no bush moved.
-            history.Jump(position, scene, json => scene = Load(json), sculpt => scene.Landscape = scene.Landscape! with { Sculpt = sculpt });
+            history.Jump(position, scene, json => scene = Load(json), (layer, sculpt) => scene.Landscape = scene.Landscape!.WithSculpt(layer, sculpt));
             Assert.Equal(states[position], SceneSerializer.Save(scene));
             field.Sculpt = scene.Landscape!.Sculpt;
             var fresh = Field(scene);
@@ -92,7 +92,7 @@ public sealed class TerrainStrokeTests(ITestOutputHelper output)
         List<TexelRect> moved = [];
         field.HeightsChanged += change => moved.Add(change.Rect);
         clock.Restart();
-        history.Jump(0, scene, _ => Assert.Fail("Undo went through the whole scene."), sculpt => field.Sculpt = sculpt);
+        history.Jump(0, scene, _ => Assert.Fail("Undo went through the whole scene."), (_, sculpt) => field.Sculpt = sculpt);
         output.WriteLine($"Undo {clock.Elapsed.TotalMilliseconds:0.0} ms");
         Assert.False(history.IsDirty);
         Assert.Equal(scene.Landscape!.Sculpt!.Json(2100), field.Sculpt!.Json(2100));
@@ -120,7 +120,7 @@ public sealed class TerrainStrokeTests(ITestOutputHelper output)
 
         foreach (var position in new[] { 3, 2, 1, 0, 1, 2, 3, 4, 0, 4 })
         {
-            history.Jump(position, scene, json => scene = Load(json), sculpt => scene.Landscape = scene.Landscape! with { Sculpt = sculpt });
+            history.Jump(position, scene, json => scene = Load(json), (layer, sculpt) => scene.Landscape = scene.Landscape!.WithSculpt(layer, sculpt));
             Assert.Equal(states[position], SceneSerializer.Save(scene));
         }
 

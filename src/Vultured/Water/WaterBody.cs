@@ -96,6 +96,9 @@ public sealed class WaterBody
         if (CurrentField is { } field) return field(position);
         var settings = Settings;
         if (settings.CurrentSpeed == 0) return Vector3.Zero;
+        if (settings.FlowsAlong)
+            return Refresh() && (_heights ??= new(Surface!)).Along(new(position.X, position.Z)) is { } along
+                ? new Vector3(along.X, 0, along.Y) * settings.CurrentSpeed : Vector3.Zero;
         var (sin, cos) = MathF.SinCos(float.DegreesToRadians(settings.CurrentDirectionDegrees));
         var direction = Vector3.TransformNormal(new(cos, 0, sin), _node.WorldMatrix) with { Y = 0 };
         return direction.LengthSquared() > 1e-12f ? Vector3.Normalize(direction) * settings.CurrentSpeed : Vector3.Zero;
@@ -671,6 +674,29 @@ public sealed class WaterBody
             if (!(place.X >= 0 && place.Y >= 0 && place.X <= _side && place.Y <= _side)) return float.NaN;
             var (x, z) = Cell(point);
             return _cells[z * _side + x] is { } triangles ? Height(_mesh, triangles, point) : float.NaN;
+        }
+
+        /// <summary>The direction in which V grows at a point, or null beside the mesh.</summary>
+        public Vector2? Along(Vector2 point)
+        {
+            var place = (point - _origin) * _perCell;
+            if (!(place.X >= 0 && place.Y >= 0 && place.X <= _side && place.Y <= _side)) return null;
+            var (x, z) = Cell(point);
+            foreach (var i in _cells[z * _side + x] ?? [])
+            {
+                var (a, b, c) = (At(i), At(i + 1), At(i + 2));
+                var (ab, ac, offset) = (Xz(b.Position - a.Position), Xz(c.Position - a.Position), point - Xz(a.Position));
+                var determinant = Cross(ab, ac);
+                if (MathF.Abs(determinant) < 1e-9f) continue;
+                var (u, v) = (Cross(offset, ac) / determinant, Cross(ab, offset) / determinant);
+                if (u < -1e-6f || v < -1e-6f || u + v > 1 + 1e-6f) continue;
+                var (toB, toC) = (b.TexCoord.Y - a.TexCoord.Y, c.TexCoord.Y - a.TexCoord.Y);
+                var slope = new Vector2(toB * ac.Y - toC * ab.Y, toC * ab.X - toB * ac.X) / determinant;
+                return slope.LengthSquared() > 1e-12f ? Vector2.Normalize(slope) : null;
+            }
+            return null;
+
+            Vertex At(int index) => _mesh.Vertices[(int)_mesh.Indices[index]];
         }
 
         private Vector3 Corner(int index) => _mesh.Vertices[(int)_mesh.Indices[index]].Position;

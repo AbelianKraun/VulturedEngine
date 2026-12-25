@@ -8,25 +8,26 @@ namespace Vultured.Editor;
 /// objects it moved.
 /// </summary>
 /// <param name="show">Makes the drawn terrain follow the scene. Null where nothing is drawn.</param>
-internal sealed class TerrainStroke(Scene scene, Heightfield field, Action? show)
+/// <param name="layer">The edit layer that is sculpted, or null for the base.</param>
+internal sealed class TerrainStroke(Scene scene, Heightfield field, Action? show, Guid? layer = null)
 {
-    // The scene may still hold the tiles of another resolution, which the field resampled for itself.
-    private readonly TerrainSculpt? _start = scene.Landscape?.Sculpt is { } held && held.Samples != field.Samples ? held : field.Sculpt;
+    private readonly TerrainSculpt? _start = scene.Landscape?.SculptOf(layer ?? Guid.Empty);
     private readonly SceneEditState _nodes = [];
     private readonly List<Node> _moved = [];
 
     public Scene Owner { get; } = scene;
     public Heightfield Field { get; } = field;
+    public Guid? Layer { get; } = layer;
 
-    public void Apply(TerrainBrush brush) => Apply(Field.Sculpted(brush));
+    public void Apply(TerrainBrush brush) => Apply(Field.Sculpted(brush, Layer));
 
     public void Apply(TerrainSculpt? next)
     {
         Field.HeightsChanged += Carry;
         try
         {
-            Owner.Landscape = Owner.Landscape! with { Sculpt = next };
-            if (show is null) Field.Sculpt = next;
+            Owner.Landscape = Owner.Landscape!.WithSculpt(Layer ?? Guid.Empty, next);
+            if (show is null) Field.Compose(Owner.Landscape.Sculpt, Owner.Landscape.EditLayers, Owner, readStamp: null);
             else show();
         }
         finally { Field.HeightsChanged -= Carry; }
@@ -49,13 +50,13 @@ internal sealed class TerrainStroke(Scene scene, Heightfield field, Action? show
     /// <summary>Adds the stroke to the history. False when it changed nothing.</summary>
     public bool Record(EditHistory history, string name)
     {
-        var (before, after) = (_start, Field.Sculpt);
+        var (before, after) = (_start, Owner.Landscape?.SculptOf(Layer ?? Guid.Empty));
         // Another resolution numbers the tiles anew, so nothing is shared.
         var tiles = before is not null && after is not null && before.Samples == after.Samples
             ? before.Touched.Union(after.Touched).Where(tile => !TerrainSculpt.Same(before, after, tile)).ToArray() : null;
         var nodes = SceneEditState.Capture(_moved);
-        _nodes.AddSculpt(before, tiles ?? before?.Touched ?? []);
-        nodes.AddSculpt(after, tiles ?? after?.Touched ?? []);
+        _nodes.AddSculpt(before, tiles ?? before?.Touched ?? [], Layer ?? Guid.Empty);
+        nodes.AddSculpt(after, tiles ?? after?.Touched ?? [], Layer ?? Guid.Empty);
         history.EndGesture();
         return history.Record(name, _nodes, nodes);
     }

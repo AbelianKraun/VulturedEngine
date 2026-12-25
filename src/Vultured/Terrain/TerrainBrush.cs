@@ -199,20 +199,12 @@ public sealed record TerrainBrush(TerrainBrushMode Mode, Vector2 Center, float R
                 TerrainBrushMode.Smooth => float.Lerp(height, smooth![i], weight),
                 TerrainBrushMode.Flatten or TerrainBrushMode.SetHeight => float.Lerp(height, start, weight),
                 TerrainBrushMode.Ramp => float.Lerp(height, float.Lerp(start, finish, t), weight),
-                TerrainBrushMode.Noise => height + Amount * weight * Hills(world),
+                TerrainBrushMode.Noise => height + Amount * weight * HeightmapGenerator.Hills(world, Scale, Seed),
                 TerrainBrushMode.Sharpen => height + weight * Sharper(height - smooth![i], field.CellSize),
                 _ => height + Amount * weight * Stamp!.Sample(offset.X * 0.5f + 0.5f, offset.Y * 0.5f + 0.5f),
             };
         }
         return heights;
-    }
-
-    /// <summary>Three octaves of noise, from about -1 to 1.</summary>
-    private float Hills(Vector2 world)
-    {
-        var (sum, size, frequency) = (0f, 1f, 1 / Scale);
-        for (var octave = 0; octave < 3; octave++, size *= 0.5f, frequency *= 2) sum += size * HeightmapGenerator.GradientNoise(world * frequency, Seed + octave * 17);
-        return Math.Clamp(sum, -1, 1);
     }
 
     /// <summary>Hollows give way about three times as fast as ridges grow. The limit keeps repeated touches from tearing the ground.</summary>

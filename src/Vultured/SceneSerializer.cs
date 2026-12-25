@@ -38,7 +38,7 @@ public static partial class SceneSerializer
             DecalBudget = scene.DecalBudget == DecalSettings.DefaultBudget ? null : scene.DecalBudget,
             DebrisBudget = scene.DebrisBudget == Scene.DefaultDebrisBudget ? null : scene.DebrisBudget,
             DecalsEnabled = scene.DecalsEnabled ? null : false,
-            Landscape = root is null && scene.Landscape is { Sculpt: not null } sculpted ? sculpted with { Sculpt = null } : scene.Landscape,
+            Landscape = root is null && scene.Landscape is { } landscape ? landscape.WithoutSculpts() : scene.Landscape,
             Gravity2D = scene.Gravity2D == Scene.DefaultGravity2D ? null : scene.Gravity2D,
             SurfaceEffects = scene.SurfaceEffects.IsDefault ? null : scene.SurfaceEffects,
             Wind = scene.Wind.Settings == new WindSettings() ? null : scene.Wind.Settings,
@@ -50,7 +50,7 @@ public static partial class SceneSerializer
             Fluids = scene.Fluids == new FluidSceneSettings() ? null : scene.Fluids,
         };
 
-    /// <summary>Everything but the nodes and <see cref="LandscapeSettings.Sculpt"/>, which can be far larger than the rest.</summary>
+    /// <summary>Everything but the nodes and the <see cref="TerrainSculpt"/> of the landscape and its layers, which can be far larger than the rest.</summary>
     internal static JsonElement SaveSettings(Scene scene) => JsonSerializer.SerializeToElement(Describe(scene, null), CompactOptions);
 
     internal static string SaveNodeFields(Node node) => JsonSerializer.Serialize(ToDto(node, includeChildren: false), CompactOptions);
@@ -186,7 +186,7 @@ public static partial class SceneSerializer
         Components = node.Components,
         Prefab = node.Prefab,
         PrefabSource = node.Prefab is null ? node.PrefabSource : null,
-        Visible = node.Visible,
+        Visible = node.ShownByAuthor,
         LayerMask = node.LayerMask == 1 ? null : node.LayerMask,
         Tag = node.Tag,
         ScatterGroup = node.ScatterGroup,

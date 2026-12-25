@@ -92,7 +92,7 @@ internal sealed class ProjectGltfSource(ProjectAssets assets, Scene scene) : Glt
     public override GltfGround? Ground(Scene scene)
     {
         if (scene.Landscape is not { } settings) return null;
-        var field = new LandscapeEditing(assets).Field(settings);
+        var field = new LandscapeEditing(assets).Field(settings, scene);
         return new(field, settings.BuildSplat(field), [.. settings.ActiveLayers.Select((layer, index) => GltfGroundLayer.Of(assets.ReadLayer(layer, index)))]);
     }
 }

@@ -66,6 +66,16 @@ public sealed record WaterSettings
     /// <summary>Linear RG flow texture over the surface UVs (0.5 is still), for <see cref="WaterWaves.Flow"/>.</summary>
     public string? FlowMap { get; init; }
 
+    /// <summary>
+    /// Water without a <see cref="FlowMap"/> flows along the V of the surface's UVs: down a river whose mesh is a Spline path.
+    /// It shows ripples of its own when it has no <see cref="NormalMap"/>, and <see cref="CurrentSpeed"/> carries what floats
+    /// the same way instead of in one direction. For <see cref="WaterWaves.Flow"/> with <see cref="WaterShape.Mesh"/>.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool FlowAlong { get; init; }
+
+    internal bool FlowsAlong => FlowAlong && Waves == WaterWaves.Flow && Shape == WaterShape.Mesh;
+
     /// <summary>Repeating linear normal map for flowing and still water. None leaves the surface flat.</summary>
     public string? NormalMap { get; init; }
 

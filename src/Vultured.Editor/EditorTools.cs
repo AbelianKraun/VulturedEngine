@@ -200,6 +200,7 @@ internal sealed partial class EditorTools(Workspace project)
         .. AnimatorControllerTools(),
         .. LogicTools(),
         .. TerrainTools(),
+        .. TerrainEditLayerTools(),
         .. SurfaceTools(),
         .. WeatherTools(), .. StoryTools(),
         Change("physics_2d_set", "Set the scene's gravity for Rigid body 2D and Character 2D objects, and return it.", (scene, args) =>

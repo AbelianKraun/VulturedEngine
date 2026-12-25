@@ -934,11 +934,24 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
         ApplyTerrain(scene);
     }
 
+    /// <summary>Follows the splines of an edited scene that moved, and hides what its roads and rivers clear away. The editor calls it every frame.</summary>
+    public void FollowTerrain(Scene scene)
+    {
+        ApplyTerrain(scene);
+        var state = (scene, _terrain, _terrain?.Heightfield.BareVersion ?? 0, Node.Edits);
+        if (_clearedFor == state) return;
+        _clearedFor = state;
+        SceneTerrain.ClearPlaced(scene, _terrain?.Heightfield, []);
+    }
+
+    private (Scene, Terrain?, int, long)? _clearedFor;
+
     public void ApplyTerrain(Scene scene)
     {
         var settings = scene.Landscape;
         if (ReferenceEquals(_terrainOwner, scene) && ReferenceEquals(_landscape, settings))
         {
+            if (settings?.EditLayers is not null) _terrain?.Heightfield.Compose(settings.Sculpt, settings.EditLayers, scene, assets.ReadStamp);
             renderer.Terrain = _terrain;
             return;
         }
@@ -956,14 +969,14 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
                 if (holeList.AsSpan().StartsWith(oldHoles))
                     foreach (var hole in holeList.AsSpan(oldHoles.Length)) holes.Apply(hole);
                 else holes.Replace(holeList);
-                terrain.Heightfield.Sculpt = next.Sculpt;
+                terrain.Heightfield.Compose(next.Sculpt, next.EditLayers, scene, assets.ReadStamp);
                 terrain.Grass = next.Grass;
                 _landscape = next;
                 renderer.Terrain = terrain;
                 return;
             }
         }
-        var replacement = settings is null ? null : new LandscapeEditing(assets).Create(device, settings);
+        var replacement = settings is null ? null : new LandscapeEditing(assets).Create(device, settings, scene);
         var old = _terrain;
         renderer.Terrain = replacement;
         _terrain = replacement;

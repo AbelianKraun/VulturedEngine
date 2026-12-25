@@ -102,7 +102,7 @@ internal static class GrassScatter
             var z = min.Y + (gz + jz) * spacing;
             if (x >= min.X + size || z >= min.Y + size) continue;
             var weight = splat.Sample(settings.Layer, x, z);
-            if (weight < settings.MinWeight || chance > weight || field.Holes.Contains(x, z)) continue;
+            if (weight < settings.MinWeight || chance > weight || field.IsBare(x, z)) continue;
             if (field.GetNormal(x, z).Y < cosSlope) continue;
 
             var packed = (uint)rotation | (uint)heightFactor << 8 | (uint)shade << 16 | (uint)bend << 24;

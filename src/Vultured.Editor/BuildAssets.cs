@@ -78,6 +78,7 @@ internal static class BuildDependencies
         Add(scene.Rendering.SkyboxKey);
         Add(scene.Rendering.PostProcessing.Lut, BuildAssetKind.Color);
         Add(scene.Landscape?.Heightmap, BuildAssetKind.Heightmap);
+        foreach (var layer in scene.Landscape?.EditLayers ?? []) Add(layer.Stamp?.Image, BuildAssetKind.Heightmap);
         foreach (var response in scene.SurfaceEffects.Responses) assets.UnionWith(SurfaceEffectAssets(response.Decal, source, response.Sounds));
         foreach (var layer in scene.Landscape?.Layers ?? [])
             foreach (var image in new[] { layer.Texture, layer.NormalMap, layer.RoughnessMap, layer.OcclusionMap, layer.HeightMap })

@@ -171,6 +171,33 @@ public sealed class TerrainToolsTests : IDisposable
     }
 
     [Fact]
+    public async Task Edit_layers_roads_and_the_points_of_their_splines_are_changed_by_command()
+    {
+        await Create();
+        var ground = await Height(-20, -20);
+        var layer = (await Call("terrain_edit_layer_add", new { scene = "Hill", settings = new { name = "Mound" } })).GetProperty("changed").GetProperty("editLayer").GetString();
+        await Call("terrain_sculpt", new { scene = "Hill", editLayer = layer, mode = "Raise", center = new[] { -20, -20 }, radius = 6, amount = 4, falloff = 0 });
+        Assert.Equal(ground + 4, await Height(-20, -20), 0.01f);
+        await Call("terrain_edit_layer_set", new { scene = "Hill", editLayer = layer, settings = new { opacity = 0.25f } });
+        Assert.Equal(ground + 1, await Height(-20, -20), 0.01f);
+        Assert.Null(_project.Load("Hill").Scene.Landscape!.Sculpt);
+
+        var road = (await Call("terrain_road_create", new { scene = "Hill", name = "Road", points = new[] { new[] { -25, 2, 10 }, [0, 2, 10], [25, 2, 10] }, width = 5, layer = 1 })).GetProperty("changed").GetProperty("nodeId").GetString();
+        Assert.Equal(1.94f, await Height(0, 10), 0.01f);
+        await Call("spline_point_set", new { scene = "Hill", nodeId = road, index = 1, position = new[] { 0, 5, 14 }, scale = 2 });
+        Assert.Equal(4.94f, await Height(0, 14), 0.01f);
+        await Call("spline_point_add", new { scene = "Hill", nodeId = road, position = new[] { 12, 4, 12 } });
+        Assert.Equal(3.94f, await Height(12, 12), 0.05f);
+        await Call("spline_point_remove", new { scene = "Hill", nodeId = road, index = 2 });
+        await Call("terrain_edit_layer_move", new { scene = "Hill", editLayer = layer, to = 1 });
+        Assert.Equal(["Road", "Mound"], (await Call("terrain_edit_layers", new { scene = "Hill" })).GetProperty("layers").EnumerateArray().Select(item => item.GetProperty("name").GetString()!));
+        await Call("terrain_edit_layer_remove", new { scene = "Hill", editLayer = layer });
+        Assert.Equal(ground, await Height(-20, -20));
+
+        async Task<float> Height(float x, float z) => (await Call("terrain_sample", new { scene = "Hill", x, z })).GetProperty("height").GetSingle();
+    }
+
+    [Fact]
     public async Task An_export_takes_every_image_of_a_layer()
     {
         await Create();

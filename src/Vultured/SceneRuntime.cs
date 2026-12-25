@@ -214,6 +214,7 @@ public sealed partial class SceneRuntime : IDisposable
             if (!_isolatedWidgets) application!.Gui.Theme = scene.LightUiTheme ? Theme.Light() : Theme.Dark();
             scene.FluidBodies = _services.GetBody;
             ConnectCables();
+            ConnectSplines();
             _scripts = new ScriptSession(scene, application?.ScriptInput!, _services, assembly, sharedScripts);
             _saves.Games.Start(_saves, scene, _services, _scripts);
             RefreshLandscape();
@@ -275,6 +276,7 @@ public sealed partial class SceneRuntime : IDisposable
         _services.AdvanceAnimators(animationDelta, _scripts!);
         UpdateFollowers(time);
         _scripts!.Update(time);
+        _services.Splines.Update();
         RefreshLandscape();
         _services.Terrain.Update();
         _scene.Navigation.Update(_scene.Root, time.Delta);
@@ -348,6 +350,7 @@ public sealed partial class SceneRuntime : IDisposable
     private void AddPathCollision(Node node)
     {
         if (node.Components?.Body is not null) return;
+        _services.Splines.Show(node);
         _pathBodies.Add((node, PhysicsAuthoring.CreatePath(_services.Physics, node, static item => item.MeshRenderer?.Mesh?.Source)));
     }
 

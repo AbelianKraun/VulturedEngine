@@ -421,7 +421,8 @@ public sealed class WebPhysics(Func<IEnumerable<Scene>> scenes, Func<string, Mes
     {
         yield return node;
         foreach (var child in node.Children)
-            foreach (var descendant in Nodes(child)) yield return descendant;
+            if (!child.Cleared)
+                foreach (var descendant in Nodes(child)) yield return descendant;
     }
 
     private static float CapsuleHalf(ColliderSettings body) => MathF.Max(0, body.Height * 0.5f - body.Radius);

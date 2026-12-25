@@ -17,6 +17,7 @@ internal sealed partial class WebGpuRenderer
     private readonly List<WaterBody> _staleWater = [];
     private static readonly uint[] OceanIndexCounts = new uint[OceanGrid.Levels];
     private static int _oceanMesh;
+    private static Texture? _waterAlong, _waterRipples;
     private static bool _wavesUploaded;
     private static bool _warnedRealistic, _warnedFluid;
     private static readonly List<WaterBody> Waters = [];
@@ -85,8 +86,8 @@ internal sealed partial class WebGpuRenderer
             var open = body.Surface is null;
             var draw = WaterSurfaceUniforms.For(body, open, open ? oceanCenter : default, _underwater);
             DrawWaterSurface(surface.Water, surface.Mesh, open ? (int)OceanIndexCounts[level] : surface.IndexCount, Bytes(draw),
-                body.FlowMap is { } flow ? TextureId(assets, flow) : WaterTexture(body.Current.FlowMap),
-                body.NormalMap is { } normal ? TextureId(assets, normal) : WaterTexture(body.Current.NormalMap), [.. impulses], steps,
+                body.FlowMap is { } flow ? TextureId(assets, flow) : body.Current is { FlowsAlong: true, FlowMap: null } ? TextureId(assets, _waterAlong ??= new(GraphicsDevice.Browser, 1, 1, WaterFlow.AlongTexel, srgb: false)) : WaterTexture(body.Current.FlowMap),
+                body.NormalMap is { } normal ? TextureId(assets, normal) : body.Current is { FlowsAlong: true, NormalMap: null } ? TextureId(assets, _waterRipples ??= new(GraphicsDevice.Browser, WaterFlow.RippleSide, WaterFlow.RippleSide, WaterFlow.RipplePixels(), srgb: false)) : WaterTexture(body.Current.NormalMap), [.. impulses], steps,
                 body.Ripples.CourantSquared, RippleGrid.Damping);
         }
 

@@ -14,7 +14,7 @@ internal sealed class VegetationSet : IDisposable
     {
         public required BoundingSphere Bounds { get; set; }
         public required List<VegetationInstance>[] PerKind { get; set; }
-        /// <summary>Every plant of the cell while some of them stand over a hole or on ground that has become too steep.</summary>
+        /// <summary>Every plant of the cell while some of them stand over a hole, where an edit layer clears them or on ground that has become too steep.</summary>
         public List<VegetationInstance>[]? Planted { get; set; }
     }
 
@@ -123,8 +123,8 @@ internal sealed class VegetationSet : IDisposable
         bool Gone(VegetationInstance plant, VegetationKind kind)
         {
             var (x, z) = (plant.PositionYaw.X, plant.PositionYaw.Z);
-            return field.Holes.Contains(x, z)
-                || field.Sculpt is not null && field.GetNormal(x, z).Y < MathF.Cos((kind.MaxSlopeDegrees + SlopeMargin) * MathF.PI / 180);
+            return field.IsBare(x, z)
+                || (field.Sculpt is not null || field.Edits.Length > 0) && field.GetNormal(x, z).Y < MathF.Cos((kind.MaxSlopeDegrees + SlopeMargin) * MathF.PI / 180);
         }
     }
 

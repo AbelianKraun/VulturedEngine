@@ -78,6 +78,52 @@ public sealed class TerrainSculpt
         return new(Samples, tiles);
     }
 
+    /// <summary>This with new units for some samples; the same object when none is different.</summary>
+    /// <param name="next">Gives the units of a sample from its place and those it has.</param>
+    internal TerrainSculpt Changed(TexelRect samples, Func<int, int, int, int> next)
+    {
+        var changes = new List<(int, int[]?)>();
+        for (var tz = samples.Y / TileSide; tz <= (samples.Y + samples.Height - 1) / TileSide; tz++)
+        for (var tx = samples.X / TileSide; tx <= (samples.X + samples.Width - 1) / TileSide; tx++)
+        {
+            var tile = tz * TilesPerSide + tx;
+            var before = Units(tile);
+            var units = before.IsEmpty ? new int[TileSide * TileSide] : before.ToArray();
+            var changed = false;
+            for (var z = Math.Max(tz * TileSide, samples.Y); z < Math.Min((tz + 1) * TileSide, samples.Y + samples.Height); z++)
+            for (var x = Math.Max(tx * TileSide, samples.X); x < Math.Min((tx + 1) * TileSide, samples.X + samples.Width); x++)
+            {
+                ref var unit = ref units[(z - tz * TileSide) * TileSide + x - tx * TileSide];
+                var wanted = next(x, z, unit);
+                changed |= wanted != unit;
+                unit = wanted;
+            }
+            if (changed) changes.Add((tile, units));
+        }
+        return changes.Count == 0 ? this : With(changes);
+    }
+
+    /// <summary>Adds the samples where two sculpts of a terrain differ.</summary>
+    internal static void AddDifference(TerrainSculpt? was, TerrainSculpt? now, int samples, TexelRegions changed)
+    {
+        if (ReferenceEquals(was, now)) return;
+        var perSide = (samples + TileSide - 1) / TileSide;
+        for (var tile = 0; tile < perSide * perSide; tile++)
+        {
+            if (Same(was, now, tile)) continue;
+            var before = was is null ? [] : was.Units(tile);
+            var after = now is null ? [] : now.Units(tile);
+            int left = TileSide, top = TileSide, right = -1, bottom = -1;
+            for (var i = 0; i < TileSide * TileSide; i++)
+            {
+                if ((before.IsEmpty ? 0 : before[i]) == (after.IsEmpty ? 0 : after[i])) continue;
+                (left, right) = (Math.Min(left, i % TileSide), Math.Max(right, i % TileSide));
+                (top, bottom) = (Math.Min(top, i / TileSide), i / TileSide);
+            }
+            if (right >= 0) changed.Add(new TexelRect(tile % perSide * TileSide + left, tile / perSide * TileSide + top, right - left + 1, bottom - top + 1).Clamp(samples, samples));
+        }
+    }
+
     internal static TerrainSculpt FromText(int samples, IEnumerable<(int Tile, string Text)> texts)
     {
         var tiles = new Tile?[Grid(samples)];
@@ -122,6 +168,22 @@ public sealed class TerrainSculpt
                 offsets[(top + z) * Samples + left + x] = units[z * TileSide + x] / UnitsPerMetre;
         }
         return FromOffsets(HeightmapGenerator.Resample(offsets, Samples, samples), samples);
+    }
+
+    /// <summary>The same shape in the same place for a terrain of another size around the same middle; what falls outside is lost.</summary>
+    internal TerrainSculpt Moved(float size, int samples, float newSize)
+    {
+        var field = Heightfield.FromNormalized(new float[Samples * Samples], Samples, size, 0);
+        field.Sculpt = this;
+        var offsets = new float[samples * samples];
+        var (cell, half) = (newSize / (samples - 1), newSize / 2);
+        for (var z = 0; z < samples; z++)
+        for (var x = 0; x < samples; x++)
+        {
+            var (wx, wz) = (x * cell - half, z * cell - half);
+            if (MathF.Max(MathF.Abs(wx), MathF.Abs(wz)) <= size / 2) offsets[z * samples + x] = field.GetHeight(wx, wz);
+        }
+        return FromOffsets(offsets, samples);
     }
 
     /// <summary>What turns one ground into another. Past the edge of <paramref name="wanted"/> its edge goes on.</summary>

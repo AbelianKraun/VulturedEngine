@@ -32,7 +32,7 @@ internal sealed partial class EditorTools
             var direction = Place(args, "direction") ?? -Vector3.UnitY;
             if (direction.LengthSquared() < 1e-8f) throw new ArgumentException("The ray needs a direction.");
             var hit = SurfaceSnap.Find(scene, new(origin ?? SurfaceSnap.Bounds(node, rays.MeshFor).Center, direction), SceneEditing.Traverse(node).ToHashSet(), rays.Geometry,
-                scene.Landscape is { } landscape ? new LandscapeEditing(Assets).Field(landscape) : null) ?? throw new ArgumentException("The ray hits no surface.");
+                scene.Landscape is { } landscape ? new LandscapeEditing(Assets).Field(landscape, scene) : null) ?? throw new ArgumentException("The ray hits no surface.");
             SurfaceSnap.Place(node, hit.Point, hit.Normal, args.Flag("align") ?? true, rays.MeshFor);
             return new { node = SceneEditing.Describe(node), point = SceneEditing.Components(hit.Point), normal = SceneEditing.Components(hit.Normal), surfaceId = hit.Node?.Id };
         }, [NodeId(), Vector("origin", "World origin of the ray. Defaults to the middle of the object.", false), Vector("direction", "World direction of the ray. Defaults to straight down.", false),

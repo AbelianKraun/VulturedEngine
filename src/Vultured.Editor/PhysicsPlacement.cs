@@ -39,7 +39,7 @@ internal static class EditorPhysics
         IReadOnlySet<Node>? without = null, bool fixedBodies = false)
     {
         scene.ResolveTileset ??= assets.ReadTileset;
-        if (scene.Landscape is { Collision: true } landscape) world.CreateHeightfield(new LandscapeEditing(assets).Field(landscape)).Tag = "Terrain";
+        if (scene.Landscape is { Collision: true } landscape) world.CreateHeightfield(new LandscapeEditing(assets).Field(landscape, scene)).Tag = "Terrain";
         foreach (var node in SceneEditing.Traverse(scene.Root))
         {
             if (without?.Contains(node) == true) continue;
@@ -107,7 +107,7 @@ internal sealed class PhysicsPlacement : IDisposable
             if (!falling.Contains(node) && node.VisibleInHierarchy && node.Components is { Body: null, Path: not { Collision: true } } && CompoundShapes.BodyOf(node) is null
                 && geometry(node) is { Indices.Count: > 2 } && PhysicsAuthoring.TryPose(node, out _) is null)
                 PhysicsAuthoring.CreatePath(_world, node, geometry);
-        if (scene.Landscape is { Collision: false } landscape) _world.CreateHeightfield(new LandscapeEditing(assets).Field(landscape));
+        if (scene.Landscape is { Collision: false } landscape) _world.CreateHeightfield(new LandscapeEditing(assets).Field(landscape, scene));
     }
 
     /// <summary>

@@ -87,10 +87,12 @@ internal sealed partial class EditorApp
         var outlineCaptured = outlineMode && DrawOutlineHandles(single!, draw, min, size, localMouse, canStart && !colliderCaptured);
         var cableCaptured = Editing && single?.Components?.Cable is not null && _transformDrag is null && !colliderCaptured
             && DrawCableHandles(single, draw, min, size, localMouse, canStart);
-        if (active is not null && !cableCaptured && !colliderMode && !hitboxMode && !ragdollMode && !anchorMode && !outlineMode && _transformTool != TransformTool.View)
+        var splineCaptured = Editing && single?.Components?.Path is not null && _transformDrag is null && !colliderCaptured && !cableCaptured
+            && DrawSplineHandles(single, draw, min, size, localMouse, canGrab);
+        if (active is not null && !cableCaptured && !splineCaptured && !colliderMode && !hitboxMode && !ragdollMode && !anchorMode && !outlineMode && _transformTool != TransformTool.View)
             DrawTransformGizmo(selected, active, min, size, canGrab, draw);
 
-        if (CanInspect && !painting && !colliderCaptured && !outlineCaptured && !cableCaptured && _transformDrag is null)
+        if (CanInspect && !painting && !colliderCaptured && !outlineCaptured && !cableCaptured && !splineCaptured && _transformDrag is null)
             UpdateViewportSelection(draw, min, max, size, mouse, overView, iconHit);
         else _marquee = null;
         draw.PopClipRect();

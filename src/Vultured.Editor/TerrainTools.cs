@@ -39,11 +39,12 @@ internal sealed partial class EditorTools
             var brush = new LandscapeBrush(args.Index("layer")!.Value, new Vector2(center[0], center[1]),
                 args.Number("radius")!.Value, args.Number("strength") ?? 0.6f, args.Number("falloff") ?? 0.6f);
             LandscapeEditing.CheckBrush(brush, terrain.ActiveLayers.Count);
-            scene.Landscape = terrain with { Brushes = [.. terrain.Brushes ?? [], brush] };
-            return new { brush, brushCount = scene.Landscape.Brushes!.Length };
+            var layer = EditLayer(args, terrain);
+            scene.Landscape = TerrainPathEditing.Painted(terrain, layer, brush);
+            return new { brush, brushCount = (layer is { } id ? scene.Landscape.EditLayers![TerrainEditLayers.Find(scene.Landscape.EditLayers, id)].Brushes : scene.Landscape.Brushes)!.Length };
         }, [new Parameter("layer", "integer", "Layer index from 0; terrain_layers lists them."), Vector("center", "World position [x,z].", length: 2),
             new Parameter("radius", "number", "Brush radius in metres."), Number("strength", "Strength from 0 to 1."),
-            Number("falloff", "Falloff from 0 to 1.")]),
+            Number("falloff", "Falloff from 0 to 1."), OnEditLayer]),
         Change("terrain_hole", "Cut a hole in the terrain at a world XZ position, or fill it. Drawing, shadows, physics, navigation and plants leave it out.", (scene, args) =>
         {
             var terrain = Terrain(scene);
@@ -66,17 +67,18 @@ internal sealed partial class EditorTools
                 Scale = args.Number("scale") ?? 8, Seed = args.Index("seed") ?? 0, Rotation = args.Number("rotation") ?? 0,
                 Stamp = args.TextOrNull("stamp") is { } image ? Assets.ReadStamp(image) : null,
             };
-            return Sculpt(scene, field => field.Sculpted(brush));
+            return Sculpt(scene, args, (field, layer) => field.Sculpted(brush, layer));
         }, [Value("mode", "Raise, Lower, Smooth, Flatten, SetHeight, Ramp, Noise, Sharpen or Stamp."), Vector("center", "World position [x,z]; one end of a ramp.", length: 2),
             new Parameter("radius", "number", "Radius in metres; half the width of a ramp, half the side of a stamp."), Number("strength", "0 to 1. Defaults to 1."),
             Number("falloff", "Share of the radius that fades out, 0 to 1. Defaults to 1."), Value("curve", "How it fades: Smooth, Linear, Dome or Peak.", false),
             Number("amount", "Metres that Raise, Lower, Noise and Stamp move the ground. Defaults to 1."),
             Number("height", "World height for SetHeight, and optionally for Flatten and the start of a Ramp."), Vector("end", "Other end of a Ramp [x,z].", false, 2),
             Number("endHeight", "World height of the other end. Defaults to the ground there."), Number("scale", "Metres between the hills of Noise. Defaults to 8."),
-            new Parameter("seed", "integer", "Pattern of Noise.", false), Value("stamp", "Asset key of a square grey image for Stamp.", false), Number("rotation", "Turns a stamp, in degrees.")]),
+            new Parameter("seed", "integer", "Pattern of Noise.", false), Value("stamp", "Asset key of a square grey image for Stamp.", false), Number("rotation", "Turns a stamp, in degrees."), OnEditLayer]),
         Sync("terrain_heights_get", "Read the heights of a rectangle of samples in metres, row by row.", true, args =>
         {
-            var field = new LandscapeEditing(Assets).Field(Terrain(project.Load(args.Text("scene")).Scene));
+            var scene = project.Load(args.Text("scene")).Scene;
+            var field = new LandscapeEditing(Assets).Field(Terrain(scene), scene);
             var rect = Samples(args) ?? (Point(args, "center") is { } center && args.Number("radius") is { } radius
                 ? field.SamplesIn(center - new Vector2(radius), center + new Vector2(radius)) : throw new ArgumentException("Give samples, or center and radius."));
             if ((long)rect.Width * rect.Height > MaxHeights) throw new ArgumentException($"Read at most {MaxHeights} heights at a time, or export the heightmap.");
@@ -86,29 +88,31 @@ internal sealed partial class EditorTools
         Change("terrain_heights_set", "Give a rectangle of samples new heights in metres, row by row.", (scene, args) =>
         {
             var heights = args.Vector("heights")!;
-            return Sculpt(scene, field => field.Sculpted(Samples(args)!.Value, heights));
-        }, [SampleRect(true), new Parameter("heights", "array", "width x height world heights.", ElementType: "number")]),
-        Change("terrain_heights_reset", "Take back everything that was sculpted.", (scene, _) => Sculpt(scene, _ => null), [], destructive: true),
+            return Sculpt(scene, args, (field, layer) => field.Sculpted(Samples(args)!.Value, heights, layer));
+        }, [SampleRect(true), new Parameter("heights", "array", "width x height world heights.", ElementType: "number"), OnEditLayer]),
+        Change("terrain_heights_reset", "Take back everything that was sculpted on the base, or on an edit layer.", (scene, args) => Sculpt(scene, args, (_, _) => null), [OnEditLayer], destructive: true),
         Change("terrain_resize", "Change the samples per side, the size in metres, or both. Sculpting, painting and holes stay.", (scene, args) =>
         {
             var editing = new LandscapeEditing(Assets);
             var resized = editing.Resize(Terrain(scene), args.Index("samples"), args.Number("size"), args.Flag("keepGround") ?? false);
             editing.Validate(resized);
             scene.Landscape = resized;
-            return Extent(editing.Field(resized));
+            return Extent(editing.Field(resized, scene));
         }, [new Parameter("samples", "integer", "Per side: a multiple of chunkCells plus one, up to 2049.", false), Number("size", "Side in metres."),
             Flag("keepGround", "With a new size, leave the ground where it is and cut it off or carry its edge on. By default the landscape stretches.", false)]),
         Sync("terrain_heightmap_export", "Write the heights as a 16-bit grey image. With the reported baseHeight and height, asset_import_heightmap and terrain_set make the same ground from it.", false, args =>
         {
-            var field = new LandscapeEditing(Assets).Field(Terrain(project.Load(args.Text("scene")).Scene));
+            var scene = project.Load(args.Text("scene")).Scene;
+            var field = new LandscapeEditing(Assets).Field(Terrain(scene), scene);
             var path = Path.GetFullPath(Path.Combine(project.PathOnDisk, args.Text("path")));
             LandscapeEditing.Export(field, path, args.Flag("overwrite") ?? false);
             return new { path, samples = field.Samples, size = field.WorldSize, baseHeight = field.MinHeight, height = field.MaxHeight - field.MinHeight };
         }, [Scene(), Value("path", "File to write, ending in .png, .raw or .r16: a full path, or one relative to the project folder."), Flag("overwrite", "Replace a file that exists.", false)]),
         Sync("terrain_layers", "List the terrain's layers with their settings, the share of the ground each covers, and the holes.", true, args =>
         {
-            var terrain = Terrain(project.Load(args.Text("scene")).Scene);
-            var field = new LandscapeEditing(Assets).Field(terrain);
+            var scene = project.Load(args.Text("scene")).Scene;
+            var terrain = Terrain(scene);
+            var field = new LandscapeEditing(Assets).Field(terrain, scene);
             var splat = terrain.BuildSplat(field);
             return new
             {
@@ -126,8 +130,9 @@ internal sealed partial class EditorTools
             Arrange(scene, Terrain(scene).RemoveLayer(args.Index("index")!.Value)), [LayerIndex("index")], destructive: true),
         Sync("terrain_sample", "Read terrain height, normal, layer weights and whether there is ground at a world XZ position.", true, args =>
         {
-            var terrain = Terrain(project.Load(args.Text("scene")).Scene);
-            var field = new LandscapeEditing(Assets).Field(terrain);
+            var scene = project.Load(args.Text("scene")).Scene;
+            var terrain = Terrain(scene);
+            var field = new LandscapeEditing(Assets).Field(terrain, scene);
             var x = args.Number("x")!.Value;
             var z = args.Number("z")!.Value;
             var weights = terrain.BuildSplat(field).Sample(x, z);
@@ -160,22 +165,25 @@ internal sealed partial class EditorTools
     private static Vector2? Point(JsonElement args, string name) => args.Vector(name) is not { } point ? null
         : point.Length == 2 ? new(point[0], point[1]) : throw new ArgumentException($"{name} needs world X and Z.");
 
-    private object Sculpt(Scene scene, Func<Heightfield, TerrainSculpt?> edit)
+    private object Sculpt(Scene scene, JsonElement args, Func<Heightfield, Guid?, TerrainSculpt?> edit)
     {
-        var field = new LandscapeEditing(Assets).Field(Terrain(scene));
+        var terrain = Terrain(scene);
+        var layer = EditLayer(args, terrain);
+        var field = new LandscapeEditing(Assets).Field(terrain, scene);
         var moved = new TexelRect();
         field.HeightsChanged += change => moved = moved.Union(change.Rect);
-        new TerrainStroke(scene, field, null).Apply(edit(field));
-        return new { samples = new[] { moved.X, moved.Y, moved.Width, moved.Height }, terrain = Extent(field), sculptedTiles = field.Sculpt?.TileCount ?? 0 };
+        new TerrainStroke(scene, field, () => field.Compose(scene.Landscape!.Sculpt, scene.Landscape.EditLayers, scene, Assets.ReadStamp), layer).Apply(edit(field, layer));
+        return new { samples = new[] { moved.X, moved.Y, moved.Width, moved.Height }, terrain = Extent(field), sculptedTiles = scene.Landscape!.SculptOf(layer ?? Guid.Empty)?.TileCount ?? 0 };
     }
 
     /// <summary>The settings without the sculpted heights, which may take megabytes; terrain_heights_get reads those.</summary>
     private static JsonObject? TerrainInfo(LandscapeSettings? terrain)
     {
         if (terrain is null) return null;
-        var state = JsonSerializer.SerializeToNode(terrain with { Sculpt = null }, Workspace.Json)!.AsObject();
+        var state = JsonSerializer.SerializeToNode(terrain.WithoutSculpts() with { EditLayers = null }, Workspace.Json)!.AsObject();
         state.Remove("sculpt");
         state["sculptedTiles"] = terrain.Sculpt?.TileCount ?? 0;
+        if (terrain.EditLayers is { } layers) state["editLayers"] = new JsonArray([.. layers.Select(EditLayerInfo)]);
         return state;
     }
 

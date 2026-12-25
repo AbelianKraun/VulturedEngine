@@ -80,4 +80,34 @@ internal static class WaterFlow
         if (b >= 1) b -= 1;
         return new Vector3(a, b, MathF.Abs(2 * a - 1));
     }
+
+    /// <summary>One texel of a flow map that runs along V at full speed.</summary>
+    internal static ReadOnlySpan<byte> AlongTexel => [127, 255, 0, 255];
+
+    internal const int RippleSide = 128;
+
+    /// <summary>The pixels of a repeating linear normal map of small waves, for water that flows along its mesh without one of its own.</summary>
+    internal static byte[] RipplePixels()
+    {
+        // Whole waves across the image, so that it repeats without a seam: crests lie more across the flow than along it.
+        ReadOnlySpan<(int X, int Y, float Phase, float Slope)> waves =
+        [
+            (1, 3, 0.4f, 0.10f), (-2, 3, 2.1f, 0.09f), (3, 4, 4.0f, 0.07f), (-1, 6, 5.2f, 0.07f), (4, -5, 1.3f, 0.05f), (5, 7, 3.3f, 0.05f), (-6, 9, 0.9f, 0.04f), (8, 5, 2.7f, 0.03f),
+        ];
+        var pixels = new byte[RippleSide * RippleSide * 4];
+        for (var y = 0; y < RippleSide; y++)
+        for (var x = 0; x < RippleSide; x++)
+        {
+            var slope = Vector2.Zero;
+            foreach (var wave in waves)
+            {
+                var direction = new Vector2(wave.X, wave.Y);
+                slope += direction / direction.Length() * wave.Slope * MathF.Cos(MathF.Tau * (wave.X * x + wave.Y * y) / RippleSide + wave.Phase);
+            }
+            var normal = Vector3.Normalize(new(-slope, 1)) * 0.5f + new Vector3(0.5f);
+            var at = (y * RippleSide + x) * 4;
+            (pixels[at], pixels[at + 1], pixels[at + 2], pixels[at + 3]) = ((byte)(normal.X * 255 + 0.5f), (byte)(normal.Y * 255 + 0.5f), (byte)(normal.Z * 255 + 0.5f), 255);
+        }
+        return pixels;
+    }
 }

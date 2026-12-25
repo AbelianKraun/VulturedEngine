@@ -118,6 +118,11 @@
                       ../Vultured/ProbeGrid.cs;
                       ../Vultured/Terrain/Heightfield.cs;
                       ../Vultured/Terrain/Heightfield.Sculpt.cs;
+                      ../Vultured/Terrain/Heightfield.Layers.cs;
+                      ../Vultured/Terrain/TerrainEditLayer.cs;
+                      ../Vultured/Terrain/TerrainLayerEdit.cs;
+                      ../Vultured/Terrain/TerrainPaths.cs;
+                      ../Vultured/Terrain/SceneTerrain.Layers.cs;
                       ../Vultured/Terrain/HeightmapWriter.cs;
                       ../Vultured/Terrain/TerrainBrush.cs;
                       ../Vultured/Terrain/TerrainSculpt.cs;

@@ -60,7 +60,7 @@ internal sealed class WebTerrain(PackedAssets assets, Scene scene) : ITerrainGro
             if ((next.Holes ?? []).AsSpan().StartsWith(previous.Holes ?? []))
                 foreach (var hole in (next.Holes ?? []).AsSpan((previous.Holes ?? []).Length)) Heightfield.Holes.Apply(hole);
             else Heightfield.Holes.Replace(next.Holes ?? []);
-            Heightfield.Sculpt = next.Sculpt;
+            Compose(Heightfield, next);
             return;
         }
         var samples = next.Samples;
@@ -80,12 +80,19 @@ internal sealed class WebTerrain(PackedAssets assets, Scene scene) : ITerrainGro
             Splat.Follow(field, change.Rect);
             _changedHeights.Add(change.Rect);
         };
+        field.CoverChanged += area => Splat.Follow(field, area, cover: true);
         _changedHeights.Take();
-        field.Sculpt = next.Sculpt;
+        Compose(field, next);
         if (_warnedPlants || next is { Grass: null, Conifers: false, Broadleaves: false, Bushes: false }) return;
         Log.Warning("The browser draws the terrain without its grass, trees and bushes: see docs/WEB.md.");
         _warnedPlants = true;
     }
+
+    private void Compose(Heightfield field, LandscapeSettings settings) => field.Compose(settings.Sculpt, settings.EditLayers, scene, key =>
+    {
+        var heights = assets.ReadHeightmap(key, out var samples);
+        return new(heights, samples);
+    });
 
     private void Paint(LandscapeBrush brush) => Paint(brush.Layer, brush.Center, brush.Radius, brush.Strength, brush.Falloff);
 }

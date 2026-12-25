@@ -1,6 +1,6 @@
-# Terrain layers, holes and sculpting
+# Terrain layers, holes, sculpting, roads and rivers
 
-A terrain has 1 to 16 painted layers. Each layer is a full material. Holes take ground away, so that a cave, a tunnel mouth or a cellar can be built with meshes. Sculpting brushes change its heights. All of it works in the editor, from scripts and from the command line, on desktop and in the browser.
+A terrain has 1 to 16 painted layers. Each layer is a full material. Holes take ground away, so that a cave, a tunnel mouth or a cellar can be built with meshes. Sculpting brushes change its heights. Edit layers keep each change apart, so that it can be weakened, moved or turned off later, and roads and rivers follow a spline. All of it works in the editor, from scripts and from the command line, on desktop and in the browser.
 
 ## Layers
 
@@ -76,6 +76,43 @@ The scene keeps the sculpting as differences over the ground that the heightmap 
 
 **Export heightmap** writes the heights, sculpting included, as a 16-bit grey PNG or as RAW (`.raw`, `.r16`), the lowest point black and the highest white. It reports the base height and the height that make the same ground from the image again. To import one, see `asset_import_heightmap` and the **Heightmap** field. To merge the sculpting into the heightmap, export it, choose the new file as the heightmap with the reported heights, and reset the sculpting.
 
+## Edit layers
+
+**Edit layers** in **Scene → Terrain** lists what goes over the base of the terrain. The base is the ground that the heightmap or the seed makes, with what is sculpted and painted on it. The row at the top of the list goes over all others. A terrain saved before this version has only the base and loads as it was, to the bit.
+
+| Kind | What makes its ground |
+| --- | --- |
+| Sculpt and paint | The brushes, while its row is selected |
+| Noise | Hills and hollows, on a disc or on the whole terrain |
+| Stamp | The relief of a square grey image |
+| Road, River | A spline, see [Roads and rivers](#roads-and-rivers) |
+
+The eye turns a layer off and on, and the arrows move it. **Opacity** weakens its heights and its paint. **Blend** (`TerrainLayerBlend`) says how its heights meet the ground below:
+
+| Blend | Result |
+| --- | --- |
+| Add | Raises and lowers the ground by the layer |
+| Max | Lifts the ground to the layer where it is lower |
+| Min | Cuts the ground down to the layer where it is higher |
+| Replace | Takes the layer's height |
+
+A brush works on the selected row and sees the ground up to it. On a layer at half its opacity it still moves the ground as far as you ask. A layer that is off, or that makes its own ground, cannot be sculpted. **Reset sculpting** clears the selected row alone. Holes belong to the terrain and not to a layer.
+
+Do not confuse an edit layer (`TerrainEditLayer`) with a layer of material (`LandscapeLayer`).
+
+## Roads and rivers
+
+**Add edit layer → Road** or **River** makes an object with a **Spline path** in the middle of the view, and the layer that shapes the ground along it.
+
+- A **road** levels the ground across its width and ramps between the heights of its points. Beyond the **Shoulder** the ground returns to what it was within the **Falloff**. The mesh has U across and V along the road, one unit for each width, and collision.
+- A **river** carves a bed as deep as **Depth** below its points, which lie on the water, and raises low banks. Its water is a [Water](EDITOR.md) component with **Flow along** on: ripples, foam and `CurrentAt`, which carries what floats, follow the bends. Draw the points in the direction it flows.
+
+Both can paint a layer of material and take away grass, trees, bushes and scattered objects on their way. Cleared objects are hidden and lose their collision; they stay in the scene and come back when the road moves or goes away. In a crossing the later layer wins: a road over a river is a dam, so leave a gap and put a bridge there.
+
+Select the object to edit the spline in the view. Drag a point over the terrain, or its arrows along the axes. The handle at the edge sets the width and the roll there. **Ctrl+click** on the curve adds a point, and Bezier splines have handles for their tangents. A dragged point lies on the ground below the road, not on the road itself. **Level** in the component keeps the path level across, but for the roll.
+
+A road is a layer and an object. When the object is removed, its layer does nothing; the list says so. **Resize terrain** without **Keep the ground in place** does not stretch splines.
+
 ## From a script
 
 `App.Terrain` reads and changes the terrain of the running scene:
@@ -110,8 +147,13 @@ public sealed class Dig : Behaviour
 | `CutHole(center, radius, square)`, `FillHole(...)` | Cuts and fills |
 | `Sculpt(brush)` | One touch of a `TerrainBrush` |
 | `ReadHeights(samples)`, `WriteHeights(samples, heights)` | The heights of a rectangle of samples. `Heightfield.SamplesIn(min, max)` finds the one around a place |
-| `ResetHeights()` | Takes back all sculpting |
+| `ResetHeights()` | Takes back the sculpting of the base or of the active edit layer |
 | `Resize(samples, size, keepGround)` | Another resolution or size. Builds the terrain again |
+| `EditLayers`, `FindEditLayer(name)` | The edit layers, from the first to the last |
+| `AddEditLayer(layer, index)`, `SetEditLayer(layer)`, `MoveEditLayer(id, index)`, `RemoveEditLayer(id)` | Change the list |
+| `ActiveEditLayer` | The layer that `Sculpt`, `WriteHeights`, `ResetHeights` and `Paint` work on. Null is the base |
+| `CreateRoad(name, points, width, layer, material)`, `CreateRiver(name, points, width, depth, layer)` | An object with a spline and its layer |
+| `LastComposition` | How many samples the last change composed again, and the time it took |
 | `LoadStamp(key)` | A `TerrainStamp` from a grey image of the project. Import it with `asset_import_heightmap`, so that an exported game carries it |
 
 ```csharp
@@ -135,13 +177,46 @@ public sealed class Shell : Behaviour
 }
 ```
 
-`Sculpt` and `WriteHeights` change `Scene.Landscape.Sculpt`. Unlike strokes of paint they do not add up, so a script can call them in every frame. `HeightmapWriter.EncodePng(App.Terrain.Heightfield)` makes a 16-bit image of the ground while the game runs. A [rewind](REWIND.md) takes sculpting back, but not paint and holes. A [save game](SAVES.md) keeps none of them: do the changes again after a load, or keep the heights in a file of your own.
+`App.GetSpline(node)` moves and samples the spline of a road, a river or any other object with a **Spline path**, and `Scene.CreateSpline` makes one:
+
+```csharp
+using System.Numerics;
+using Vultured;
+using Vultured.Splines;
+
+/// <summary>Lays a road and lets its middle wander over the hill.</summary>
+public sealed class Wandering : Behaviour
+{
+    private SceneSpline _road = null!;
+
+    public override void Start()
+    {
+        var road = App.Terrain.CreateRoad("Road", [On(-40, 0), On(0, 0), On(40, 10)], width: 6, App.Terrain.FindLayer("Dirt"));
+        _road = App.GetSpline(road)!;
+    }
+
+    public override void Update(Time time) => _road.MovePoint(1, On(0, 8 * MathF.Sin((float)time.Total)));
+
+    private Vector3 On(float x, float z) => new(x, App.Terrain.Heightfield!.GetHeight(x, z), z);
+}
+```
+
+| Member of `SceneSpline` | Result |
+| --- | --- |
+| `PointCount`, `GetPoint(index)`, `SetPoint(index, point)` | The points with tangents, roll and width factor (`Scale`), in the space of the object |
+| `PointPosition(index)`, `MovePoint(index, position)`, `AddPoint(...)`, `InsertPoint(...)`, `RemovePoint(index)` | The points in the world |
+| `Length`, `PositionAt(distance)`, `FrameAt(distance)`, `Project(point)` | Samples the curve |
+| `Settings` | The whole component: `Closed`, `Width`, `Type` and the rest |
+
+The mesh, the collision, the followers and the ground follow in the same frame, after the scripts have run. Read the ground again in the next frame.
+
+`Sculpt` and `WriteHeights` change `Scene.Landscape.Sculpt`, or the active edit layer. Unlike strokes of paint they do not add up, so a script can call them in every frame. `HeightmapWriter.EncodePng(App.Terrain.Heightfield)` makes a 16-bit image of the ground while the game runs. A [rewind](REWIND.md) takes sculpting back, but not paint and holes. A [save game](SAVES.md) keeps none of them: do the changes again after a load, or keep the heights in a file of your own.
 
 The changes are strokes in `Scene.Landscape.Brushes` and `Scene.Landscape.Holes`. Every stroke stays in the list, and each new one copies it, so paint now and then rather than in every frame: at 60 strokes a second the list has 36,000 entries after ten minutes. For tyre tracks and footprints use [ground marks](GROUND_MARKS.md), which press into the layer as deep as its surface type is soft.
 
 To change the list of layers, assign `Scene.Landscape` with `AddLayer`, `ReplaceLayer`, `RemoveLayer` or `MoveLayer`, which keep the strokes and the grass on the right layer.
 
-The `terrain` scene of the Sandbox has a tunnel station (key **2**): sixteen layers on a hillside and a ball that rolls through a hole into a tunnel. The script is `samples/Sandbox/Scenes/TerrainScene.Tunnel.cs`. At the sculpting station (key **3**, `TerrainScene.Sculpt.cs`) a script digs a crater, into which a ball rolls, and raises a mound with a ramp. **J** presses a relief into the ground.
+The `terrain` scene of the Sandbox has a tunnel station (key **2**): sixteen layers on a hillside and a ball that rolls through a hole into a tunnel. The script is `samples/Sandbox/Scenes/TerrainScene.Tunnel.cs`. At the sculpting station (key **3**, `TerrainScene.Sculpt.cs`) a script digs a crater, into which a ball rolls, and raises a mound with a ramp. **J** presses a relief into the ground. At the road station (key **4**, `TerrainScene.Roads.cs`) a script lays a road and a river over the hills and moves a point of the road. **R** and **X** turn their layers off and on.
 
 ## From the command line
 
@@ -153,6 +228,10 @@ The `terrain` scene of the Sandbox has a tunnel station (key **2**): sixteen lay
 | `terrain_hole` | Cuts a circle or a square. `fill` gives the ground back |
 | `terrain_sculpt` | One touch of any sculpting brush |
 | `terrain_heights_get`, `terrain_heights_set`, `terrain_heights_reset` | Reads and writes the heights of a rectangle of samples, and takes back all sculpting |
+| `terrain_edit_layers` | The edit layers. `terrain_paint`, `terrain_sculpt` and the commands for heights take one as `editLayer` |
+| `terrain_edit_layer_add`, `terrain_edit_layer_set`, `terrain_edit_layer_move`, `terrain_edit_layer_remove` | The list of edit layers |
+| `terrain_road_create`, `terrain_river_create` | An object with a spline and its edit layer |
+| `spline_point_set`, `spline_point_add`, `spline_point_remove`, `spline_sample` | The points of any spline, and places on it |
 | `terrain_resize` | Samples per side, size, or both |
 | `terrain_heightmap_export` | A 16-bit PNG or RAW image of the heights |
 | `terrain_sample` | Height, normal, layer weights and whether there is ground at a point |
@@ -179,11 +258,14 @@ Median time of one touch of a sculpting brush for each part that follows, in mil
 
 Collision costs more now and then, when the ground leaves the range of heights that the collider can hold and all of it is written again. Navigation is baked again once a frame, whatever the number of touches, and most of its time in the table goes into copying the list of a very large mesh. Undo of a stroke of 30 touches on the largest terrain, every tile of it sculpted before, takes about 10 ms.
 
+A change composes only the ground that it reaches: for a moved point of a spline that is the ground beside the four segments around it, whatever the size of the terrain and the length of the road. On a terrain of 1025 samples with a road of 12 points and a river, a point between segments of 80 m composes 53,000 of 1,050,000 samples in 10 ms (median, Release, heights and layers of material). In the `terrain` scene, with its sixteen layers, plants and collision, it is 13,000 samples and about 15 ms. `App.Terrain.LastComposition` has both numbers.
+
 ## In the browser
 
 The browser draws the same layers and holes, and queries, characters, foot placement and surface types use the same ground. These parts differ:
 
 - Sculpting from a script has the same names and results: the picture, the layers, characters, queries and navigation follow.
+- Edit layers, roads and rivers have the same names and results, also when a script changes them. It is slower: a moved point that composes 17,000 samples takes about 160 ms in desktop Chrome, so do not move one in every frame. A spline with a deformed model as its geometry keeps the mesh it was exported with.
 - No grass, conifers, broadleaves or bushes are drawn.
 - Detail levels switch in one step instead of morphing.
 - 3D bodies are not simulated, so nothing rolls on the terrain or falls through a hole except characters.

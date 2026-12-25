@@ -4,23 +4,38 @@ namespace Vultured.Player;
 
 internal sealed class LandscapeEditing(ProjectAssets assets)
 {
-    public Heightfield Field(LandscapeSettings settings)
+    /// <summary>The ground with everything that was sculpted and the edit layers.</summary>
+    /// <param name="scene">Where the splines of the roads and rivers are. Without it they shape nothing.</param>
+    public Heightfield Field(LandscapeSettings settings, Scene? scene = null)
     {
         var field = Ground(settings);
-        field.Sculpt = settings.Sculpt;
+        Compose(field, settings, scene);
         return field;
     }
+
+    private void Compose(Heightfield field, LandscapeSettings settings, Scene? scene) => field.Compose(settings.Sculpt, settings.EditLayers, scene, assets.ReadStamp);
 
     /// <summary>The settings for another resolution or size, as <see cref="SceneTerrain.Resize"/> makes them in a running scene.</summary>
     public LandscapeSettings Resize(LandscapeSettings settings, int? samples, float? size, bool keepGround)
     {
         var (next, rebase) = settings.Resize(samples, size, keepGround);
-        return rebase ? next with { Sculpt = TerrainSculpt.Between(Ground(next), Field(settings)) } : next;
+        return rebase ? next with { Sculpt = TerrainSculpt.Between(Ground(next), Field(settings with { EditLayers = null })) } : next;
     }
 
     /// <summary>The settings with the sculpted heights in the resolution that they give the terrain.</summary>
-    public LandscapeSettings Fit(LandscapeSettings settings) => settings.Sculpt is { } sculpt && Source(settings).Samples is var samples && samples != sculpt.Samples
-        ? settings with { Sculpt = sculpt.Resample(samples) } : settings;
+    public LandscapeSettings Fit(LandscapeSettings settings)
+    {
+        if (ReferenceEquals(settings.WithoutSculpts(), settings)) return settings;
+        var (samples, _) = Source(settings);
+        if (Fits(settings.Sculpt) && settings.EditLayers?.All(layer => Fits(layer.Sculpt)) != false) return settings;
+        return settings with
+        {
+            Sculpt = settings.Sculpt?.Resample(samples),
+            EditLayers = settings.EditLayers?.Select(layer => Fits(layer.Sculpt) ? layer : layer with { Sculpt = layer.Sculpt!.Resample(samples) }).ToArray(),
+        };
+
+        bool Fits(TerrainSculpt? sculpt) => sculpt is null || sculpt.Samples == samples;
+    }
 
     /// <summary>Writes the heights as a 16-bit image, in the format the name of the file ends in.</summary>
     public static void Export(Heightfield field, string path, bool overwrite)
@@ -122,9 +137,25 @@ internal sealed class LandscapeEditing(ProjectAssets assets)
         if (settings.Brushes is { } brushes)
             foreach (var brush in brushes) CheckBrush(brush, settings.ActiveLayers.Count);
         foreach (var hole in settings.Holes ?? []) CheckHole(hole);
+        ValidateEditLayers(settings);
     }
 
-    public Terrain Create(GraphicsDevice device, LandscapeSettings settings)
+    private void ValidateEditLayers(LandscapeSettings settings)
+    {
+        if (settings.EditLayers is not { } layers) return;
+        if (layers.Length > TerrainEditLayers.Most) throw new ArgumentException($"A terrain has at most {TerrainEditLayers.Most} edit layers.");
+        var ids = new HashSet<Guid>();
+        foreach (var layer in layers)
+        {
+            if (layer is null || layer.Id == Guid.Empty || !ids.Add(layer.Id)) throw new ArgumentException("Every terrain edit layer needs an id of its own.");
+            layer.Validate(settings.ActiveLayers.Count);
+            foreach (var brush in layer.Brushes ?? []) CheckBrush(brush, settings.ActiveLayers.Count);
+            if (layer.Stamp is { } stamp) _ = assets.ReadStamp(stamp.Image);
+        }
+    }
+
+    /// <param name="scene">Where the splines of the roads and rivers are.</param>
+    public Terrain Create(GraphicsDevice device, LandscapeSettings settings, Scene? scene = null)
     {
         var field = Ground(settings);
         var layers = settings.ActiveLayers.Select(assets.ReadLayer).ToArray();
@@ -141,7 +172,7 @@ internal sealed class LandscapeEditing(ProjectAssets assets)
             var ground = settings.LayerWith(TerrainLayerRole.Ground);
             if (kinds.Count > 0 && ground >= 0) terrain.ScatterVegetation([.. kinds.Select(kind => kind with { Layer = ground })], settings.Seed);
             // Last, so that the plants of a loaded terrain are those that were there while it was sculpted.
-            field.Sculpt = settings.Sculpt;
+            Compose(field, settings, scene);
             return terrain;
         }
         catch

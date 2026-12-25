@@ -15,7 +15,7 @@ public sealed partial class AppServices
     /// The scene's terrain at runtime: sculpt its heights, read and paint its layers, cut and fill holes. <see cref="Scene.Landscape"/> creates,
     /// changes and removes it.
     /// </summary>
-    public SceneTerrain Terrain => field ??= new(_scene, FindGround, ApplyLandscape) { NodeMoved = MoveBodies, StampReader = ReadStamp };
+    public SceneTerrain Terrain => field ??= new(_scene, FindGround, ApplyLandscape) { NodeMoved = MoveBodies, StampReader = ReadStamp, NodeCleared = ClearBodies, RoadMaterial = PaveRoad };
     internal Func<string, TerrainStamp>? HeightmapReader { get; set; }
     private TerrainStamp ReadStamp(string key)
     {
