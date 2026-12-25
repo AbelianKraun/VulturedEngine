@@ -41,6 +41,19 @@ internal static class SpriteClipEditing
         return clip with { Frames = [.. frames] };
     }
 
+    /// <summary>
+    /// The clip a component starts with after its clips became <paramref name="clips"/>: it follows a new name, and is null once
+    /// its clip is removed. One that the texture has too stays, because the texture's is played then.
+    /// </summary>
+    /// <param name="shown">The clips that were edited, which on several objects are those of the first.</param>
+    /// <param name="sheet">The clips of the texture, read only when it matters.</param>
+    public static string? Start(SpriteAnimatorSettings own, SpriteClip[] shown, SpriteClip[] clips, Func<IReadOnlyList<SpriteClip>?> sheet)
+    {
+        bool Has(IReadOnlyList<SpriteClip>? all) => all?.Any(clip => clip.Name == own.Clip) == true;
+        if (own.Clip is null || !Has(own.Clips) || Has(clips) || Has(sheet())) return own.Clip;
+        return clips.Length == shown.Length && Array.FindIndex(shown, clip => clip.Name == own.Clip) is >= 0 and var at ? clips[at].Name : null;
+    }
+
     /// <summary>The clips with <paramref name="clip"/> in the place of the one with its name, or added.</summary>
     public static SpriteClip[] Replace(SpriteClip[] clips, SpriteClip clip)
     {

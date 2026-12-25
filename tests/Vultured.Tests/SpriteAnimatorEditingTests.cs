@@ -88,6 +88,30 @@ public sealed class SpriteAnimatorEditingTests : IDisposable
         Assert.Empty(SceneEditing.Find(scene, nodes[0].Id).Components!.SpriteAnimator!.Clips);
     }
 
+    [Fact]
+    public void The_start_clip_follows_its_clip_when_that_is_renamed_or_removed()
+    {
+        _assets.SetImportSettings("hero.png", _assets.ImportSettings("hero.png") with { Sprites = new() { CellWidth = 16, CellHeight = 16, Clips = [SpriteClip.Create("Idle", ["0"], 10)] } });
+        var scene = new Scene();
+        SpriteClip[] clips = [SpriteClip.Create("Walk", ["0"], 10), SpriteClip.Create("Idle", ["1"], 10)];
+        Node[] nodes = [.. new[] { "Walk", "Idle", null }.Select(start => scene.Root.Add(new Node("Hero") { Components = new() { Sprite = new() { Texture = "hero.png" }, SpriteAnimator = new() { Clips = clips, Clip = start } } }))];
+        var history = new EditHistory(scene);
+        var card = new ComponentCard([.. nodes.Select(node => node.Id)], ComponentEditing.Find("spriteAnimator"));
+
+        Edit([clips[0] with { Name = "Run" }, clips[1]]);
+        Assert.Equal(["Run", "Idle", null], Starts());
+        Assert.Equal(1, history.Position);
+
+        // The texture has an Idle of its own, which plays once the component's is gone.
+        Edit([clips[0] with { Name = "Run" }]);
+        Assert.Equal(["Run", "Idle", null], Starts());
+        Edit([]);
+        Assert.Equal([null, "Idle", null], Starts());
+
+        void Edit(SpriteClip[] next) => Assert.True(card.Edit(nodes, "clips", JsonSerializer.SerializeToNode(next, Workspace.Json), _assets, history));
+        IEnumerable<string?> Starts() => nodes.Select(node => node.Components!.SpriteAnimator!.Clip);
+    }
+
     private async Task<JsonElement> Call(string operation, object arguments) => JsonSerializer.SerializeToElement(
         await new EditorTools(_project).Execute(operation, JsonSerializer.SerializeToElement(arguments), CancellationToken.None), Workspace.Json);
 }

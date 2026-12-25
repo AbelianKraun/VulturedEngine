@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Vultured.Editor;
@@ -62,7 +63,12 @@ internal sealed class ComponentCard(IReadOnlyList<Guid> nodes, ComponentType typ
                 var own = perMember && Type.Get(node) is { } mine ? Type.Comparable(mine)[field] : null;
                 var written = index > 0 && field == "layers" && Type.Get(nodes[0]) is TilemapSettings first && Type.Get(node) is TilemapSettings map
                     ? TilemapEditing.LayersFor(map, first, value) : MixedValues.Patch(own, shown, value);
-                settings[index] = Type.Validated(node, new JsonObject { [field] = written }, assets);
+                var patch = new JsonObject { [field] = written };
+                // The start clip is a name, so it goes with the clip that has it.
+                if (field == "clips" && Type.Get(node) is SpriteAnimatorSettings animator && Type.Get(nodes[0]) is SpriteAnimatorSettings shownAnimator)
+                    patch["clip"] = SpriteClipEditing.Start(animator, shownAnimator.Clips, value.Deserialize<SpriteClip[]>(Workspace.Json) ?? [],
+                        () => node.Components?.Sprite?.Texture is { Length: > 0 } image ? assets.ReadSprites(image)?.Clips : null);
+                settings[index] = Type.Validated(node, patch, assets);
             }
             catch (Exception error) when (error is not OutOfMemoryException)
             {
