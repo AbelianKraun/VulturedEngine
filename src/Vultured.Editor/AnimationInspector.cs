@@ -131,11 +131,14 @@ internal sealed partial class EditorApp
         foreach (var marker in clip.Events)
         {
             var x = left.X + (right.X - left.X) * (clip.Duration > 0 ? marker.Time / clip.Duration : 0);
-            draw.AddTriangleFilled(new(x, right.Y - 6 * Scale), new(x - 4 * Scale, right.Y), new(x + 4 * Scale, right.Y), 0xff64bfff);
+            draw.AddTriangleFilled(new(x, right.Y - 6 * Scale), new(x - 4 * Scale, right.Y), new(x + 4 * Scale, right.Y), ImGui.GetColorU32(Warning));
         }
-        if (ImGui.BeginChild("Clip channels", new Vector2(0, MathF.Min(180, 22 * clip.Channels.Count + 8)), ImGuiChildFlags.Borders))
+        if (ImGui.BeginChild("Clip channels", new Vector2(0, MathF.Min(180 * Scale, ImGui.GetTextLineHeightWithSpacing() * clip.Channels.Count + 2 * ImGui.GetStyle().WindowPadding.Y)), ImGuiChildFlags.Borders))
         {
-            var labelWidth = ImGui.CalcTextSize("9999 Translation").X + 8;
+            // The list of the child cuts what is scrolled out of it, which the one of the inspector does not.
+            draw = ImGui.GetWindowDrawList();
+            var labelWidth = MathF.Min(ImGui.CalcTextSize("LeftHandThumb1 Translation").X, ImGui.GetContentRegionAvail().X / 2);
+            var (text, line, key, cursor) = (Paint(Palette.Text), Paint(Palette.InputBorder), ImGui.GetColorU32(Accent), ImGui.GetColorU32(Warning));
             foreach (var channel in clip.Channels)
             {
                 ImGui.PushID(channel.TargetNode * 4 + (int)channel.Path);
@@ -143,20 +146,22 @@ internal sealed partial class EditorApp
                 var width = MathF.Max(1, ImGui.GetContentRegionAvail().X - labelWidth);
                 var height = ImGui.GetTextLineHeightWithSpacing();
                 ImGui.InvisibleButton("Channel", new Vector2(width + labelWidth, height));
-                draw.AddText(origin, 0xffeeeeee, $"{channel.TargetNode} {channel.Path}");
                 var timeline = origin + new Vector2(labelWidth, height / 2);
-                draw.AddLine(timeline, timeline + new Vector2(width, 0), 0xff666666);
-                float fraction(float value) => clip.Duration > 0 ? Math.Clamp(value / clip.Duration, 0, 1) : 0;
-                foreach (var time in channel.Times)
-                    draw.AddCircleFilled(timeline + new Vector2(width * fraction(time), 0), 3, 0xffbdd57a);
-                var head = timeline + new Vector2(width * fraction(_previewTime), 0);
-                draw.AddLine(head - new Vector2(0, height / 2), head + new Vector2(0, height / 2), 0xff64bfff);
                 if (ImGui.IsItemActive())
                 {
                     _previewTime = clip.Duration * Math.Clamp((ImGui.GetIO().MousePos.X - timeline.X) / width, 0, 1);
                     _previewPlaying = false;
                 }
                 ImGui.PopID();
+                if (!ImGui.IsItemVisible()) continue;
+                var name = instance.Data?.Nodes.ElementAtOrDefault(channel.TargetNode)?.Name is { Length: > 0 } known ? known : $"Node {channel.TargetNode}";
+                draw.AddText(origin, text, $"{EditorWidgets.FitLabel(name, labelWidth - ImGui.CalcTextSize($" {channel.Path}").X - 8 * Scale)} {channel.Path}");
+                draw.AddLine(timeline, timeline + new Vector2(width, 0), line);
+                float fraction(float value) => clip.Duration > 0 ? Math.Clamp(value / clip.Duration, 0, 1) : 0;
+                foreach (var time in channel.Times)
+                    draw.AddCircleFilled(timeline + new Vector2(width * fraction(time), 0), 3 * Scale, key);
+                var head = timeline + new Vector2(width * fraction(_previewTime), 0);
+                draw.AddLine(head - new Vector2(0, height / 2), head + new Vector2(0, height / 2), cursor);
             }
         }
         ImGui.EndChild();
@@ -185,27 +190,27 @@ internal sealed partial class EditorApp
             var origin = ImGui.GetCursorScreenPos();
             ImGui.InvisibleButton("Curve", size);
             var draw = ImGui.GetWindowDrawList();
-            var inset = new Vector2(8);
+            var inset = new Vector2(8 * Scale);
             var span = size - 2 * inset;
             var minimum = low - padding;
             var maximum = high + padding;
             Vector2 Point(float time, float value) => origin + inset + new Vector2(span.X * time,
                 span.Y * (_dopeSheet ? 0.5f : 1 - (value - minimum) / (maximum - minimum)));
-            draw.AddRectFilled(origin, origin + size, 0xff262626);
+            draw.AddRectFilled(origin, origin + size, Paint(Palette.Field));
             draw.PushClipRect(origin, origin + size, true);
             for (var tick = 0; tick <= 4; tick++)
             {
                 var x = origin.X + inset.X + span.X * tick / 4;
-                draw.AddLine(new Vector2(x, origin.Y), new Vector2(x, origin.Y + size.Y), 0xff444444);
+                draw.AddLine(new Vector2(x, origin.Y), new Vector2(x, origin.Y + size.Y), Paint(Palette.Border));
             }
             if (!_dopeSheet)
                 for (var i = 1; i <= 96; i++)
                     draw.AddLine(Point((i - 1) / 96f, curve.Evaluate((i - 1) / 96f)),
-                        Point(i / 96f, curve.Evaluate(i / 96f)), 0xffbdd57a, 2);
+                        Point(i / 96f, curve.Evaluate(i / 96f)), ImGui.GetColorU32(Accent), 2 * Scale);
             var mouse = ImGui.GetIO().MousePos;
             if (ImGui.IsItemClicked())
             {
-                selected = Array.FindIndex(keys, key => Vector2.DistanceSquared(Point(key.Time, key.Value), mouse) < 100);
+                selected = Array.FindIndex(keys, key => Vector2.DistanceSquared(Point(key.Time, key.Value), mouse) < 100 * Scale * Scale);
                 if (selected >= 0) _curveDragRange = new Vector2(low, high);
             }
             if (_curveDragRange is not null && ImGui.IsItemActive() && ImGui.IsMouseDragging(ImGuiMouseButton.Left) &&
@@ -221,8 +226,8 @@ internal sealed partial class EditorApp
                 }
             }
             for (var i = 0; i < keys.Length; i++)
-                draw.AddCircleFilled(Point(keys[i].Time, keys[i].Value), i == selected ? 5 : 4,
-                    i == selected ? 0xff64bfff : 0xffeeeeee);
+                draw.AddCircleFilled(Point(keys[i].Time, keys[i].Value), (i == selected ? 5 : 4) * Scale,
+                    i == selected ? ImGui.GetColorU32(Warning) : Paint(Palette.Text));
             draw.PopClipRect();
 
             if ((uint)selected < (uint)keys.Length)
