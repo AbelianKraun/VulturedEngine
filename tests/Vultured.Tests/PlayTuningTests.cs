@@ -121,6 +121,24 @@ public sealed class PlayTuningTests : IDisposable
     private static string[] Paths(PlayChanges changes) => [.. changes.List().Select(change => change.Path)];
 
     [Fact]
+    public void The_list_of_changes_is_built_again_only_after_a_change()
+    {
+        using var play = new Play(this);
+        play.Changes.Record("Main", play.Guard, [("components/audioSource", new JsonObject { ["volume"] = 1 })]);
+        var first = play.Changes.List();
+        Assert.Same(first, play.Changes.List());
+
+        // The value goes into the component that was added, which stays one change.
+        play.Changes.Record("Main", play.Guard, [("components/audioSource/volume", 2)]);
+        Assert.Equal(2, Assert.Single(play.Changes.List()).Value!["volume"]!.GetValue<int>());
+
+        play.SetIntensity(9);
+        Assert.Equal(2, play.Changes.List().Count);
+        play.EditSettings(() => play.Scene.Rendering.Exposure = 0.4f);
+        Assert.Equal(3, play.Changes.List().Count);
+    }
+
+    [Fact]
     public void A_live_change_reaches_the_scene_file_only_when_it_is_kept()
     {
         var before = _project.GetRevision("Main");

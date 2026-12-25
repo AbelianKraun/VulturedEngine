@@ -48,12 +48,15 @@ internal sealed class PlayChanges(Func<string, Scene> authored, Func<string, Jso
     private readonly HashSet<(string Scene, Guid Node, string Path)> _pins = [];
     private readonly Dictionary<string, (PrefabTree Tree, JsonObject Settings)> _authored = new(StringComparer.Ordinal);
     private int _last;
+    /// <summary>What <see cref="List"/> found last; null after a change. The panels ask every frame.</summary>
+    private IReadOnlyList<PlayChange>? _listed;
 
     public bool Any => _changes.Count > 0;
 
     /// <summary>The changes that would alter the edited scene, in the order the user made them.</summary>
     public IReadOnlyList<PlayChange> List()
     {
+        if (_listed is { } listed) return listed;
         var found = new List<PlayChange>();
         foreach (var change in _changes)
         {
@@ -66,7 +69,7 @@ internal sealed class PlayChanges(Func<string, Scene> authored, Func<string, Jso
             var value = change.Node == Guid.Empty ? At(settings, change.Path) : tree.Value(change.Node, change.Path);
             if (!JsonNode.DeepEquals(value, change.Value)) found.Add(change with { Authored = value });
         }
-        return found;
+        return _listed = found;
     }
 
     /// <summary>Whether the user changed something of a node at <paramref name="path"/> or below it.</summary>
@@ -97,6 +100,7 @@ internal sealed class PlayChanges(Func<string, Scene> authored, Func<string, Jso
     public void Record(string scene, Node node, IReadOnlyList<(string Path, JsonNode? Value)> values)
     {
         if (values.Count == 0) return;
+        _listed = null;
         var tree = AuthoredOf(scene).Tree;
         if (tree.Contains(node.Id))
         {
@@ -125,6 +129,7 @@ internal sealed class PlayChanges(Func<string, Scene> authored, Func<string, Jso
 
     private void Put(string scene, Guid node, string name, string path, JsonNode? value)
     {
+        _listed = null;
         value = value?.DeepClone();
         // A component the user added holds the values set on it since.
         if (_changes.Find(change => Same(change) && change.Path != path && Covers(change.Path, path)) is { Value: JsonObject whole } above)
