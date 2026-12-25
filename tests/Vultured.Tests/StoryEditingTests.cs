@@ -288,6 +288,22 @@ public sealed class StoryEditingTests : IDisposable
     }
 
     [Fact]
+    public void An_edit_that_waits_does_not_overwrite_what_another_program_wrote_meanwhile()
+    {
+        var document = new DialogueDocument(_assets, "talk.dialogue");
+        document.Set(document.Dialogue with { Comment = "mine" });
+        Write("talk.dialogue", ":: other\n");
+        File.SetLastWriteTimeUtc(Path.Combine(_project.Assets, "talk.dialogue"), DateTime.UtcNow.AddMinutes(1));
+
+        Assert.False(document.Sync(held: false));
+        Assert.Equal((":: other\n", ":: other\n", true, false), (Read("talk.dialogue"), document.Text, document.Overtaken, document.Unsaved));
+        document.Undo();
+        Assert.True(document.Sync(held: false));
+        Assert.False(document.Overtaken);
+        Assert.Contains("// mine", Read("talk.dialogue"));
+    }
+
+    [Fact]
     public void The_graph_scrolls_only_to_a_node_that_is_out_of_view()
     {
         Vector2 view = new(400, 300), size = new(200, 100);

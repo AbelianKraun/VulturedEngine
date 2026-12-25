@@ -55,6 +55,19 @@ public sealed class OpenFileTests : IDisposable
         var file = new OpenFile(_path);
         Write("mine", 5);
         file.Written();
+        Assert.False(file.Changed);
         Assert.Equal("shown", file.Read("shown", Content));
+    }
+
+    [Fact]
+    public void A_file_that_something_else_wrote_counts_as_changed_until_it_is_read()
+    {
+        Write("one", 0);
+        var file = new OpenFile(_path);
+        Assert.False(file.Changed);
+        Write("two", 5);
+        Assert.True(file.Changed);
+        Assert.Equal("two", file.Read("one", Content));
+        Assert.False(file.Changed);
     }
 }

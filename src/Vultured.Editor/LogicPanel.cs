@@ -53,7 +53,11 @@ internal sealed partial class EditorApp
     {
         if (_logic is null || Time.UnscaledTotal < _nextLogicSync) return;
         _nextLogicSync = Time.UnscaledTotal + .25;
-        if (_logic.Sync()) return;
+        if (_logic.Sync())
+        {
+            if (_logic.Overtaken) Report(OpenFile.Overtaken(_logic.Key), error: true);
+            return;
+        }
         _logic = null;
         ShowLogicMachine("");
     }
@@ -71,7 +75,7 @@ internal sealed partial class EditorApp
 
     private void DrawLogic()
     {
-        if (_logic is { Unsaved: true } && !ImGui.IsAnyItemActive() && Time.UnscaledTotal >= _nextLogicSave) Try(SaveLogic);
+        if (_logic is { Unsaved: true, Changed: false } && !ImGui.IsAnyItemActive() && Time.UnscaledTotal >= _nextLogicSave) Try(SaveLogic);
         Try(SyncLogic);
         _logicFocused = false;
         if (!_logicOpen) return;

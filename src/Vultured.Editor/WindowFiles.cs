@@ -12,6 +12,7 @@ internal sealed partial class EditorApp
         Try(() => _dialogue?.Sync(held: false));
         Try(SaveAnimator);
         Try(SaveLogic);
+        Try(SaveRig);
         Try(SaveMixer);
     }
 
@@ -21,6 +22,7 @@ internal sealed partial class EditorApp
         if (_dialogue is { Unsaved: true } dialogue) yield return $"The dialogue {dialogue.Key} could not be saved.";
         if (_animatorUnsaved) yield return $"The animator controller {_animatorKey} could not be saved.";
         if (_logic is { Unsaved: true } graph) yield return $"The logic graph {graph.Key} could not be saved.";
+        if (_rigUnsaved) yield return $"The sprite rig {_rigKey} could not be saved.";
         if (_mixerUnsaved) yield return "The audio mixer of the project could not be saved.";
     }
 }

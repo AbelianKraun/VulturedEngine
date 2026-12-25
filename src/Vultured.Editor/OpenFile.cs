@@ -19,6 +19,15 @@ internal sealed class OpenFile(string path)
     /// <summary>Why the file as it is now cannot be read, or null.</summary>
     public string? Error { get; private set; }
 
+    /// <summary>Whether something else wrote the file since the window read or wrote it. Writing now would undo that.</summary>
+    public bool Changed => File.Exists(path) && File.GetLastWriteTimeUtc(path) != _stamp;
+
+    /// <summary>What the window says when it takes over a file that changed while it held an edit of its own.</summary>
+    public static string Overtaken(string key) => $"{key} was changed by another program while you edited it. Undo brings back your version.";
+
+    /// <summary>What a window says when it cannot write an edit because something else wrote the file first.</summary>
+    public static InvalidOperationException Conflict(string key) => new($"{key} was changed by another program since you edited it, so it was not saved.");
+
     /// <summary>What the file holds: <paramref name="shown"/> as long as nothing else wrote it or it cannot be read.</summary>
     /// <param name="shown">What the window has, or null to read the file in any case.</param>
     public T? Read<T>(T? shown, Func<T> read) where T : class

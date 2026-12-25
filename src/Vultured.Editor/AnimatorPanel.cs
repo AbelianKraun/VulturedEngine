@@ -70,7 +70,7 @@ internal sealed partial class EditorApp
     /// <summary>Takes over a controller that something else wrote, and closes one that is gone.</summary>
     private void SyncAnimator()
     {
-        if (_animatorKey is not { } key || _animatorUnsaved || Time.UnscaledTotal < _nextAnimatorSync) return;
+        if (_animatorKey is not { } key || _animatorUnsaved && !_animatorFile!.Changed || Time.UnscaledTotal < _nextAnimatorSync) return;
         _nextAnimatorSync = Time.UnscaledTotal + .25;
         if (!File.Exists(_assets.TextureFile(key)))
         {
@@ -81,7 +81,8 @@ internal sealed partial class EditorApp
         if (ReferenceEquals(controller, _animatorController)) return;
         KeepAnimatorUndo();
         KeepAnimatorArrow(_animatorController!, controller!);
-        _animatorController = controller;
+        if (_animatorUnsaved) Report(OpenFile.Overtaken(key), error: true);
+        (_animatorController, _animatorUnsaved) = (controller, false);
         RebindAnimators();
     }
 
@@ -90,6 +91,7 @@ internal sealed partial class EditorApp
         if (!_animatorUnsaved || _animatorKey is not { } key || _animatorController is not { } controller) return;
         // A file that something else holds is tried again, but not at every frame.
         _nextAnimatorSave = Time.UnscaledTotal + 1;
+        if (_animatorFile!.Changed) throw OpenFile.Conflict(key);
         using (_project.Lock()) _assets.WriteAnimatorController(key, controller, overwrite: true);
         (_animatorUnsaved, _nextAnimatorSave) = (false, 0);
         _animatorFile!.Written();
@@ -142,8 +144,8 @@ internal sealed partial class EditorApp
 
     private void DrawAnimator()
     {
-        _textField.Update();
-        if (_animatorUnsaved && !ImGui.IsAnyItemActive() && Time.UnscaledTotal >= _nextAnimatorSave) Try(SaveAnimator);
+        Try(_textField.Update);
+        if (_animatorUnsaved && !_animatorFile!.Changed && !ImGui.IsAnyItemActive() && Time.UnscaledTotal >= _nextAnimatorSave) Try(SaveAnimator);
         Try(SyncAnimator);
         _animatorFocused = false;
         if (!_animatorOpen)

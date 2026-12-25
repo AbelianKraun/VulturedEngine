@@ -317,6 +317,10 @@ internal sealed class LogicDocument(ProjectAssets assets, string key)
     public string? Error => _file.Error;
     public LogicGraph Graph { get; private set; } = Read(assets, key);
     public bool Unsaved { get; private set; }
+    /// <summary>Whether something else wrote the file, which <see cref="Sync"/> then takes over.</summary>
+    public bool Changed => _file.Changed;
+    /// <summary>Whether the last <see cref="Sync"/> put the version of another program over an edit, which is a step to undo now.</summary>
+    public bool Overtaken { get; private set; }
     public bool CanUndo => Error is null && _undo.Count > 0;
     public bool CanRedo => Error is null && _redo.Count > 0;
 
@@ -348,6 +352,7 @@ internal sealed class LogicDocument(ProjectAssets assets, string key)
     public void Save()
     {
         if (!Unsaved) return;
+        if (Changed) throw OpenFile.Conflict(key);
         assets.WriteGraph(key, Graph, overwrite: true);
         Unsaved = false;
         _file.Written();
@@ -356,10 +361,12 @@ internal sealed class LogicDocument(ProjectAssets assets, string key)
     /// <summary>Takes over what something else wrote to the file. False when it is gone.</summary>
     public bool Sync()
     {
+        Overtaken = false;
         if (!File.Exists(assets.TextureFile(key))) return false;
-        if (Unsaved) return true;
+        if (Unsaved && !Changed) return true;
         var graph = _file.Read(Graph, () => Read(assets, key))!;
         if (ReferenceEquals(graph, Graph)) return true;
+        (Overtaken, Unsaved) = (Unsaved, false);
         Keep();
         Graph = graph;
         return true;

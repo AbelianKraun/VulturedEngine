@@ -199,7 +199,8 @@ internal sealed partial class EditorApp
     private void RenameAnimatorState(MachinePlace place, string name, string next)
     {
         ChangeAnimator(now => AnimatorControllerEditing.RenameState(now, place, name, next));
-        if (place != _animatorPlace || AnimatorControllerEditing.Machine(_animatorController!, place)?.Find(name) is not null) return;
+        // The window may have closed since the name was typed.
+        if (_animatorController is null || place != _animatorPlace || AnimatorControllerEditing.Machine(_animatorController, place)?.Find(name) is not null) return;
         if (_animatorState == name) _animatorState = next;
         if (_animatorDrag is { } drag && drag.State == name) _animatorDrag = drag with { State = next };
         if (_animatorLink is { } link && link.From == name) _animatorLink = link with { From = next };

@@ -78,12 +78,16 @@ internal sealed class DialogueDocument
         Problems = [.. unread.Concat(Dialogue.Check()).OrderBy(problem => problem.Line)];
     }
 
+    /// <summary>Whether the last <see cref="Sync"/> put the version of another program over an edit, which is a step to undo now.</summary>
+    public bool Overtaken { get; private set; }
+
     /// <summary>Writes a finished change, or reads a file that changed outside. Returns whether it wrote.</summary>
     public bool Sync(bool held)
     {
+        Overtaken = false;
         if (held) return false;
         _gesture = false;
-        if (Unsaved)
+        if (Unsaved && !_file.Changed)
         {
             // When the file is held, the change waits for the next call.
             _assets.WriteDialogue(Key, Text, overwrite: true);
@@ -92,6 +96,8 @@ internal sealed class DialogueDocument
             return true;
         }
         var text = _file.Read(Text, Read)!;
+        if (Error is not null) return false;
+        (Overtaken, Unsaved) = (Unsaved && text != Text, false);
         if (text == Text) return false;
         if (Text.Length > 0) _undo.Add(Text);
         _redo.Clear();
@@ -130,6 +136,7 @@ internal sealed partial class EditorApp
             _textField.Commit();
             // What was typed last in the other one is not written yet.
             if (_dialogue is not null && _assets.Has(_dialogue.Key) && _dialogue.Sync(held: false)) _scanProject = true;
+            if (_dialogue is { Unsaved: true } or { Overtaken: true }) throw OpenFile.Conflict(_dialogue.Key);
             _dialogue = new(_assets, key);
         }
         _dialogueOpen = _focusDialogue = true;
@@ -155,6 +162,7 @@ internal sealed partial class EditorApp
                 // A file that something else holds is tried again, but not at every frame.
                 _nextDialogueSync = Time.UnscaledTotal + 1;
                 if (_dialogue.Sync(held)) _scanProject = true;
+                if (_dialogue.Overtaken) Report(OpenFile.Overtaken(_dialogue.Key), error: true);
                 _nextDialogueSync = 0;
             }
         });
@@ -410,7 +418,8 @@ internal sealed partial class EditorApp
         _dialogueNode = Math.Clamp(_dialogueNode, 0, dialogue.Nodes.Count - 1);
         var node = dialogue.Nodes[_dialogueNode];
         EditorWidgets.Section(EditorIcon.MessageCircle, node.Name);
-        ImGui.PushID(node.Name);
+        // By number, so that a new name does not take the keyboard out of the field that was clicked next.
+        ImGui.PushID(_dialogueNode);
         _textField.Field("Node", node.Name, typed => Try(() =>
         {
             if (DialogueEditing.IndexOf(document.Dialogue, node.Name) is var at and >= 0) document.Set(DialogueEditing.Rename(document.Dialogue, at, typed.Trim()));
@@ -440,7 +449,7 @@ internal sealed partial class EditorApp
             if (EditorWidgets.TreeSection(StepIcon(steps[index]), $"{DialogueEditing.Describe(dialogue, steps[index])}###step"))
             {
                 // The fields of each node are their own: what was typed for one must not end up in the one that is clicked next.
-                ImGui.PushID(node.Name);
+                ImGui.PushID(_dialogueNode);
                 steps[index] = DrawDialogueStep(document, node.Name, index, steps[index]);
                 ImGui.PopID();
                 var line = steps[index].Line;

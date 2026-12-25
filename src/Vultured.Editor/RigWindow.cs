@@ -29,7 +29,7 @@ internal sealed partial class EditorApp
     private string? _rigKey, _rigBone, _rigPart, _rigSprite, _rigClip, _rigField, _rigWarned;
     private SpriteRigAsset? _rig;
     private readonly List<SpriteRigAsset> _rigUndo = [], _rigRedo = [];
-    private DateTime _rigStamp;
+    private OpenFile? _rigFile;
     private double _nextRigSave, _nextRigSync;
     private RigMode _rigMode;
     private RigDrag? _rigDrag;
@@ -57,8 +57,9 @@ internal sealed partial class EditorApp
         _rigOpen = _focusRig = true;
         if (key is null || key == _rigKey) return;
         if (_rigUnsaved) SaveRig();
+        var file = new OpenFile(_assets.TextureFile(key));
         var rig = _assets.ReadSpriteRig(key);
-        (_rigKey, _rig, _rigUnsaved, _rigStamp) = (key, rig, false, File.GetLastWriteTimeUtc(_assets.TextureFile(key)));
+        (_rigKey, _rig, _rigUnsaved, _rigFile) = (key, rig, false, file);
         (_rigBone, _rigPart, _rigSprite, _rigClip, _rigDrag, _rigWarned) = (null, null, null, rig.Clips.FirstOrDefault()?.Name, null, null);
         (_rigVertex, _rigZoom, _rigTime, _rigPlaying) = (-1, 0, 0, false);
         _rigUndo.Clear();
@@ -72,9 +73,10 @@ internal sealed partial class EditorApp
     {
         if (!_rigUnsaved || _rigKey is not { } key || _rig is not { } rig) return;
         _nextRigSave = Time.UnscaledTotal + 1;
+        if (_rigFile!.Changed) throw OpenFile.Conflict(key);
         using (_project.Lock()) _assets.WriteSpriteRig(key, rig, overwrite: true);
         (_rigUnsaved, _nextRigSave) = (false, 0);
-        _rigStamp = File.GetLastWriteTimeUtc(_assets.TextureFile(key));
+        _rigFile.Written();
         ShowSavedRig();
         _scanProject = true;
     }
@@ -88,21 +90,26 @@ internal sealed partial class EditorApp
     /// <summary>Takes over a rig that something else wrote, and closes one that is gone.</summary>
     private void SyncRig()
     {
-        if (_rigKey is not { } key || _rigUnsaved || _rigDrag is not null || Time.UnscaledTotal < _nextRigSync) return;
+        if (_rigKey is not { } key || _rigUnsaved && !_rigFile!.Changed || _rigDrag is not null || Time.UnscaledTotal < _nextRigSync) return;
         _nextRigSync = Time.UnscaledTotal + .25;
-        var path = _assets.TextureFile(key);
-        if (!File.Exists(path))
+        if (!File.Exists(_assets.TextureFile(key)))
         {
-            (_rigKey, _rig) = (null, null);
+            (_rigKey, _rig, _rigFile, _rigUnsaved) = (null, null, null, false);
             return;
         }
-        var stamp = File.GetLastWriteTimeUtc(path);
-        if (stamp == _rigStamp) return;
-        _rigStamp = stamp;
-        var rig = _assets.ReadSpriteRig(key);
+        var rig = _rigFile!.Read(_rig, () => _assets.ReadSpriteRig(key));
+        if (ReferenceEquals(rig, _rig)) return;
         KeepRigUndo(_rig!);
-        _rig = rig;
+        if (_rigUnsaved) Report(OpenFile.Overtaken(key), error: true);
+        (_rig, _rigUnsaved, _rigField) = (rig, false, null);
+        ForgetLooseBones();
         ShowSavedRig();
+    }
+
+    /// <summary>Drops the pose of bones that the rig no longer has.</summary>
+    private void ForgetLooseBones()
+    {
+        foreach (var bone in _rigMoved.Keys.Where(bone => _rig!.FindBone(bone) is null).ToArray()) _rigMoved.Remove(bone);
     }
 
     private void KeepRigUndo(SpriteRigAsset before)
@@ -115,10 +122,13 @@ internal sealed partial class EditorApp
     /// <summary>Puts a changed rig in the place of the open one, as one undo step. The changes of one drag of <paramref name="field"/> undo together.</summary>
     private void EditRig(Func<SpriteRigAsset, SpriteRigAsset> change, string? field = null) => Try(() =>
     {
+        // A change would overwrite what is in the file.
+        if (_rigFile?.Error is { } error) throw new InvalidOperationException($"{_rigKey} cannot be read. {error}");
         var next = change(_rig!);
         if (ReferenceEquals(next, _rig)) return;
         if (field is null || field != _rigField) KeepRigUndo(_rig!);
         (_rig, _rigField, _rigUnsaved) = (next, field, true);
+        ForgetLooseBones();
     });
 
     private void UndoRig(bool redo)
@@ -161,7 +171,7 @@ internal sealed partial class EditorApp
 
     private void DrawRigWindow()
     {
-        if (_rigUnsaved && _rigDrag is null && !ImGui.IsAnyItemActive() && Time.UnscaledTotal >= _nextRigSave) Try(SaveRig);
+        if (_rigUnsaved && !_rigFile!.Changed && _rigDrag is null && !ImGui.IsAnyItemActive() && Time.UnscaledTotal >= _nextRigSave) Try(SaveRig);
         Try(SyncRig);
         _rigFocused = false;
         // One drag of a field is one step, and the next drag is another even when it is the same field of another bone.
@@ -633,8 +643,10 @@ internal sealed partial class EditorApp
         var title = name;
         if (CommitText("Name", ref title) && title.Trim() is { Length: > 0 } typed && typed != name)
         {
+            var posed = _rigMoved.TryGetValue(name, out var loose);
             EditRig(rig => RigEditing.RenameBone(rig, name, typed));
             if (_rig!.FindBone(typed) is not null) _rigBone = typed;
+            if (posed && _rig.FindBone(name) is null) _rigMoved[typed] = loose;
             return;
         }
         var parent = bone.Parent;

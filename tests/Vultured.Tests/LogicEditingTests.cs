@@ -254,6 +254,24 @@ public sealed class LogicEditingTests : IDisposable
     }
 
     [Fact]
+    public void An_edit_that_waits_does_not_overwrite_a_graph_that_another_program_wrote()
+    {
+        _assets.WriteGraph("Guard.behaviourtree", Tree, overwrite: false);
+        var document = new LogicDocument(_assets, "Guard.behaviourtree");
+        document.Change(graph => LogicGraphEditing.MoveNode((BehaviourTreeGraph)graph, 3, new(105, 80)));
+        _assets.WriteGraph("Guard.behaviourtree", Tree with { Blackboard = [new("enemy", BlackboardType.Node), new("other")] }, overwrite: true);
+        File.SetLastWriteTimeUtc(_assets.TextureFile("Guard.behaviourtree"), DateTime.UtcNow.AddSeconds(5));
+
+        Assert.Throws<InvalidOperationException>(document.Save);
+        Assert.Equal(2, _assets.ReadGraph("Guard.behaviourtree").Blackboard.Length);
+        Assert.True(document.Sync());
+        Assert.Equal((2, true, false), (document.Graph.Blackboard.Length, document.Overtaken, document.Unsaved));
+        document.Undo(redo: false);
+        document.Save();
+        Assert.Equal(105, ((BehaviourTreeGraph)_assets.ReadGraph("Guard.behaviourtree")).Find(3)!.Position.X);
+    }
+
+    [Fact]
     public async Task The_tools_write_a_graph_change_part_of_it_and_list_the_projects_own_nodes()
     {
         File.WriteAllText(Path.Combine(_project.Assets, "Hum.cs"), Script);
