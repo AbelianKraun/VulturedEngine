@@ -48,21 +48,21 @@ internal sealed partial class EditorApp
         ImGui.BeginDisabled(!Editing || _bakeJob is not null || _reflectionBake is not null || _transformDrag is not null);
         ImGui.PushItemWidth(MathF.Min(155, ImGui.GetContentRegionAvail().X * 0.43f));
         EditorWidgets.Section(EditorIcon.Spline, "Navigation");
-        Float("Cell size (m)##nav", navigation.CellSize, 0.02f, 20, v => Edit(s => s with { Navigation = s.Navigation with { CellSize = v } }));
-        Float("Agent radius (m)", navigation.AgentRadius, 0, 20, v => Edit(s => s with { Navigation = s.Navigation with { AgentRadius = v } }));
-        Float("Agent height (m)", navigation.AgentHeight, 0.05f, 20, v => Edit(s => s with { Navigation = s.Navigation with { AgentHeight = v } }));
-        Float("Maximum step (m)", navigation.MaxStep, 0, 10, v => Edit(s => s with { Navigation = s.Navigation with { MaxStep = v } }));
-        Float("Max slope (°)", navigation.MaxSlope, 0, 89, v => Edit(s => s with { Navigation = s.Navigation with { MaxSlope = v } }));
-        Toggle("Walk on the terrain", navigation.Terrain, v => Edit(s => s with { Navigation = s.Navigation with { Terrain = v } }, merge: false));
+        Float("navigation cell size", "Cell size (m)##nav", navigation.CellSize, 0.02f, 20, (s, v) => s with { Navigation = s.Navigation with { CellSize = v } });
+        Float("navigation agent radius", "Agent radius (m)", navigation.AgentRadius, 0, 20, (s, v) => s with { Navigation = s.Navigation with { AgentRadius = v } });
+        Float("navigation agent height", "Agent height (m)", navigation.AgentHeight, 0.05f, 20, (s, v) => s with { Navigation = s.Navigation with { AgentHeight = v } });
+        Float("navigation maximum step", "Maximum step (m)", navigation.MaxStep, 0, 10, (s, v) => s with { Navigation = s.Navigation with { MaxStep = v } });
+        Float("navigation max slope", "Max slope (°)", navigation.MaxSlope, 0, 89, (s, v) => s with { Navigation = s.Navigation with { MaxSlope = v } });
+        Toggle("Walk on the terrain", navigation.Terrain, v => Edit(s => s with { Navigation = s.Navigation with { Terrain = v } }));
         ImGui.SetItemTooltip("Includes the landscape without its holes. A large terrain needs a coarser cell size.");
-        Toggle("Show navmesh", settings.ShowNavigation, v => Edit(s => s with { ShowNavigation = v }, merge: false));
+        Toggle("Show navmesh", settings.ShowNavigation, v => Edit(s => s with { ShowNavigation = v }));
         if (EditorWidgets.Toolbar(EditorIcon.Flame, "Bake navmesh", EditorTone.Primary)) Try(() => StartBake(BakeKind.Navigation));
         if (_editScene.Navigation.Mesh is { } nav)
             ImGui.TextUnformatted($"{nav.Polygons.Length:N0} polygons, {nav.RegionCount} regions");
 
         EditorWidgets.Section(EditorIcon.Layers, "Occlusion");
-        Float("Cell size (m)##pvs", occlusion.CellSize, 0.1f, 100, v => Edit(s => s with { Occlusion = s.Occlusion with { CellSize = v } }));
-        Toggle("Use baked occlusion", settings.OcclusionEnabled, v => Edit(s => s with { OcclusionEnabled = v }, merge: false));
+        Float("occlusion cell size", "Cell size (m)##pvs", occlusion.CellSize, 0.1f, 100, (s, v) => s with { Occlusion = s.Occlusion with { CellSize = v } });
+        Toggle("Use baked occlusion", settings.OcclusionEnabled, v => Edit(s => s with { OcclusionEnabled = v }));
         if (EditorWidgets.Toolbar(EditorIcon.Flame, "Bake occlusion", EditorTone.Primary)) Try(() => StartBake(BakeKind.Occlusion));
         if (_editScene.Occlusion is { } pvs)
             ImGui.TextUnformatted($"{pvs.Cells.Length:N0} cells with occlusion, {_editScene.OcclusionCulled} culled");
@@ -77,7 +77,7 @@ internal sealed partial class EditorApp
             () => _editScene.Baking = _editScene.Baking with { Lightmaps = _editScene.Baking.Lightmaps with { TexelsPerMeter = density } });
         DragEdit("bake samples", EditorWidgets.DragInt("Samples per texel", ref samples, 0.2f, 1, 2048, "%d", ImGuiSliderFlags.AlwaysClamp),
             () => _editScene.Baking = _editScene.Baking with { Lightmaps = _editScene.Baking.Lightmaps with { Samples = samples } });
-        Toggle("Use baked lightmaps", settings.LightmapsEnabled, v => Edit(s => s with { LightmapsEnabled = v }, merge: false));
+        Toggle("Use baked lightmaps", settings.LightmapsEnabled, v => Edit(s => s with { LightmapsEnabled = v }));
         if (EditorWidgets.Toolbar(EditorIcon.Flame, "Bake lightmaps", EditorTone.Primary)) Try(() => StartBake(BakeKind.Lightmaps));
         if (_editScene.Lightmaps is { } map) ImGui.TextUnformatted($"{map.Size} × {map.Size} HDR, {map.Bindings.Length} objects");
 
@@ -100,13 +100,12 @@ internal sealed partial class EditorApp
         if (_bakeStatus is { } status) EditorWidgets.WrappedText(status);
         EditorWidgets.EndPanel();
 
-        void Edit(Func<SceneBakeSettings, SceneBakeSettings> apply, bool merge = true) =>
-            Try(() => Mutate("Change bake settings", () => _editScene.Baking = apply(_editScene.Baking), merge));
+        void Edit(Func<SceneBakeSettings, SceneBakeSettings> apply) =>
+            Try(() => MutateSettings("Change bake settings", () => _editScene.Baking = apply(_editScene.Baking)));
 
-        void Float(string label, float value, float min, float max, Action<float> changed)
-        {
-            if (EditorWidgets.DragFloat(label, ref value, 0.02f, min, max, "%.2f", ImGuiSliderFlags.AlwaysClamp)) changed(value);
-        }
+        void Float(string field, string label, float value, float min, float max, Func<SceneBakeSettings, float, SceneBakeSettings> apply) =>
+            DragEdit(field, EditorWidgets.DragFloat(label, ref value, 0.02f, min, max, "%.2f", ImGuiSliderFlags.AlwaysClamp),
+                () => _editScene.Baking = apply(_editScene.Baking, value));
 
         static void Toggle(string label, bool value, Action<bool> changed)
         {
