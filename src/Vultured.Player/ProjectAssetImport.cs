@@ -182,33 +182,48 @@ internal sealed partial class ProjectAssets
         }
     }
 
+    private static readonly string[] CompoundExtensions = [MaterialExtension, PrefabAssets.Extension, PresetExtension, InputActionMap.Extension,
+        StringTable.CsvExtension, StringTable.JsonExtension, ShaderAsset.Extension, ShaderAsset.WebExtension];
+
+    /// <summary>What tells the type of a file by its name: both parts of an ending such as <c>.material.json</c>.</summary>
+    private static string FullExtension(string key) =>
+        CompoundExtensions.FirstOrDefault(extension => key.EndsWith(extension, StringComparison.OrdinalIgnoreCase)) ?? Path.GetExtension(key);
+
+    /// <summary>Whether <paramref name="target"/> is the file <paramref name="source"/> itself, under a name that differs in case where the disk ignores it.</summary>
+    internal static bool OnlyCaseDiffers(string source, string target) => source != target && source.Equals(target, StringComparison.OrdinalIgnoreCase)
+        && Path.GetDirectoryName(source) == Path.GetDirectoryName(target) && File.Exists(target)
+        && Directory.EnumerateFiles(Path.GetDirectoryName(source)!).Count(file => file.Equals(source, StringComparison.OrdinalIgnoreCase)) == 1;
+
     internal void MoveAsset(string key, string destination)
     {
         var original = CheckedPath(key);
         var target = CheckedPath(destination);
-        if (!Path.GetExtension(key).Equals(Path.GetExtension(destination), StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("Keep the asset extension when moving it.");
-        if (!IsProjectAsset(key) || IsMaterial(key) != IsMaterial(destination) || IsPrefab(key) != IsPrefab(destination)
-            || IsPreset(key) != IsPreset(destination) || IsStringTable(key) != IsStringTable(destination) || IsShaderAsset(key) != IsShaderAsset(destination))
+        if (!IsProjectAsset(key) || !FullExtension(key).Equals(FullExtension(destination), StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Keep the complete asset extension when moving it.");
-        if (File.Exists(target)) throw new IOException("An asset already exists at the destination.");
+        var recased = OnlyCaseDiffers(original, target);
+        if (File.Exists(target) && !recased) throw new IOException("An asset already exists at the destination.");
         if (ModelUsers(key).FirstOrDefault() is { } model)
             throw new InvalidOperationException($"'{model}' uses this file by relative URI. Update the model before moving its dependency.");
         var id = Metadata(key).Guid;
         if (ReferenceIndex()[id] != key) throw new InvalidOperationException("Use the asset's canonical path.");
-        if (File.Exists(target + MetaExtension)) throw new IOException("Asset metadata already exists at the destination.");
+        if (File.Exists(target + MetaExtension) && !recased) throw new IOException("Asset metadata already exists at the destination.");
         var edits = PlanMove(key, destination, id);
         if (IsAtlas(key) && MovedAtlas(key, destination) is { } rewritten) edits.Add((original, Workspace.Read(original), rewritten));
         var packing = AtlasUsers(key).Where(atlas => atlas != key).ToArray();
         foreach (var atlas in packing)
             if (RenamedInAtlas(atlas, original, target) is { } renamed) edits.Add((CheckedPath(atlas), Workspace.Read(CheckedPath(atlas)), renamed));
-        var added = IsModel(key) ? CopyDependencies(original, destination)
-            : IsRasterImage(key) ? CopyDependencies(original, destination, ImportDependencies(key).Select(CheckedPath)) : [];
+        List<string> added = [];
+        var folder = Path.GetDirectoryName(target)!;
+        var parents = new List<string>();
+        for (var missing = folder; !Directory.Exists(missing); missing = Path.GetDirectoryName(missing)!) parents.Add(missing);
         var written = 0;
         var moved = false;
         var movedMeta = false;
         try
         {
+            Directory.CreateDirectory(folder);
+            added = IsModel(key) ? CopyDependencies(original, destination)
+                : IsRasterImage(key) ? CopyDependencies(original, destination, ImportDependencies(key).Select(CheckedPath)) : [];
             File.Move(original, target);
             moved = true;
             File.Move(original + MetaExtension, target + MetaExtension);
@@ -227,10 +242,12 @@ internal sealed partial class ProjectAssets
             if (moved) File.Move(target, original);
             foreach (var (file, before, _) in edits.Take(written)) Workspace.Write(file, before);
             foreach (var file in added) File.Delete(file);
+            foreach (var parent in parents)
+                if (Directory.Exists(parent) && !Directory.EnumerateFileSystemEntries(parent).Any()) Directory.Delete(parent);
             throw;
         }
         // The browser finds the twin by the shader's name.
-        if (IsShaderAsset(key) && ContainsRaw(ShaderAsset.WebTwin(key)) && !ContainsRaw(ShaderAsset.WebTwin(destination)))
+        if (IsShaderAsset(key) && ContainsRaw(ShaderAsset.WebTwin(key)) && (recased || !ContainsRaw(ShaderAsset.WebTwin(destination))))
             MoveAsset(ShaderAsset.WebTwin(key), ShaderAsset.WebTwin(destination));
         foreach (var atlas in packing.Union(AtlasUsers(destination)))
             Log.Warning($"'{atlas}' names its regions by file, so '{key}' moving to '{destination}' changes them. Update the sprites that show the old region.");

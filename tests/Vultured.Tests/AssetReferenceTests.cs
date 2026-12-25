@@ -185,6 +185,55 @@ public sealed class AssetReferenceTests : IDisposable
         Assert.Contains("Reimport", message);
     }
 
+    [Theory]
+    [InlineData("Game.input.json", "Game.json")]
+    [InlineData("Water.shader.wgsl", "Water.wgsl")]
+    [InlineData("Water.shader.glsl", "Water.glsl")]
+    [InlineData("Stone.material.json", "Stone.json")]
+    [InlineData("Menu.strings.csv", "Menu.csv")]
+    public void Moving_an_asset_keeps_both_parts_of_its_extension(string key, string destination)
+    {
+        File.WriteAllText(_assets.TextureFile(key), "{}");
+        Assert.Throws<ArgumentException>(() => _assets.MoveAsset(key, destination));
+        Assert.True(File.Exists(_assets.TextureFile(key)));
+    }
+
+    [Fact]
+    public void Moving_an_asset_makes_the_folder_and_takes_it_back_when_the_move_fails()
+    {
+        var key = _assets.ImportFile(Fixture("swatch.png"));
+        _assets.MoveAsset(key, "Art/Walls/swatch.png");
+        Assert.Equal(["Art/Walls/swatch.png"], _assets.ListFiles());
+
+        using (File.Open(_assets.TextureFile("Art/Walls/swatch.png.meta"), FileMode.Open, FileAccess.Read, FileShare.Read))
+            if (OperatingSystem.IsWindows())
+            {
+                Assert.ThrowsAny<Exception>(() => _assets.MoveAsset("Art/Walls/swatch.png", "New/Deep/swatch.png"));
+                Assert.False(Directory.Exists(_assets.TextureFile("New")));
+                Assert.Equal(["Art/Walls/swatch.png"], _assets.ListFiles());
+            }
+    }
+
+    [Fact]
+    public void Renaming_only_the_case_of_an_asset_or_a_script_keeps_the_file_and_its_references()
+    {
+        var key = _assets.ImportFile(Fixture("swatch.png"));
+        var id = _assets.Metadata(key).Guid;
+        _assets.WriteMaterial("Stone.material.json", new SurfaceSettings { Albedo = key }, false);
+        _assets.MoveAsset(key, "Swatch.png");
+        Assert.Contains("Swatch.png", _assets.ListFiles());
+        Assert.DoesNotContain(key, _assets.ListFiles());
+        Assert.Contains("Swatch.png.meta", Directory.GetFiles(_workspace.Assets).Select(Path.GetFileName));
+        Assert.Equal(id, _assets.Metadata("Swatch.png").Guid);
+        Assert.Equal("Swatch.png", _assets.ReadMaterial("Stone.material.json").Albedo);
+
+        var scripts = new ScriptSources(_workspace);
+        scripts.Create("Playermove", "Assets");
+        scripts.Move("Assets/Playermove.cs", "Assets/PlayerMove.cs");
+        Assert.Contains("Assets/PlayerMove.cs", scripts.List());
+        Assert.Contains("class PlayerMove ", scripts.Read("Assets/PlayerMove.cs"));
+    }
+
     /// <summary>Writes a glTF file with one triangle in a buffer of its own, as an export from a modeling tool does, and returns its path.</summary>
     private string ExportTriangle(string name, float width)
     {

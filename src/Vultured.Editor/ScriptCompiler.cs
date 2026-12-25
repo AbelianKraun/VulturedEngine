@@ -75,7 +75,8 @@ internal sealed partial class ScriptSources(Workspace project)
         var source = SourcePath(file);
         var target = SourcePath(destination);
         if (!File.Exists(source)) throw new FileNotFoundException($"Script '{file}' was not found.");
-        if (File.Exists(target) || Directory.Exists(target)) throw new IOException($"'{destination}' already exists.");
+        var recased = ProjectAssets.OnlyCaseDiffers(source, target);
+        if (File.Exists(target) && !recased || Directory.Exists(target)) throw new IOException($"'{destination}' already exists.");
         var oldName = Path.GetFileNameWithoutExtension(source);
         var newName = Path.GetFileNameWithoutExtension(target);
         if (oldName != newName)
@@ -89,8 +90,11 @@ internal sealed partial class ScriptSources(Workspace project)
         else
         {
             var text = Workspace.Read(source);
-            Workspace.Write(target, Regex.Replace(text, $@"\b(class|struct|record)(\s+){oldName}\b", $"$1$2{newName}"), overwrite: false);
-            File.Delete(source);
+            var renamed = Regex.Replace(text, $@"\b(class|struct|record)(\s+){oldName}\b", $"$1$2{newName}");
+            // Under another case it is the same file, which takes its new name first.
+            if (recased) File.Move(source, target);
+            Workspace.Write(target, renamed, overwrite: recased);
+            if (!recased) File.Delete(source);
         }
         return Normalize(destination);
     }
