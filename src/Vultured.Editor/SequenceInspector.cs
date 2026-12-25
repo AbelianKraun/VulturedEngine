@@ -59,7 +59,7 @@ internal sealed partial class EditorApp
         for (var i = 0; i < zones.Length; i++)
         {
             var z = zones[i];
-            ImGui.TextWrapped($"{z.Scene} at {z.Center:F1} · {z.LoadRadius} / {z.UnloadRadius} m");
+            EditorWidgets.WrappedText($"{z.Scene} at {z.Center:F1} · {z.LoadRadius} / {z.UnloadRadius} m");
             if (EditorWidgets.Action($"Remove zone##{i}"))
                 Try(() => MutateSettings("Remove streaming zone", () => _editScene.StreamingZones = zones.Where((_, j) => j != i).ToArray()));
         }

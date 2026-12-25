@@ -132,7 +132,7 @@ internal sealed partial class EditorApp
             string? first = null;
             if (RegionCombo("Fill from region", sheet, ref first) && first is not null)
                 Try(() => rule = TilemapEditing.RuleFrom(rule, sheet, first));
-            ImGui.SetItemTooltip($"Takes {slots} regions in the texture's order, starting from the one you choose.");
+            EditorWidgets.SetItemTooltip($"Takes {slots} regions in the texture's order, starting from the one you choose.");
         }
         if (TextList("Connects to", "names or IDs of other tiles", rule.ConnectsTo.Select(other => tileset.Find(other)?.Name is { Length: > 0 } named ? named : $"{other}"), out var others))
             rule = rule with { ConnectsTo = [.. others.Select(other => tileset.Find(other)?.Id ?? (int.TryParse(other, out var number) ? number : 0)).Where(other => other > 0)] };
@@ -183,7 +183,7 @@ internal sealed partial class EditorApp
     {
         var text = string.Join(", ", values);
         var changed = EditorWidgets.InputText(label, ref text, 8192);
-        ImGui.SetItemTooltip(hint);
+        EditorWidgets.SetItemTooltip(hint);
         edited = changed ? text.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) : [];
         return changed;
     }

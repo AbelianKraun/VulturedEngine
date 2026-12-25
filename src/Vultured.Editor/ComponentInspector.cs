@@ -102,7 +102,7 @@ internal sealed partial class EditorApp
         if (current.DataType == typeof(DecalSettings))
             ImGui.TextWrapped("Local +Z faces the receiver normal. Use -1 to preserve roughness or metallic, and 0 for Fade end to disable distance fade.");
         if (current.DataType == typeof(MeshRendererSettings) && ComponentEditing.MeshDriver(node.Components) is { } driver)
-            ImGui.TextWrapped(driver switch
+            EditorWidgets.WrappedText(driver switch
             {
                 "Spline path" => "The Spline path generates this mesh; the material below still applies.",
                 "Water" => "Water draws this mesh as its surface, so the material below is not used.",
@@ -110,14 +110,14 @@ internal sealed partial class EditorApp
                 _ => $"{driver} replaces this mesh with its simulated surface in Play mode. The material below still applies.",
             });
         if (single && current.DataType == typeof(MeshRendererSettings) && node.MeshRenderer?.Mesh is { IsEditable: true } runtimeMesh)
-            ImGui.TextWrapped($"A script draws a runtime mesh here: {runtimeMesh.VertexCount} vertices, {runtimeMesh.IndexCount / 3} triangles, " +
+            EditorWidgets.WrappedText($"A script draws a runtime mesh here: {runtimeMesh.VertexCount} vertices, {runtimeMesh.IndexCount / 3} triangles, " +
                 $"{runtimeMesh.Usage.ToString().ToLowerInvariant()}. App.SaveMeshAsset keeps it as a .glb under Assets.");
         if (single && current.DataType == typeof(MeshRendererSettings) && node.MeshRenderer is { Mesh: { Lods: { Count: > 0 } lods } mesh } renderer)
-            ImGui.TextWrapped($"Levels of detail: {mesh.IndexCount / 3:N0}, {string.Join(", ", lods.Select(lod => lod.Triangles.ToString("N0")))} triangles. Level {renderer.Lod} is drawn.");
+            EditorWidgets.WrappedText($"Levels of detail: {mesh.IndexCount / 3:N0}, {string.Join(", ", lods.Select(lod => lod.Triangles.ToString("N0")))} triangles. Level {renderer.Lod} is drawn.");
         if (current.DataType == typeof(ProjectorSettings))
             ImGui.TextWrapped("Projects along local −Z. Aspect 0 uses the image dimensions. Intensity is in candela (perspective) or lux (orthographic). Add a Video player to this node for playback in Play mode.");
         if (single && current.DataType == typeof(DirectionalLightSettings))
-            ImGui.TextWrapped(_editScene.SunNode is { } sun && sun != node
+            EditorWidgets.WrappedText(_editScene.SunNode is { } sun && sun != node
                 ? $"'{sun.Name}' comes first in the hierarchy and drives the sun; this light is ignored."
                 : "Shines along local −Z from infinitely far away; the node's position does not matter.");
         if (current.DataType == typeof(SpotLightSettings))
@@ -129,7 +129,7 @@ internal sealed partial class EditorApp
         if (current.DataType == typeof(AreaLightSettings))
             ImGui.TextWrapped("Shines along local −Z. Turn off Show plane to hide the rectangle while keeping its light and highlights. Shadow softness multiplies the size of the rectangle.");
         if (single && current.Name == "camera" && settings["main"]?.GetValue<bool>() == true && _editScene.MainCameraNode is { } main && main != node)
-            ImGui.TextWrapped($"'{main.Name}' comes first in the hierarchy and is the main camera; this one is not used as the game view.");
+            EditorWidgets.WrappedText($"'{main.Name}' comes first in the hierarchy and is the main camera; this one is not used as the game view.");
         if (current.DataType == typeof(WaterSettings))
         {
             ImGui.TextWrapped("The node's height is the water level. Infinite water follows the camera to the horizon; Mesh draws this node's Mesh renderer as water.");
@@ -146,7 +146,7 @@ internal sealed partial class EditorApp
             settings = card.Read(nodes) ?? settings;
         }
         if (settings["mode"]?.GetValue<string>() is { } zoneMode && current.DataType == typeof(ForceZoneSettings))
-            ImGui.TextWrapped(zoneMode switch
+            EditorWidgets.WrappedText(zoneMode switch
             {
                 nameof(ForceZoneMode.Wind) => "Accelerates along Direction by Strength in m/s².",
                 nameof(ForceZoneMode.Radial) => "Accelerates away from the centre by Strength in m/s²; a negative strength attracts.",
@@ -155,15 +155,15 @@ internal sealed partial class EditorApp
                 nameof(ForceZoneMode.Conveyor) => "Static and kinematic surfaces inside the zone carry what rests on them along Direction at Strength in m/s. The zone has to enclose the surface.",
                 _ => "Slows movement and spin; Strength is the share of speed lost per second.",
             } + " Falloff scales the strength from the centre (0) to the edge (1); without keys it is full everywhere.");
-        if (current.DataType == typeof(WindZoneSettings)) ImGui.TextWrapped(WindZoneHelp(settings["mode"]?.GetValue<string>()));
-        if (current.DataType == typeof(WorldCanvasSettings)) ImGui.TextWrapped(WorldCanvasHelp(settings));
-        if (current.DataType == typeof(CableSettings)) ImGui.TextWrapped(CableEditing.Help(settings));
-        if (current.DataType == typeof(VirtualCameraSettings)) ImGui.TextWrapped(CameraEditing.Help(settings));
+        if (current.DataType == typeof(WindZoneSettings)) EditorWidgets.WrappedText(WindZoneHelp(settings["mode"]?.GetValue<string>()));
+        if (current.DataType == typeof(WorldCanvasSettings)) EditorWidgets.WrappedText(WorldCanvasHelp(settings));
+        if (current.DataType == typeof(CableSettings)) EditorWidgets.WrappedText(CableEditing.Help(settings));
+        if (current.DataType == typeof(VirtualCameraSettings)) EditorWidgets.WrappedText(CameraEditing.Help(settings));
         if (current.DataType == typeof(CameraShakeSourceSettings))
             ImGui.TextWrapped("Shakes the cameras within Radius, in full within Inner radius. Scripts set it off with App.GetShakeSource(node).Emit().");
         if (current.DataType == typeof(PhotoModeSettings))
             ImGui.TextWrapped("Lets the player stop the game, move the camera, change the look and save pictures and videos. One node of the scene has it. Scripts reach it as App.PhotoMode.");
-        if (StoryEditing.Help(current.DataType) is { } story) ImGui.TextWrapped(story);
+        if (StoryEditing.Help(current.DataType) is { } story) EditorWidgets.WrappedText(story);
         if (current.DataType == typeof(AcousticZoneSettings))
             ImGui.TextWrapped("While the listener is inside, spatial sounds echo and lose their treble. Music and flat sounds stay as they are.");
         if (current.DataType == typeof(PostVolumeSettings))
@@ -747,7 +747,7 @@ internal sealed partial class EditorApp
                 var preview = Preview(value);
                 preview.Draw(96 * Scale);
                 ImGui.SameLine();
-                ImGui.TextWrapped(preview.Details);
+                EditorWidgets.WrappedText(preview.Details);
             }
             else if (name == "surface")
             {

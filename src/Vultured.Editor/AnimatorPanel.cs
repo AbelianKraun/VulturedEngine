@@ -326,7 +326,7 @@ internal sealed partial class EditorApp
                 ImGui.TextColored(Muted, "Trigger");
                 break;
         }
-        ImGui.SetItemTooltip($"{parameter.Kind}. The value it starts with. Right-click for more.");
+        EditorWidgets.SetItemTooltip($"{parameter.Kind}. The value it starts with. Right-click for more.");
         if (!EditorWidgets.BeginPopupContextItem("Parameter")) return;
         var name = parameter.Name;
         if (CommitText("Name", ref name)) ChangeAnimator(now => AnimatorControllerEditing.RenameParameter(now, parameter.Name, name.Trim()));

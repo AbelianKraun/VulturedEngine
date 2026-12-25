@@ -170,7 +170,7 @@ internal sealed partial class EditorApp
             if (EditorWidgets.IconButton(live.IsPaused ? EditorIcon.SkipForward : EditorIcon.Pause, live.IsPaused ? "Go on" : "Hold this graph where it is")) live.IsPaused = !live.IsPaused;
             ImGui.SameLine();
             ImGui.AlignTextToFramePadding();
-            ImGui.TextColored(live.IsRunning && !live.IsPaused ? EditorPalette.Green : Muted, live.IsPaused ? "Held" : live.IsRunning ? "Live" : $"Ended: {live.Status}");
+            EditorWidgets.ColoredText(live.IsRunning && !live.IsPaused ? EditorPalette.Green : Muted, live.IsPaused ? "Held" : live.IsRunning ? "Live" : $"Ended: {live.Status}");
             ImGui.SameLine();
             ImGui.TextColored(Muted, "The blackboard can be changed until Stop.");
             return;
@@ -199,7 +199,7 @@ internal sealed partial class EditorApp
         if (_logic is null) return;
         ImGui.SameLine();
         ImGui.AlignTextToFramePadding();
-        ImGui.TextColored(Muted, _play is not null ? "No object in the game runs a graph."
+        EditorWidgets.ColoredText(Muted, _play is not null ? "No object in the game runs a graph."
             : _logic.Graph is BehaviourTreeGraph ? "Right-click to add. Drag from the dot below a node to another to put it there. Nodes run from left to right."
             : "Right-click to add. Drag from the dot of a state to another to connect them.");
     }
@@ -235,7 +235,7 @@ internal sealed partial class EditorApp
             }
             else if (EditScriptValue(_editScene.Root, field, entry.Name, entry.Default ?? field.Initial, out var value))
                 ChangeLogic(now => LogicGraphEditing.ChangeValue(now, entry.Name, item => item with { Default = value }));
-            ImGui.SetItemTooltip($"{entry.Type}{(entry.Type == BlackboardType.Node ? ". The component on an object or a script gives it" : ". The value it starts with")}. Right-click for more.{(entry.Note is null ? "" : "\n" + entry.Note)}");
+            EditorWidgets.SetItemTooltip($"{entry.Type}{(entry.Type == BlackboardType.Node ? ". The component on an object or a script gives it" : ". The value it starts with")}. Right-click for more.{(entry.Note is null ? "" : "\n" + entry.Note)}");
             DrawValueMenu(entry);
             ImGui.PopID();
         }

@@ -33,7 +33,7 @@ internal sealed partial class EditorApp
         if (unused.Length == 0) return;
         ImGui.Spacing();
         ImGui.TextColored(EditorPalette.Muted, "Saved values the script does not use");
-        foreach (var (_, reason) in unused) ImGui.TextWrapped(reason);
+        foreach (var (_, reason) in unused) EditorWidgets.WrappedText(reason);
         if (EditorWidgets.Action("Remove unused values"))
             Try(() => Mutate($"Remove unused values of {type} from {MixedValues.Subject(nodes)}", () =>
             {

@@ -405,7 +405,7 @@ internal sealed partial class EditorApp
             foreach (var type in group.OrderBy(type => type.Label, StringComparer.Ordinal))
             {
                 if (ImGui.MenuItem($"{type.Label}##{type.Type}")) picked = new(type.Type);
-                if (type.Description.Length > 0) ImGui.SetItemTooltip(type.Description);
+                if (type.Description.Length > 0) EditorWidgets.SetItemTooltip(type.Description);
             }
             ImGui.EndMenu();
         }

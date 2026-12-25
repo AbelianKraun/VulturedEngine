@@ -55,7 +55,7 @@ internal sealed partial class EditorApp
             _queryResult = JsonSerializer.Serialize(result, new JsonSerializerOptions(Workspace.Json) { WriteIndented = true });
             _queryDraw = _physicsQuery;
         });
-        if (_queryResult is { } json) ImGui.TextWrapped(json);
+        if (_queryResult is { } json) EditorWidgets.WrappedText(json);
     }
 
     private void DrawPhysicsProbe()

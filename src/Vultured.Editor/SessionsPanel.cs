@@ -35,7 +35,7 @@ internal sealed partial class EditorApp
             if (EditorWidgets.Toolbar(EditorIcon.RotateCw, "Look again")) _sessionFiles = null;
             ImGui.SameLine();
             ImGui.AlignTextToFramePadding();
-            ImGui.TextColored(Muted, _sessionJob is not null ? _sessionJobText : Session.State switch
+            EditorWidgets.ColoredText(Muted, _sessionJob is not null ? _sessionJobText : Session.State switch
             {
                 PlaySessionState.Recording => FormattableString.Invariant($"Recording, {Session.Seconds:0.0} s"),
                 PlaySessionState.Replaying => FormattableString.Invariant($"Replaying, {Session.Seconds:0.0} of {Session.Last!.Duration:0.0} s")
@@ -77,7 +77,7 @@ internal sealed partial class EditorApp
     private void DrawSessionDetails(string path, SessionRecording recording)
     {
         ImGui.TextUnformatted(FormattableString.Invariant($"{recording.Duration:0.0} s, {recording.Frames} frames, {recording.Bytes / 1024.0:0.0} KB"));
-        ImGui.TextColored(Muted, $"{string.Join(", ", recording.Additive.Prepend(recording.Scene))}, {recording.Width} x {recording.Height}, "
+        EditorWidgets.ColoredText(Muted, $"{string.Join(", ", recording.Additive.Prepend(recording.Scene))}, {recording.Width} x {recording.Height}, "
             + (recording.HasState ? "from the middle of a game" : "from the start"));
         if (recording.Failure is { } failure) EditorWidgets.ErrorText(failure.Split('\n')[0].Trim());
         else if (!recording.IsComplete) ImGui.TextColored(Warning, "It breaks off: the game crashed, was ended, or still runs.");
@@ -131,7 +131,7 @@ internal sealed partial class EditorApp
     private void DrawSessionTestDialog(string path)
     {
         if (!EditorWidgets.BeginDialog(SessionTestDialog, 520)) return;
-        ImGui.TextColored(Muted, $"Name of the class in {ScriptSources.TestRoot}/");
+        EditorWidgets.ColoredText(Muted, $"Name of the class in {ScriptSources.TestRoot}/");
         ImGui.SetNextItemWidth(-1);
         EditorWidgets.InputText("##sessionTestName", ref _sessionTestName, 128);
         EditorWidgets.Toggle("The game does exactly the same", ref _sessionTestSame);

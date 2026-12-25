@@ -86,7 +86,7 @@ internal sealed partial class EditorApp
             material[field] = inherited[field]?.DeepClone();
             if (property == MaterialProperties.Shader) material["inheritedShaderParameters"] = inherited["inheritedShaderParameters"]?.DeepClone();
         });
-        ImGui.SetItemTooltip(on ? "Untick to follow the parent." : "Tick to override the parent's value.");
+        EditorWidgets.SetItemTooltip(on ? "Untick to follow the parent." : "Tick to override the parent's value.");
         ImGui.SameLine();
         ImGui.BeginDisabled(!on);
         draw();

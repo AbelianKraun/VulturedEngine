@@ -104,7 +104,7 @@ internal sealed partial class EditorApp
             _showRecovery = false;
         }
         if (!EditorWidgets.BeginDialog(RecoveryDialog, 560)) return;
-        ImGui.TextWrapped(_recoveryCopies.Count == 0 ? "No recovery copies." :
+        EditorWidgets.WrappedText(_recoveryCopies.Count == 0 ? "No recovery copies." :
             "The editor closed before these changes were saved. Restoring opens them as unsaved changes, and the scene file stays as it is until you save.");
         Action? chosen = null;
         foreach (var copy in _recoveryCopies)
@@ -125,7 +125,7 @@ internal sealed partial class EditorApp
                 Try(() => _recoveryChanges[copy.Id] = _recovery!.Compare(copy).ToString());
             ImGui.SameLine();
             if (EditorWidgets.Dialog("Discard", EditorTone.Danger)) chosen = () => _recovery!.Discard(copy);
-            if (_recoveryChanges.TryGetValue(copy.Id, out var changes)) ImGui.TextWrapped(changes);
+            if (_recoveryChanges.TryGetValue(copy.Id, out var changes)) EditorWidgets.WrappedText(changes);
             ImGui.PopID();
         }
         if (chosen is not null)

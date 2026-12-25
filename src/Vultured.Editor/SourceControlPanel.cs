@@ -187,7 +187,7 @@ internal sealed partial class EditorApp
         ImGui.SameLine();
         if (_gitStatusError is { } error)
         {
-            ImGui.TextWrapped(error);
+            EditorWidgets.WrappedText(error);
             return;
         }
         if (_gitRepository is not { } repo || _gitStatus is not { } status)
@@ -252,7 +252,7 @@ internal sealed partial class EditorApp
             ImGui.PushID(change.Path);
             var selection = new GitSelection(change.Path, staged);
             var file = change.Path[(change.Path.LastIndexOf('/') + 1)..];
-            ImGui.TextColored(change.Conflict ? Error : staged ? Accent : Warning, change.Icon);
+            EditorWidgets.ColoredText(change.Conflict ? Error : staged ? Accent : Warning, change.Icon);
             ImGui.SameLine();
             if (EditorWidgets.SelectionRow(DisplayName(file) + "###gitFile", selection == _gitSelection)) SelectGitChange(selection);
             if (ImGui.IsItemHovered())
@@ -270,7 +270,7 @@ internal sealed partial class EditorApp
             return;
         }
         ImGui.PushFont(EditorFonts.Semibold);
-        ImGui.TextWrapped(selection.Path);
+        EditorWidgets.WrappedText(selection.Path);
         ImGui.PopFont();
         if (EditorWidgets.Action("Diff")) _gitShowHistory = false;
         ImGui.SameLine();
@@ -315,7 +315,7 @@ internal sealed partial class EditorApp
         if (!EditorWidgets.BeginPopupModal("Discard changes?", ImGuiWindowFlags.AlwaysAutoResize)) return;
         if (_gitDiscard is { } change)
         {
-            ImGui.TextWrapped(change.Untracked ? $"Delete untracked file {change.Path}?"
+            EditorWidgets.WrappedText(change.Untracked ? $"Delete untracked file {change.Path}?"
                 : $"Restore {change.Path} from the Git index?");
             ImGui.BeginDisabled(_gitOperation is not null || !Editing || HasUnsavedScenes || _transformDrag is not null
                 || _gitChanges.GetValueOrDefault(new(change.Path, false)) != change);

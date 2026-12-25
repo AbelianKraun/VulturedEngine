@@ -204,7 +204,7 @@ internal sealed partial class EditorApp
         }
         ImGui.EndChild();
         var hint = results.Length == 0 ? null : CommandUnavailable(results[_commandIndex].Command);
-        ImGui.TextColored(Muted, hint ?? "↑ ↓  Navigate      Enter  Run      Esc  Close");
+        EditorWidgets.ColoredText(Muted, hint ?? "↑ ↓  Navigate      Enter  Run      Esc  Close");
         if (cancel || run.HasValue) ImGui.CloseCurrentPopup();
         ImGui.EndPopup();
         if (!cancel && run is { } chosen) RunCommand(chosen);

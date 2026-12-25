@@ -63,7 +63,7 @@ internal sealed partial class EditorApp
 
     private static void DrawShaderStatus(string path, int version, string? error)
     {
-        ImGui.TextWrapped($"{path} (v{version})");
+        EditorWidgets.WrappedText($"{path} (v{version})");
         if (error is not null) EditorWidgets.ErrorText(error);
     }
 

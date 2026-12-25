@@ -50,7 +50,7 @@ internal sealed partial class EditorApp
             var revised = new SurfaceGraph(nodes, color, roughness);
             if (color != graph.Color || roughness != graph.Roughness || !nodes.SequenceEqual(graph.Nodes)) Save(revised);
             try { _ = revised.Compile(); }
-            catch (ArgumentException error) { ImGui.TextWrapped(error.Message); }
+            catch (ArgumentException error) { EditorWidgets.WrappedText(error.Message); }
             if (EditorWidgets.Action("Remove graph")) material.Remove("graph");
         }
         ImGui.TreePop();

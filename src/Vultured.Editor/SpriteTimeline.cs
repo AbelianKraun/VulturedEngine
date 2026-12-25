@@ -60,7 +60,7 @@ internal sealed partial class EditorApp
             var marker = current.Event ?? "";
             write("Frame event", CommitText("Frame event", ref marker), () => SpriteClipEditing.With(shown, frame, current with { Event = string.IsNullOrWhiteSpace(marker) ? null : marker.Trim() }));
         }
-        else if (current.Event is { Length: > 0 } marker) ImGui.TextWrapped($"Event: {marker}");
+        else if (current.Event is { Length: > 0 } marker) EditorWidgets.WrappedText($"Event: {marker}");
         if (sheet.Find(current.Region) is { } region) DrawRegion(image, sheet, region, shown.Frames.Select(each => sheet.Find(each.Region)).OfType<SpriteRegion>().ToArray());
         else EditorWidgets.ErrorText($"The texture has no region '{current.Region}'.");
     }

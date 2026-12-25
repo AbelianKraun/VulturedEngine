@@ -213,7 +213,7 @@ internal sealed partial class EditorApp
                 return true;
             case "anchors":
                 var anchors = settings[field]?.Deserialize<int[]>(Workspace.Json) ?? [];
-                ImGui.TextWrapped(anchors.Length == 0 ? "No pieces anchored one by one. Paint them with the anchor brush below." : $"{anchors.Length} pieces anchored with the brush.");
+                EditorWidgets.WrappedText(anchors.Length == 0 ? "No pieces anchored one by one. Paint them with the anchor brush below." : $"{anchors.Length} pieces anchored with the brush.");
                 if (anchors.Length > 0 && EditorWidgets.Action("Clear painted anchors")) settings[field] = new JsonArray();
                 return true;
             default:
@@ -252,7 +252,7 @@ internal sealed partial class EditorApp
             Report($"{made.Pieces.Count} pieces in {key}");
         });
         if (data is null) return;
-        ImGui.TextWrapped($"{data.Pieces.Count} pieces{(data.Chunks > 1 ? $" in {data.Chunks} chunks" : "")}, {data.Bonds.Count} bonds.{(data.IsClosed ? "" : " The mesh has open edges, so some pieces may miss a face.")}");
+        EditorWidgets.WrappedText($"{data.Pieces.Count} pieces{(data.Chunks > 1 ? $" in {data.Chunks} chunks" : "")}, {data.Bonds.Count} bonds.{(data.IsClosed ? "" : " The mesh has open edges, so some pieces may miss a face.")}");
         EditorWidgets.CheckProperty("Show pieces", ref _showPieces);
         if (!_showPieces) return;
         EditorWidgets.SliderFloat("Exploded view", ref _explode, 0, 2);

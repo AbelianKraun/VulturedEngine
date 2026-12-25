@@ -236,7 +236,7 @@ internal sealed partial class EditorApp
                 ImGui.TextColored(Muted, "Scenes share the graph: use the blackboard");
             }
             else if (EditScriptValue(_editScene.Root, field, label, current, out var value)) Store(value);
-            if (field.Tooltip is { } tooltip) ImGui.SetItemTooltip(tooltip);
+            if (field.Tooltip is { } tooltip) EditorWidgets.SetItemTooltip(tooltip);
             ImGui.PopID();
 
             void Store(JsonNode? value) => Try(() => store(LogicGraphEditing.SetField(part, field, value)));
@@ -285,7 +285,7 @@ internal sealed partial class EditorApp
             // As with script fields, a dot marks a value that the object saves.
             if (saved)
                 ImGui.GetWindowDrawList().AddCircleFilled(new(ImGui.GetItemRectMin().X - 5 * Scale, (ImGui.GetItemRectMin().Y + ImGui.GetItemRectMax().Y) / 2), 2 * Scale, ImGui.GetColorU32(Accent));
-            if (entry.Note is { } note) ImGui.SetItemTooltip(note);
+            if (entry.Note is { } note) EditorWidgets.SetItemTooltip(note);
             if (EditorWidgets.BeginPopupContextItem("Value"))
             {
                 if (ImGui.MenuItem("Use the graph's value", "", false, saved)) Store(null);

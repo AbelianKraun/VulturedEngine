@@ -108,7 +108,7 @@ internal sealed partial class EditorApp
                 Report("Saved the mixer of the running game to the project");
             });
             ImGui.SameLine();
-            ImGui.TextColored(Muted, live.Snapshot is { } snapshot ? $"Playing: '{snapshot}' at {live.TransitionProgress:P0}" : "Playing: changes last until Stop.");
+            EditorWidgets.ColoredText(Muted, live.Snapshot is { } snapshot ? $"Playing: '{snapshot}' at {live.TransitionProgress:P0}" : "Playing: changes last until Stop.");
         }
     }
 

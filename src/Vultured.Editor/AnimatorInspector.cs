@@ -244,11 +244,11 @@ internal sealed partial class EditorApp
         ImGui.EndDisabled();
         if (animator.StateMachine is { } machine)
         {
-            ImGui.TextWrapped($"State {machine.State}{(machine.Transition is { } moving ? $", {moving.Progress:P0} from {moving.From}" : "")}");
+            EditorWidgets.WrappedText($"State {machine.State}{(machine.Transition is { } moving ? $", {moving.Progress:P0} from {moving.From}" : "")}");
             if (EditorWidgets.Action("Open in Animator")) OpenAnimator(null);
         }
         var clip = animator.BlendSpace?.Name ?? (animator.ClipIndex >= 0 ? animator.Model.Clips[animator.ClipIndex].Name : "Rest pose");
-        ImGui.TextWrapped($"Playing {clip} at {animator.Position:0.00} s{(animator.Base.Fading ? ", fading in" : "")}");
+        EditorWidgets.WrappedText($"Playing {clip} at {animator.Position:0.00} s{(animator.Base.Fading ? ", fading in" : "")}");
         foreach (var name in ParameterNames(animator.BlendSpaces.Select(space => space.Settings)).Union(animator.Parameters.Keys).ToArray())
         {
             var positions = animator.BlendSpaces.Select(space => space.Settings).SelectMany(space => space.Points

@@ -239,7 +239,7 @@ internal sealed class TemplatePicker
     {
         if (Selected is not { } template) return;
         ImGui.PushFont(EditorFonts.Semibold);
-        ImGui.TextWrapped(template.Manifest.Name);
+        EditorWidgets.WrappedText(template.Manifest.Name);
         ImGui.PopFont();
         if (template.Manifest.Description.Length > 0) EditorWidgets.EmptyState(template.Manifest.Description);
         EditorWidgets.EmptyState(Tags(template));

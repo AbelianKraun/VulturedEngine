@@ -456,7 +456,7 @@ internal static partial class EditorWidgets
     {
         ImGui.Dummy(new Vector2(0, 2 * Scale));
         ImGui.PushFont(EditorFonts.Semibold);
-        ImGui.TextColored(EditorPalette.Muted, title.ToUpperInvariant());
+        ColoredText(EditorPalette.Muted, title.ToUpperInvariant());
         ImGui.PopFont();
     }
 
@@ -467,6 +467,16 @@ internal static partial class EditorWidgets
         ImGui.TextUnformatted(text);
         ImGui.PopTextWrapPos();
     }
+
+    /// <summary>Colored text on one line. ImGui.TextColored would read a % in it as a format.</summary>
+    internal static void ColoredText(Vector4 color, string text)
+    {
+        ImGui.PushStyleColor(ImGuiCol.Text, color);
+        ImGui.TextUnformatted(text);
+        ImGui.PopStyleColor();
+    }
+
+    internal static void DisabledText(string text) => ColoredText(Color(ImGuiCol.TextDisabled), text);
 
     /// <summary>What a panel or list shows when it has nothing to list: muted, wrapped, and saying what to do next.</summary>
     internal static void EmptyState(string message)
@@ -533,12 +543,12 @@ internal static partial class EditorWidgets
         if (width == 0)
         {
             ImGui.PushStyleColor(ImGuiCol.Text, EditorPalette.Muted);
-            ImGui.TextWrapped(label);
+            WrappedText(label);
             ImGui.PopStyleColor();
             ImGui.SetNextItemWidth(-1);
             return;
         }
-        ImGui.TextColored(EditorPalette.Muted, FitLabel(label, width - 6 * Scale));
+        ColoredText(EditorPalette.Muted, FitLabel(label, width - 6 * Scale));
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort) && ImGui.CalcTextSize(label).X > width - 6 * Scale)
             SetTooltip(label);
         ImGui.SameLine(start + width);

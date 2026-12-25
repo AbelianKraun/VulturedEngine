@@ -309,11 +309,11 @@ internal sealed partial class EditorApp
             EditorWidgets.Section(EditorIcon.PersonStanding, "Reference pose");
             var worst = open.Pose.Length == 0 ? default : open.Pose.MaxBy(static limb => limb.Degrees);
             if (open.Pose.Length > 0)
-                ImGui.TextWrapped(worst.Degrees < 1 ? "A T-pose: arms straight out, legs straight down."
+                EditorWidgets.WrappedText(worst.Degrees < 1 ? "A T-pose: arms straight out, legs straight down."
                     : FormattableString.Invariant($"{ComponentEditing.FieldLabel(worst.Part.ToString())} is {worst.Degrees:0} degrees off a T-pose."));
             if (worst.Degrees >= 1 && EditorWidgets.TreeSection(EditorIcon.List, "Off a T-pose###avatarPose"))
             {
-                foreach (var (part, degrees) in open.Pose) ImGui.TextWrapped(FormattableString.Invariant($"{ComponentEditing.FieldLabel(part.ToString())}: {degrees:0.#}°"));
+                foreach (var (part, degrees) in open.Pose) EditorWidgets.WrappedText(FormattableString.Invariant($"{ComponentEditing.FieldLabel(part.ToString())}: {degrees:0.#}°"));
                 ImGui.TreePop();
             }
             ImGui.BeginDisabled(open.Pose.Length == 0);
@@ -349,7 +349,7 @@ internal sealed partial class EditorApp
         ImGui.EndDisabled();
         if (next.Model is { } target && open.Model is not null && open.Model.Avatar is null)
         {
-            ImGui.TextWrapped($"{target} does not use this avatar yet.");
+            EditorWidgets.WrappedText($"{target} does not use this avatar yet.");
             if (EditorWidgets.Action("Give it to the model")) Try(() =>
             {
                 using (_project.Lock()) _assets.SetAvatar(target, key);

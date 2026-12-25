@@ -162,7 +162,7 @@ internal sealed partial class EditorApp
     private AnimatorConstraintSettings DrawAnimatorConstraint(AnimatorConstraintSettings constraint, AnimatorConstraintSettings[] all, string[] bones)
     {
         var edited = constraint;
-        ImGui.TextDisabled(ConstraintLabel(constraint.Kind));
+        EditorWidgets.DisabledText(ConstraintLabel(constraint.Kind));
         var name = constraint.Name;
         if (CommitText("Name", ref name) && !string.IsNullOrWhiteSpace(name) && all.All(other => other.Name != name)) edited = edited with { Name = name };
         var weight = constraint.Weight;

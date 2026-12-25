@@ -177,7 +177,7 @@ internal sealed partial class EditorApp
         var flags = ImGuiTreeNodeFlags.SpanAvailWidth | (count == 0 && pass.Passes.Count == 0 ? ImGuiTreeNodeFlags.Leaf : ImGuiTreeNodeFlags.None);
         var open = EditorWidgets.TreeRow(EditorIcon.Layers, pass.Name, flags, width / Scale + 8);
         ImGui.SameLine(right);
-        ImGui.TextColored(EditorPalette.Muted, detail);
+        EditorWidgets.ColoredText(EditorPalette.Muted, detail);
         if (open)
         {
             // In the order of the frame: the draws of the pass itself can lie between the passes inside it.

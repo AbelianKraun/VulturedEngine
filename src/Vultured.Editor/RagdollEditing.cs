@@ -328,7 +328,7 @@ internal sealed partial class EditorApp
     {
         EditorWidgets.Section(EditorIcon.PersonStanding, "Ragdoll");
         if (RagdollDraft(key) is not { } profile) return;
-        ImGui.TextWrapped($"{profile.Bones.Length} bodies, {profile.Bones.Sum(static bone => bone.Mass):0.#} kg. Select a character that uses it to see and drag them in the scene.");
+        EditorWidgets.WrappedText($"{profile.Bones.Length} bodies, {profile.Bones.Sum(static bone => bone.Mass):0.#} kg. Select a character that uses it to see and drag them in the scene.");
         DrawRagdollProfile(profile);
     }
 

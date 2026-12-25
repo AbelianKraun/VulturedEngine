@@ -169,11 +169,11 @@ internal sealed partial class EditorApp
     /// <summary>The lists of the Morph targets component, which the Face panel edits.</summary>
     private bool DrawMorphTargetsField(string name, JsonObject settings)
     {
-        if (name == "weights") ImGui.TextWrapped($"{settings["weights"]?.AsArray().Count ?? 0} weights set");
+        if (name == "weights") EditorWidgets.WrappedText($"{settings["weights"]?.AsArray().Count ?? 0} weights set");
         else if (name == "expressions")
         {
             var names = settings["expressions"]?.AsArray().Select(item => item?["name"]?.GetValue<string>()) ?? [];
-            ImGui.TextWrapped($"Expressions: {string.Join(", ", names.DefaultIfEmpty("none"))}");
+            EditorWidgets.WrappedText($"Expressions: {string.Join(", ", names.DefaultIfEmpty("none"))}");
             if (EditorWidgets.Action("Open the Face panel")) _faceOpen = true;
         }
         else return false;

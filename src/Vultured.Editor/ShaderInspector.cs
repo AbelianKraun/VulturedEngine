@@ -81,7 +81,7 @@ internal sealed partial class EditorApp
             if (untick is not null)
             {
                 if (EditorWidgets.Toggle("##override", ref set)) Write(set ? value : null);
-                ImGui.SetItemTooltip(set ? untick : "Tick to change the value here only.");
+                EditorWidgets.SetItemTooltip(set ? untick : "Tick to change the value here only.");
                 ImGui.SameLine();
             }
             ImGui.BeginDisabled(untick is not null && !set);
@@ -157,7 +157,7 @@ internal sealed partial class EditorApp
             if (asset.Layout.Definitions.Count == 0) EditorWidgets.EmptyState("No parameters. Declare one with '#pragma parameter float amount = 0.5 range(0, 1)'.");
         }
         if (!_assets.Has(ShaderAsset.WebTwin(key)))
-            ImGui.TextWrapped($"The browser draws the plain surface: {Path.GetFileName(ShaderAsset.WebTwin(key))} is missing beside this file.");
+            EditorWidgets.WrappedText($"The browser draws the plain surface: {Path.GetFileName(ShaderAsset.WebTwin(key))} is missing beside this file.");
         if (EditorWidgets.Action("Open in IDE")) Try(() => OpenSource("Assets/" + key, 0));
         ImGui.SameLine();
         if (EditorWidgets.Action("Create material")) Try(() =>

@@ -137,7 +137,7 @@ internal sealed partial class EditorApp
         ImGui.SameLine();
         var known = (_tests ?? []).Select(test => _testResults.GetValueOrDefault(test.Name)).OfType<GameTestResult>().ToArray();
         ImGui.AlignTextToFramePadding();
-        ImGui.TextColored(Muted, _testQueue.IsEmpty ? $"{known.Count(result => result.Passed)} passed, {known.Count(result => !result.Passed)} failed" : $"Running, {_testQueue.Count} to go");
+        EditorWidgets.ColoredText(Muted, _testQueue.IsEmpty ? $"{known.Count(result => result.Passed)} passed, {known.Count(result => !result.Passed)} failed" : $"Running, {_testQueue.Count} to go");
         if (_dirty)
         {
             ImGui.SameLine();
@@ -166,10 +166,10 @@ internal sealed partial class EditorApp
     {
         if (_testResults.GetValueOrDefault(test.Name) is not { } result)
         {
-            ImGui.TextColored(Muted, $"Not run yet. Starts in {GameTestRunner.SceneOf(_project, test)}.");
+            EditorWidgets.ColoredText(Muted, $"Not run yet. Starts in {GameTestRunner.SceneOf(_project, test)}.");
             return;
         }
-        ImGui.TextColored(result.Passed ? EditorPalette.Green : Error,
+        EditorWidgets.ColoredText(result.Passed ? EditorPalette.Green : Error,
             FormattableString.Invariant($"{result.Outcome} in {result.Seconds:0.0} s, {result.Frames} frames. Started in {result.Scene}."));
         if (result.Message is { } message) EditorWidgets.WrappedText(message);
         foreach (var (frame, index) in result.Trace.Select((frame, index) => (frame, index)))
@@ -225,7 +225,7 @@ internal sealed class TestPictures(GraphicsDevice device, DebugUi ui) : IDisposa
         {
             if (index > 0) ImGui.SameLine(0, gap);
             ImGui.BeginGroup();
-            ImGui.TextColored(color, pictures[index].Title);
+            EditorWidgets.ColoredText(color, pictures[index].Title);
             ImGui.Image(_image, new(width, width * Height / Width), new((float)index / pictures.Count, 0), new((index + 1f) / pictures.Count, 1));
             ImGui.EndGroup();
         }

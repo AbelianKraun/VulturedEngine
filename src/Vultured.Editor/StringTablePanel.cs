@@ -207,7 +207,7 @@ internal sealed partial class EditorApp
         ImGui.TableNextColumn();
         ImGui.AlignTextToFramePadding();
         if (EditorWidgets.SelectionRow(row.Plural is { } plural ? $"{row.Key}  · {plural.ToString().ToLowerInvariant()}" : row.Key, row.Key == _stringKey)) SelectString(row.Key);
-        if (row.Comment is { } comment) ImGui.SetItemTooltip(comment);
+        if (row.Comment is { } comment) EditorWidgets.SetItemTooltip(comment);
         foreach (var language in table.Languages)
         {
             ImGui.TableNextColumn();
@@ -315,7 +315,7 @@ internal sealed partial class EditorApp
         if (typed) HoldStringCell();
         // The grid shows a text on one line and as it is stored; this is how the game shows it.
         var language = _previewLanguage is { } wanted && table.HasLanguage(wanted) ? wanted : table.Languages.FirstOrDefault();
-        if (language is not null && rows[^1][language] is { } shown && !rows[0].IsAsset) ImGui.TextWrapped($"{language}: {shown}");
+        if (language is not null && rows[^1][language] is { } shown && !rows[0].IsAsset) EditorWidgets.WrappedText($"{language}: {shown}");
     }
 
     private void SelectString(string key) => (_stringKey, _stringName) = (key, key);
@@ -403,7 +403,7 @@ internal sealed partial class EditorApp
         if (!EditorWidgets.SectionCard(EditorIcon.Globe, "Localization")) return;
         var draft = _localizationDraft;
         var tables = _assetFiles.Where(ProjectAssets.IsStringTable).ToArray();
-        ImGui.TextWrapped(tables.Length == 0 ? "Create a string table in Assets for the texts of App.Localization and the Text key of components."
+        EditorWidgets.WrappedText(tables.Length == 0 ? "Create a string table in Assets for the texts of App.Localization and the Text key of components."
             : "App.Localization reads these string tables. Of two with the same key the later one wins.");
         var all = draft.Tables is null;
         if (EditorWidgets.CheckProperty("Every string table", ref all)) draft = draft with { Tables = all ? null : tables };

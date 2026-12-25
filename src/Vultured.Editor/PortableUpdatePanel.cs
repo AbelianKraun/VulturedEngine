@@ -114,7 +114,7 @@ internal sealed class PortableUpdatePanel
         else
         {
             ImGui.AlignTextToFramePadding();
-            ImGui.TextDisabled($"{(_setup ? "Installed" : "Portable")} editor {PortableUpdateInstaller.CurrentVersion}");
+            EditorWidgets.DisabledText($"{(_setup ? "Installed" : "Portable")} editor {PortableUpdateInstaller.CurrentVersion}");
             if (_check is not null || _status is not null)
             {
                 ImGui.SameLine();
@@ -122,7 +122,7 @@ internal sealed class PortableUpdatePanel
                 ImGui.SameLine();
                 var text = _check is not null && !_quietCheck ? "Checking GitHub Releases…" : _status ?? "";
                 if (_candidate is not null) ImGui.TextColored(EditorPalette.Green, text);
-                else ImGui.TextDisabled(text);
+                else EditorWidgets.DisabledText(text);
             }
         }
         if (actions <= 0) return;

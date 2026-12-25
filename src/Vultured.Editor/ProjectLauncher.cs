@@ -195,7 +195,7 @@ internal sealed class ProjectForm(TemplatePicker? picker, string location)
     private static void FieldLabel(string label)
     {
         ImGui.Dummy(new Vector2(0, 2 * EditorStyle.Scale));
-        ImGui.TextColored(EditorPalette.Muted, label);
+        EditorWidgets.ColoredText(EditorPalette.Muted, label);
     }
 
     private void Browse(string folder)
@@ -364,7 +364,7 @@ internal sealed class ProjectLauncher(ApplicationOptions options, RecentProjects
             return;
         }
         ImGui.SameLine();
-        ImGui.TextColored(EditorPalette.Muted, _recent.Length.ToString());
+        EditorWidgets.ColoredText(EditorPalette.Muted, _recent.Length.ToString());
         if (width >= 420 * scale) ImGui.SameLine(start + width - MathF.Min(360 * scale, width * .54f));
         if (ImGui.GetIO().KeyCtrl && ImGui.IsKeyPressed(ImGuiKey.F, false)) ImGui.SetKeyboardFocusHere();
         if (EditorWidgets.Search("##filterRecent", "Find a project or folder", ref _filter, 256, out var enter))

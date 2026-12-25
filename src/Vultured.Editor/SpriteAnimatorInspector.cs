@@ -29,7 +29,7 @@ internal sealed partial class EditorApp
         // A list that is not set reads as an empty one, so it is never written as null.
         if (edited != clips) settings[name] = JsonSerializer.SerializeToNode(edited, Workspace.Json);
         if (sheet is { Clips.Count: > 0 })
-            ImGui.TextWrapped($"From the texture: {string.Join(", ", sheet.Clips.Select(clip => clip.Name))}. A clip here replaces one of the same name.");
+            EditorWidgets.WrappedText($"From the texture: {string.Join(", ", sheet.Clips.Select(clip => clip.Name))}. A clip here replaces one of the same name.");
         return true;
     }
 
@@ -139,7 +139,7 @@ internal sealed partial class EditorApp
         if (_play is not null)
         {
             if (SceneEditing.Traverse(Scene.Root).FirstOrDefault(other => other.Id == node.Id)?.Runtime.SpriteAnimator is { Clip: { } current } live)
-                ImGui.TextWrapped($"Playing {current}, frame {live.Frame}{(live.Finished ? ", finished" : live.Playing ? "" : ", held")}");
+                EditorWidgets.WrappedText($"Playing {current}, frame {live.Frame}{(live.Finished ? ", finished" : live.Playing ? "" : ", held")}");
             return;
         }
         if (node.Runtime is not { Sprite: { } sprite, SpriteAnimator: { } animator } || !ClipImage.Show(sprite.Settings.Texture, _assets) || ClipImage.Sheet is not { } sheet) return;

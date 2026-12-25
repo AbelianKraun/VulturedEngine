@@ -176,7 +176,7 @@ internal sealed partial class EditorApp
         {
             var dialogue = _assets.ReadDialogue(key, out var problems);
             EditorWidgets.Section(EditorIcon.MessageCircle, "Dialogue");
-            ImGui.TextWrapped($"{dialogue.Nodes.Count} nodes, {dialogue.Texts().Count() - dialogue.Speakers.Count} lines and choices, {dialogue.Speakers.Count} speakers.");
+            EditorWidgets.WrappedText($"{dialogue.Nodes.Count} nodes, {dialogue.Texts().Count() - dialogue.Speakers.Count} lines and choices, {dialogue.Speakers.Count} speakers.");
             if (EditorWidgets.Action("Open the graph", EditorTone.Primary)) OpenDialogue(key);
             foreach (var problem in problems.Where(problem => problem.Level >= LogLevel.Warning))
                 if (EditorWidgets.TextButton(problem.ToString(), problem.Level == LogLevel.Error ? EditorPalette.Red : EditorPalette.Warning, "Show it in the graph")) OpenDialogue(key, problem.Line);
@@ -185,7 +185,7 @@ internal sealed partial class EditorApp
         {
             var track = _assets.ReadSubtitles(key);
             EditorWidgets.Section(EditorIcon.Captions, "Subtitles");
-            foreach (var cue in track.Cues) ImGui.TextWrapped(FormattableString.Invariant($"{cue.Start:0.00}–{cue.End:0.00}  {(cue.Speaker is { } speaker ? speaker + ": " : "")}{cue.Text}"));
+            foreach (var cue in track.Cues) EditorWidgets.WrappedText(FormattableString.Invariant($"{cue.Start:0.00}–{cue.End:0.00}  {(cue.Speaker is { } speaker ? speaker + ": " : "")}{cue.Text}"));
         });
     }
 }

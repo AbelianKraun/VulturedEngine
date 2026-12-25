@@ -122,7 +122,7 @@ internal sealed partial class EditorApp
             var label = EditorWidgets.Label(prefab ? EditorIcon.Package : EditorIcon.Layers, DisplayName(DocumentTitle(name)));
             if (EditorWidgets.TextButton($"{label}###trail{name}", Accent, $"Back to {name}")) Try(() => LeavePrefab(name));
             ImGui.SameLine();
-            ImGui.TextColored(Muted, EditorWidgets.Glyph(EditorIcon.ChevronRight));
+            EditorWidgets.ColoredText(Muted, EditorWidgets.Glyph(EditorIcon.ChevronRight));
             ImGui.SameLine();
         }
         ImGui.TextUnformatted(EditorWidgets.Label(EditorIcon.Package, DocumentTitle(_sceneName) + (_dirty ? " *" : "")));
@@ -148,7 +148,7 @@ internal sealed partial class EditorApp
         if (!EditorWidgets.BeginDialog(LeavePrefabDialog, 410)) return;
         if (_leavingPrefab is { } target)
         {
-            ImGui.TextWrapped($"Save the changes to {string.Join(", ", UnsavedPrefabs(target).Select(DocumentTitle))}? Every instance follows a saved prefab.");
+            EditorWidgets.WrappedText($"Save the changes to {string.Join(", ", UnsavedPrefabs(target).Select(DocumentTitle))}? Every instance follows a saved prefab.");
             if (EditorWidgets.Dialog("Save", EditorTone.Primary)) Answer(save: true);
             ImGui.SameLine();
             if (EditorWidgets.Dialog("Discard", EditorTone.Danger)) Answer(save: false);

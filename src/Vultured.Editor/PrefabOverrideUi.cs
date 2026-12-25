@@ -115,14 +115,14 @@ internal sealed partial class EditorApp
     {
         if (PrefabAssets.InstanceOf(node) is not { } instance) return;
         var asset = instance.Prefab!.Asset;
-        ImGui.TextWrapped($"Prefab  {asset}");
+        EditorWidgets.WrappedText($"Prefab  {asset}");
         if (_play is not null) return;
         if (EditorWidgets.Action("Open prefab")) _prefabAction = () => OpenPrefab(asset, PrefabNode(instance.Prefab, node.Id));
         if (instance != node)
         {
             ImGui.SameLine();
             if (EditorWidgets.Action("Select instance")) _selection.Replace(instance.Id);
-            if (node.Prefab is { } nested) ImGui.TextWrapped($"Nested prefab  {nested.Asset}");
+            if (node.Prefab is { } nested) EditorWidgets.WrappedText($"Nested prefab  {nested.Asset}");
             return;
         }
         ImGui.SameLine();

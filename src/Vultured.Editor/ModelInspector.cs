@@ -60,7 +60,7 @@ internal sealed partial class EditorApp
         var footer = ImGui.GetFrameHeightWithSpacing() + 8 * Scale;
         if (ImGui.BeginChild("##modelImport", new(0, -footer)))
         {
-            ImGui.TextWrapped(source);
+            EditorWidgets.WrappedText(source);
             DrawModelReport(report, error);
             EditorWidgets.Section(EditorIcon.Settings, "Import settings");
             _modelImportDraft = DrawModelSettings(draft, report);
@@ -91,12 +91,12 @@ internal sealed partial class EditorApp
             return;
         }
         var size = report.Size;
-        ImGui.TextWrapped(FormattableString.Invariant($"{report.Triangles:N0} triangles · {report.Vertices:N0} vertices · {report.Nodes} nodes"));
-        ImGui.TextWrapped(FormattableString.Invariant($"{size.X:0.###} × {size.Y:0.###} × {size.Z:0.###} m"));
-        ImGui.TextWrapped($"{Bytes(report.GpuBytes)} of video memory: {Bytes(report.GeometryBytes)} geometry, {Bytes(report.TextureBytes)} textures");
-        if (report.Compression.Length > 0) ImGui.TextWrapped($"Compressed in the file: {string.Join(", ", report.Compression)}");
+        EditorWidgets.WrappedText(FormattableString.Invariant($"{report.Triangles:N0} triangles · {report.Vertices:N0} vertices · {report.Nodes} nodes"));
+        EditorWidgets.WrappedText(FormattableString.Invariant($"{size.X:0.###} × {size.Y:0.###} × {size.Z:0.###} m"));
+        EditorWidgets.WrappedText($"{Bytes(report.GpuBytes)} of video memory: {Bytes(report.GeometryBytes)} geometry, {Bytes(report.TextureBytes)} textures");
+        if (report.Compression.Length > 0) EditorWidgets.WrappedText($"Compressed in the file: {string.Join(", ", report.Compression)}");
         if (report.Colliders is { } colliders)
-            ImGui.TextWrapped($"{colliders.Count} {ComponentEditing.FieldLabel(colliders.Shape.ToString()).ToLowerInvariant()} colliders in {(colliders.OneBody ? "one body" : "a body each")}");
+            EditorWidgets.WrappedText($"{colliders.Count} {ComponentEditing.FieldLabel(colliders.Shape.ToString()).ToLowerInvariant()} colliders in {(colliders.OneBody ? "one body" : "a body each")}");
         foreach (var note in report.Notes)
         {
             ImGui.PushStyleColor(ImGuiCol.Text, note.Kind == ModelNoteKind.Warning ? EditorPalette.Warning : EditorPalette.Muted);
@@ -120,7 +120,7 @@ internal sealed partial class EditorApp
         static void Group<T>(EditorIcon icon, string label, T[] items, Func<T, string> describe)
         {
             if (items.Length == 0 || !EditorWidgets.TreeSection(icon, $"{label} ({items.Length})###report{label}")) return;
-            foreach (var item in items) ImGui.TextWrapped(describe(item));
+            foreach (var item in items) EditorWidgets.WrappedText(describe(item));
             ImGui.TreePop();
         }
 
@@ -212,7 +212,7 @@ internal sealed partial class EditorApp
         static bool Check(string label, bool value, string? tooltip = null)
         {
             EditorWidgets.CheckProperty(label, ref value);
-            if (tooltip is not null) ImGui.SetItemTooltip(tooltip);
+            if (tooltip is not null) EditorWidgets.SetItemTooltip(tooltip);
             return value;
         }
     }

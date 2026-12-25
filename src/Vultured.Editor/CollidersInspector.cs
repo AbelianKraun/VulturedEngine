@@ -130,7 +130,7 @@ internal sealed partial class EditorApp
             var split = _hullSplits.GetValueOrDefault((source, next));
             if (split?.Task.Exception is { } error) EditorWidgets.ErrorText(error.GetBaseException().Message);
             else if (made is null) ImGui.TextWrapped("Splitting the mesh...");
-            else ImGui.TextWrapped($"{made.Count} {(made.Count == 1 ? "hull" : "hulls")} with {made.Sum(hull => hull.Vertices.Select(vertex => vertex.Position).Distinct().Count())} vertices from {source.Indices.Count / 3} triangles{SplitTime(split!.Clock.Elapsed.TotalSeconds)}.");
+            else EditorWidgets.WrappedText($"{made.Count} {(made.Count == 1 ? "hull" : "hulls")} with {made.Sum(hull => hull.Vertices.Select(vertex => vertex.Position).Distinct().Count())} vertices from {source.Indices.Count / 3} triangles{SplitTime(split!.Clock.Elapsed.TotalSeconds)}.");
         }
         if (next == before) return false;
         settings = next;

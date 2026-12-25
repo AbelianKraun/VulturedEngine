@@ -58,14 +58,14 @@ internal sealed partial class EditorApp
         Toggle("Show navmesh", settings.ShowNavigation, v => Edit(s => s with { ShowNavigation = v }, merge: false));
         if (EditorWidgets.Toolbar(EditorIcon.Flame, "Bake navmesh", EditorTone.Primary)) Try(() => StartBake(BakeKind.Navigation));
         if (_editScene.Navigation.Mesh is { } nav)
-            ImGui.Text($"{nav.Polygons.Length:N0} polygons, {nav.RegionCount} regions");
+            ImGui.TextUnformatted($"{nav.Polygons.Length:N0} polygons, {nav.RegionCount} regions");
 
         EditorWidgets.Section(EditorIcon.Layers, "Occlusion");
         Float("Cell size (m)##pvs", occlusion.CellSize, 0.1f, 100, v => Edit(s => s with { Occlusion = s.Occlusion with { CellSize = v } }));
         Toggle("Use baked occlusion", settings.OcclusionEnabled, v => Edit(s => s with { OcclusionEnabled = v }, merge: false));
         if (EditorWidgets.Toolbar(EditorIcon.Flame, "Bake occlusion", EditorTone.Primary)) Try(() => StartBake(BakeKind.Occlusion));
         if (_editScene.Occlusion is { } pvs)
-            ImGui.Text($"{pvs.Cells.Length:N0} cells with occlusion, {_editScene.OcclusionCulled} culled");
+            ImGui.TextUnformatted($"{pvs.Cells.Length:N0} cells with occlusion, {_editScene.OcclusionCulled} culled");
 
         EditorWidgets.Section(EditorIcon.Lightbulb, "Lightmaps");
         var size = lightmaps.AtlasSize;
@@ -79,11 +79,11 @@ internal sealed partial class EditorApp
             () => _editScene.Baking = _editScene.Baking with { Lightmaps = _editScene.Baking.Lightmaps with { Samples = samples } });
         Toggle("Use baked lightmaps", settings.LightmapsEnabled, v => Edit(s => s with { LightmapsEnabled = v }, merge: false));
         if (EditorWidgets.Toolbar(EditorIcon.Flame, "Bake lightmaps", EditorTone.Primary)) Try(() => StartBake(BakeKind.Lightmaps));
-        if (_editScene.Lightmaps is { } map) ImGui.Text($"{map.Size} × {map.Size} HDR, {map.Bindings.Length} objects");
+        if (_editScene.Lightmaps is { } map) ImGui.TextUnformatted($"{map.Size} × {map.Size} HDR, {map.Bindings.Length} objects");
 
         EditorWidgets.Section(EditorIcon.Image, "Reflection probes");
         if (EditorWidgets.Toolbar(EditorIcon.Flame, "Bake reflection probes", EditorTone.Primary)) Try(StartReflectionBake);
-        if (_editScene.Reflections is { } reflections) ImGui.Text(reflections.Pictures.Count == 1 ? "1 picture" : $"{reflections.Pictures.Count} pictures");
+        if (_editScene.Reflections is { } reflections) ImGui.TextUnformatted(reflections.Pictures.Count == 1 ? "1 picture" : $"{reflections.Pictures.Count} pictures");
         ImGui.PopItemWidth();
         ImGui.EndDisabled();
 
@@ -97,7 +97,7 @@ internal sealed partial class EditorApp
             ImGui.ProgressBar(run.Progress, new Vector2(-1, 0));
             if (EditorWidgets.Action("Cancel")) CancelReflectionBake("Bake cancelled.");
         }
-        if (_bakeStatus is { } status) ImGui.TextWrapped(status);
+        if (_bakeStatus is { } status) EditorWidgets.WrappedText(status);
         EditorWidgets.EndPanel();
 
         void Edit(Func<SceneBakeSettings, SceneBakeSettings> apply, bool merge = true) =>

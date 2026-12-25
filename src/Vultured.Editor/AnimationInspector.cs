@@ -228,7 +228,7 @@ internal sealed partial class EditorApp
             if ((uint)selected < (uint)keys.Length)
             {
                 var key = keys[selected];
-                ImGui.Text($"{key.Time:0.000}   {key.Value:0.000}");
+                ImGui.TextUnformatted($"{key.Time:0.000}   {key.Value:0.000}");
                 var interpolation = key.Interpolation;
                 var tangents = key.Tangents;
                 var incoming = key.InTangent;

@@ -100,7 +100,7 @@ internal sealed partial class EditorApp
         if (EditorWidgets.BeginDialog("Missing assets", 460))
         {
             if (_missingAssets is { Length: > 0 } items)
-                foreach (var item in items) ImGui.TextWrapped($"{item.Document} → {item.Reference}");
+                foreach (var item in items) EditorWidgets.WrappedText($"{item.Document} → {item.Reference}");
             else ImGui.TextUnformatted("All saved asset references resolve.");
             if (EditorWidgets.Dialog("Close") || ImGui.IsKeyPressed(ImGuiKey.Escape)) ImGui.CloseCurrentPopup();
             ImGui.EndPopup();
@@ -198,7 +198,7 @@ internal sealed partial class EditorApp
     private void DrawAssetImport()
     {
         if (!EditorWidgets.BeginDialog("Import file", 480)) return;
-        ImGui.TextWrapped($"Import into {ProjectFolder(_assetFolder)}");
+        EditorWidgets.WrappedText($"Import into {ProjectFolder(_assetFolder)}");
         if (ImGui.IsWindowAppearing()) ImGui.SetKeyboardFocusHere();
         ImGui.SetNextItemWidth(-1);
         var enter = EditorWidgets.InputTextWithHint("##importFile", "Paste a file path", ref _assetFile, 1024, ImGuiInputTextFlags.EnterReturnsTrue);

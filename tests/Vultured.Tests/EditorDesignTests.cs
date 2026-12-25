@@ -29,6 +29,27 @@ public class EditorDesignTests
         Assert.True(violations.Length == 0, string.Join(Environment.NewLine, violations));
     }
 
+    /// <summary>ImGui reads these texts as printf formats, so a % in a name or a translation crashes the editor. Only a plain literal is safe.</summary>
+    [Fact]
+    public void Text_from_a_project_never_reaches_ImGui_as_a_format()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(root.FullName, "Vultured.slnx"))) root = root.Parent!;
+        const string literal = @"""(?:[^""\\%]|\\.)*""";
+        const string safe = $@"{literal}(?:\s*\+\s*{literal})*\s*\)";
+        var formatted = new Regex($@"\bImGui\.(?:TextColored\((?![^""]*?,\s*{safe})|(?:Text|TextWrapped|TextDisabled|BulletText|SetTooltip|SetItemTooltip)\((?!\s*{safe}))");
+        Assert.Matches(formatted, "ImGui.TextWrapped($\"{language}: {shown}\");");
+        Assert.Matches(formatted, "ImGui.TextColored(Muted, \"Half of \" + name);");
+        Assert.Matches(formatted, "ImGui.SetItemTooltip(\"100% of it.\");");
+        Assert.DoesNotMatch(formatted, "ImGui.TextColored(Muted, \"Live\");");
+        var violations = Directory.EnumerateFiles(Path.Combine(root.FullName, "src", "Vultured.Editor"), "*.cs").SelectMany(path =>
+        {
+            var source = File.ReadAllText(path);
+            return formatted.Matches(source).Select(match => $"{Path.GetFileName(path)}:{source.AsSpan(0, match.Index).Count('\n') + 1}");
+        }).ToArray();
+        Assert.True(violations.Length == 0, "Use EditorWidgets.WrappedText, ColoredText or SetItemTooltip." + Environment.NewLine + string.Join(Environment.NewLine, violations));
+    }
+
     [Fact]
     public void Large_thumbnail_grids_share_samples_and_keep_indices_inside_each_draw_command()
     {

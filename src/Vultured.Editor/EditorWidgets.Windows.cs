@@ -74,6 +74,12 @@ internal static partial class EditorWidgets
         ImGui.EndTooltip();
     }
 
+    /// <summary>A tooltip of the last item, shown once the pointer rests on it. ImGui.SetItemTooltip would read a % in the text as a format.</summary>
+    internal static void SetItemTooltip(string text)
+    {
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.ForTooltip)) SetTooltip(text);
+    }
+
     private static bool MenuShadow(bool open)
     {
         if (open) DrawShadow(4, 14, .47f, ImGui.GetStyle().PopupRounding);

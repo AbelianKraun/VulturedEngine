@@ -216,7 +216,7 @@ internal sealed partial class EditorApp
         var errors = document.Problems.Count(problem => problem.Level == LogLevel.Error);
         if (errors == 0) return;
         ImGui.SameLine();
-        ImGui.TextColored(EditorPalette.Red, errors == 1 ? "1 error" : $"{errors} errors");
+        EditorWidgets.ColoredText(EditorPalette.Red, errors == 1 ? "1 error" : $"{errors} errors");
     }
 
     private void DrawDialogueText(DialogueDocument document)
@@ -235,7 +235,7 @@ internal sealed partial class EditorApp
         foreach (var problem in document.Problems.Where(problem => problem.Line >= from && problem.Line < to))
         {
             ImGui.PushStyleColor(ImGuiCol.Text, problem.Level switch { LogLevel.Error => EditorPalette.Red, LogLevel.Warning => EditorPalette.Warning, _ => EditorPalette.Muted });
-            ImGui.TextWrapped(problem.ToString());
+            EditorWidgets.WrappedText(problem.ToString());
             ImGui.PopStyleColor();
         }
     }

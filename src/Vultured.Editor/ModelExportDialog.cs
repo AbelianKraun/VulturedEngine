@@ -94,7 +94,7 @@ internal sealed partial class EditorApp
         if (EditorWidgets.CancelDialog()) ImGui.CloseCurrentPopup();
         ImGui.EndPopup();
 
-        static void Label(string text) => ImGui.TextColored(EditorPalette.Muted, text);
+        static void Label(string text) => EditorWidgets.ColoredText(EditorPalette.Muted, text);
     }
 
     /// <summary>Exports a copy of what is on screen, saved or not, while the editor stays usable.</summary>
