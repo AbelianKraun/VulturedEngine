@@ -197,10 +197,50 @@ public sealed class StoryEditingTests : IDisposable
         Assert.Contains(DialogueEditing.RemoveNode(talk, 1).Check(), problem => problem.Message.Contains("'pay'"));
 
         var places = DialogueEditing.Places(talk);
+        // A node that gets a place leaves the others where they were shown.
+        Assert.Equal([.. places, new Vector2(10, 20)], DialogueEditing.Places(DialogueAsset.Parse(added.ToText())));
+        Assert.All(DialogueEditing.AddNode(talk, out _).Nodes, node => Assert.Null(node.Position));
         Assert.True(places[1].X > places[0].X + DialogueEditing.NodeWidth);
         var moved = DialogueEditing.Move(talk, 1, new(500, 300));
         Assert.Equal([places[0], new Vector2(500, 300)], DialogueAsset.Parse(moved.ToText()).Nodes.Select(node => node.Position!.Value));
         Assert.Equal("pay", DialogueEditing.MakeFirst(talk, 1).Nodes[0].Name);
+    }
+
+    [Fact]
+    public void A_name_that_cannot_be_taken_says_why()
+    {
+        var talk = DialogueEditing.AddVariable(DialogueEditing.AddSpeaker(new DialogueAsset(), " guard "), "coins");
+        Assert.Equal(("guard", "coins"), (talk.Speakers[0].Id, talk.Variables[0].Name));
+        Assert.Equal("'Night guard' cannot name a speaker: use letters, digits, _ and dots.", Assert.Throws<ArgumentException>(() => DialogueEditing.AddSpeaker(talk, "Night guard")).Message);
+        Assert.Contains("already", Assert.Throws<ArgumentException>(() => DialogueEditing.AddSpeaker(talk, "guard")).Message);
+        Assert.Contains("already", Assert.Throws<ArgumentException>(() => DialogueEditing.AddVariable(talk, "coins")).Message);
+        Assert.Throws<ArgumentException>(() => DialogueEditing.Name("", "an event"));
+    }
+
+    [Fact]
+    public void A_step_changes_by_the_name_of_its_node()
+    {
+        var talk = DialogueAsset.Parse(Talk, "talk");
+        var changed = DialogueEditing.ChangeStep(talk, "start", 0, step => step with { If = "coins > 3" });
+        Assert.Equal("coins > 3", changed.Nodes[0].Steps[0].If);
+        Assert.Same(talk, DialogueEditing.ChangeStep(talk, "gone", 0, _ => throw new InvalidOperationException()));
+        Assert.Same(talk, DialogueEditing.ChangeStep(talk, "start", 99, _ => throw new InvalidOperationException()));
+    }
+
+    [Fact]
+    public void One_of_something_is_counted_in_the_singular()
+    {
+        Assert.Equal("1 node, 1 line or choice, 1 speaker.", StoryEditing.Counts(DialogueAsset.Parse("speaker guard \"Guard\"\n:: start\nguard: Halt.", "talk")));
+        Assert.Equal("0 nodes, 0 lines and choices, 0 speakers.", StoryEditing.Counts(new DialogueAsset()));
+    }
+
+    [Fact]
+    public void Only_boxes_in_the_view_are_drawn()
+    {
+        Vector2 scroll = new(-100, 0), view = new(400, 300);
+        Assert.True(DialogueEditing.InView(scroll, view, new(50, 50), new(150, 90)));
+        Assert.False(DialogueEditing.InView(scroll, view, new(0, 50), new(90, 90)));
+        Assert.False(DialogueEditing.InView(scroll, view, new(200, 310), new(300, 350)));
     }
 
     [Fact]

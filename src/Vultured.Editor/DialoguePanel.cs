@@ -116,6 +116,9 @@ internal sealed partial class EditorApp
     private (int Node, int Step)? _dialogueLink;
     /// <summary>The node of the talk that the graph was last scrolled to.</summary>
     private string? _dialogueSaid;
+    /// <summary>What the graph draws of a dialogue, worked out when the dialogue or the size of the text changes. Labels are cut to fit when they are first seen.</summary>
+    private sealed record DialogueDrawing(DialogueAsset Dialogue, float FontSize, Vector2[] Places, Dictionary<string, int> Index, bool[] Wrong, string?[] Names, string?[][] Labels);
+    private DialogueDrawing? _dialogueDrawing;
 
     /// <summary>Opens the window on a dialogue, at the node with <paramref name="line"/> of the file.</summary>
     private void OpenDialogue(string key, int line = 0)
@@ -253,15 +256,15 @@ internal sealed partial class EditorApp
     {
         var dialogue = document.Dialogue;
         var (canvas, font, unit) = (_dialogueCanvas, ImGui.GetFont(), 0f);
-        var places = DialogueEditing.Places(dialogue);
+        var drawing = DrawingOf(document);
+        Vector2[] places = [.. drawing.Places];
         canvas.Begin(Palette, places);
         var hovered = canvas.Hovered;
         var pressed = hovered && ImGui.IsMouseClicked(ImGuiMouseButton.Left);
         if (_showDialogueNode && _dialogueNode < places.Length) canvas.Scroll = Vector2.Min(Vector2.Zero, new Vector2(60, 40) - places[_dialogueNode]);
         _showDialogueNode = false;
         if (_dialogueMove is { } dragged && dragged.Node < places.Length) places[dragged.Node] = canvas.Pointer - dragged.Offset;
-        var index = new Dictionary<string, int>(StringComparer.Ordinal);
-        for (var i = 0; i < places.Length; i++) index.TryAdd(dialogue.Nodes[i].Name, i);
+        var index = drawing.Index;
         var editable = document.Editable;
         if (talk?.NodeName != _dialogueSaid)
         {
@@ -280,7 +283,8 @@ internal sealed partial class EditorApp
         var draw = canvas.BeginDraw();
         unit = canvas.Unit;
         for (var i = 0; i < places.Length; i++) DrawLinks(i);
-        for (var i = 0; i < places.Length; i++) DrawNode(i);
+        for (var i = 0; i < places.Length; i++)
+            if (DialogueEditing.InView(canvas.Scroll, canvas.View, places[i] - new Vector2(8), places[i] + new Vector2(DialogueEditing.NodeWidth, DialogueEditing.HeightOf(dialogue.Nodes[i])) + new Vector2(8))) DrawNode(i);
 
         if (pressed && over is { } hit)
         {
@@ -315,7 +319,9 @@ internal sealed partial class EditorApp
         }
         (_dialogueMove, _dialogueLink) = (null, null);
 
-        Vector2 Port(int node, int step) => canvas.OnScreen(places[node] + new Vector2(DialogueEditing.NodeWidth, DialogueEditing.HeaderHeight + DialogueEditing.NodePadding + (step + 0.5f) * DialogueEditing.RowHeight));
+        Vector2 PortAt(int node, int step) => places[node] + new Vector2(DialogueEditing.NodeWidth, DialogueEditing.HeaderHeight + DialogueEditing.NodePadding + (step + 0.5f) * DialogueEditing.RowHeight);
+
+        Vector2 Port(int node, int step) => canvas.OnScreen(PortAt(node, step));
 
         bool Said(int node, DialogueStep step) => talk is not null && talk.NodeName == dialogue.Nodes[node].Name
             && (talk.State == ConversationState.Choosing ? talk.Choices.Any(choice => choice.Source.Line == step.Line) : talk.Line?.Source.Line == step.Line);
@@ -327,8 +333,11 @@ internal sealed partial class EditorApp
             {
                 var target = steps[row] switch { DialogueChoice choice => choice.Target, DialogueJump jump => jump.Target, _ => null };
                 if (target is null || target == DialogueAsset.End) continue;
+                var (start, end) = (PortAt(node, row), index.TryGetValue(target, out var to) ? places[to] + new Vector2(0, DialogueEditing.HeaderHeight / 2) : PortAt(node, row) + new Vector2(200, 0));
+                var reach = new Vector2(MathF.Max(40, MathF.Abs(end.X - start.X) / 2), 8);
+                if (!DialogueEditing.InView(canvas.Scroll, canvas.View, Vector2.Min(start, end) - reach, Vector2.Max(start, end) + reach)) continue;
                 var from = Port(node, row);
-                if (!index.TryGetValue(target, out var to))
+                if (!index.ContainsKey(target))
                 {
                     var far = from + new Vector2(26 * unit, 0);
                     draw.AddLine(from, far, ImGui.GetColorU32(EditorPalette.Red), 2 * unit);
@@ -348,13 +357,11 @@ internal sealed partial class EditorApp
             var node = dialogue.Nodes[number];
             var from = canvas.OnScreen(places[number]);
             var to = from + new Vector2(DialogueEditing.NodeWidth, DialogueEditing.HeightOf(node)) * unit;
-            var next = number + 1 < dialogue.Nodes.Count ? dialogue.Nodes[number + 1].Line : int.MaxValue;
-            var wrong = document.Problems.Any(problem => problem.Level == LogLevel.Error && problem.Line >= node.Line && problem.Line < next);
             var here = talk is not null && talk.NodeName == node.Name;
             draw.AddRectFilled(from, to, ImGui.GetColorU32(EditorPalette.Color(Palette.Card)), 4 * unit);
             draw.AddRectFilled(from, new(to.X, from.Y + DialogueEditing.HeaderHeight * unit), ImGui.GetColorU32(EditorPalette.Color(here || number == 0 ? Palette.Selected : Palette.Hover)), 4 * unit, ImDrawFlags.RoundCornersTop);
             var text = ImGui.GetColorU32(ImGuiCol.Text);
-            draw.AddText(font, canvas.FontSize, from + new Vector2(8 * unit, (DialogueEditing.HeaderHeight * unit - canvas.FontSize) / 2), text, EditorWidgets.FitLabel(node.Name, (DialogueEditing.NodeWidth - 16) * Scale));
+            draw.AddText(font, canvas.FontSize, from + new Vector2(8 * unit, (DialogueEditing.HeaderHeight * unit - canvas.FontSize) / 2), text, drawing.Names[number] ??= EditorWidgets.FitLabel(node.Name, (DialogueEditing.NodeWidth - 16) * Scale));
             for (var row = 0; row < node.Steps.Count; row++)
             {
                 var step = node.Steps[row];
@@ -367,7 +374,7 @@ internal sealed partial class EditorApp
                     _ => ImGui.GetColorU32(Muted),
                 };
                 draw.AddText(font, canvas.FontSize, new(from.X + 8 * unit, top + (DialogueEditing.RowHeight * unit - canvas.FontSize) / 2), color,
-                    EditorWidgets.FitLabel(DialogueEditing.Describe(dialogue, step), (DialogueEditing.NodeWidth - 24) * Scale));
+                    drawing.Labels[number][row] ??= EditorWidgets.FitLabel(DialogueEditing.Describe(dialogue, step), (DialogueEditing.NodeWidth - 24) * Scale));
                 if (step is DialogueChoice or DialogueJump)
                 {
                     var target = step is DialogueChoice choice ? choice.Target : ((DialogueJump)step).Target;
@@ -376,8 +383,20 @@ internal sealed partial class EditorApp
                     else draw.AddCircleFilled(Port(number, row), 4 * unit, ImGui.GetColorU32(index.ContainsKey(target) ? Accent : EditorPalette.Red));
                 }
             }
-            draw.AddRect(from, to, ImGui.GetColorU32(wrong ? EditorPalette.Red : here || number == _dialogueNode ? Accent : EditorPalette.Color(Palette.Border)), 4 * unit, ImDrawFlags.None, (here ? 2.5f : 1) * unit);
+            draw.AddRect(from, to, ImGui.GetColorU32(drawing.Wrong[number] ? EditorPalette.Red : here || number == _dialogueNode ? Accent : EditorPalette.Color(Palette.Border)), 4 * unit, ImDrawFlags.None, (here ? 2.5f : 1) * unit);
         }
+    }
+
+    private DialogueDrawing DrawingOf(DialogueDocument document)
+    {
+        var (dialogue, size) = (document.Dialogue, ImGui.GetFontSize());
+        if (_dialogueDrawing is { } known && ReferenceEquals(known.Dialogue, dialogue) && known.FontSize == size) return known;
+        var nodes = dialogue.Nodes;
+        var index = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < nodes.Count; i++) index.TryAdd(nodes[i].Name, i);
+        int[] errors = [.. document.Problems.Where(problem => problem.Level == LogLevel.Error).Select(problem => problem.Line)];
+        bool[] wrong = [.. nodes.Select((node, i) => errors.Any(line => line >= node.Line && (i + 1 == nodes.Count || line < nodes[i + 1].Line)))];
+        return _dialogueDrawing = new(dialogue, size, DialogueEditing.Places(dialogue), index, wrong, new string?[nodes.Count], [.. nodes.Select(node => new string?[node.Steps.Count])]);
     }
 
     private void DrawDialogueDetails(DialogueDocument document)
@@ -424,7 +443,7 @@ internal sealed partial class EditorApp
                 ImGui.PopID();
                 var line = steps[index].Line;
                 DrawDialogueProblems(document, line, line + 1);
-                if (EditorWidgets.IconButton(EditorIcon.ArrowUp, "Move up", index > 0)) (steps[index - 1], steps[index]) = (steps[index], steps[index - 1]);
+                if (EditorWidgets.IconButton(EditorIcon.ChevronUp, "Move up", index > 0)) (steps[index - 1], steps[index]) = (steps[index], steps[index - 1]);
                 ImGui.SameLine();
                 if (EditorWidgets.IconButton(EditorIcon.ChevronDown, "Move down", index < steps.Count - 1)) (steps[index + 1], steps[index]) = (steps[index], steps[index + 1]);
                 ImGui.SameLine();
@@ -535,7 +554,7 @@ internal sealed partial class EditorApp
                 var (name, color) = (speakers[index].Name, speakers[index].Color);
                 if (EditorWidgets.InputText(speakers[index].Id, ref name, 128)) speakers[index] = speakers[index] with { Name = name };
                 if (EditorWidgets.ColorEdit3("Color", ref color)) speakers[index] = speakers[index] with { Color = Vector3.Clamp(color, Vector3.Zero, Vector3.One) };
-                if (EditorWidgets.Action("Remove speaker")) speakers.RemoveAt(index);
+                if (EditorWidgets.Action("Remove speaker", EditorTone.Danger)) speakers.RemoveAt(index);
                 ImGui.PopID();
             }
             _textField.Field("Add speaker", "", typed => Try(() => document.Set(DialogueEditing.AddSpeaker(document.Dialogue, typed))));
@@ -554,7 +573,7 @@ internal sealed partial class EditorApp
                 var value = DialogueExpression.Parse(typed).Evaluate(_ => false);
                 document.Set(document.Dialogue with { Variables = [.. document.Dialogue.Variables.Select(each => each.Name == name ? each with { Value = value } : each)] });
             }));
-            if (EditorWidgets.Action("Remove variable")) variables.RemoveAt(index);
+            if (EditorWidgets.Action("Remove variable", EditorTone.Danger)) variables.RemoveAt(index);
             ImGui.PopID();
         }
         _textField.Field("Add variable", "", typed => Try(() => document.Set(DialogueEditing.AddVariable(document.Dialogue, typed))));

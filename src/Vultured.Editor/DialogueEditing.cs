@@ -31,6 +31,10 @@ internal static class DialogueEditing
         return from.X >= 0 && from.Y >= 0 && to.X <= view.X && to.Y <= view.Y ? scroll : (view - size) / 2 - place;
     }
 
+    /// <summary>Whether a box from <paramref name="low"/> to <paramref name="high"/> can be seen.</summary>
+    public static bool InView(Vector2 scroll, Vector2 view, Vector2 low, Vector2 high) =>
+        high.X + scroll.X >= 0 && high.Y + scroll.Y >= 0 && low.X + scroll.X <= view.X && low.Y + scroll.Y <= view.Y;
+
     /// <summary>
     /// Where each node stands. Nodes without a place of their own go in columns by the number of links from the first one,
     /// below those that have one.
@@ -99,6 +103,8 @@ internal static class DialogueEditing
     public static DialogueAsset AddNode(DialogueAsset dialogue, out string name, Vector2? place = null)
     {
         name = FreeName(dialogue, dialogue.Nodes.Count == 0 ? "start" : "node");
+        // Beside a node with a place, those without one would move below it. So they stay where they are shown.
+        if (place is not null && Places(dialogue) is var places) dialogue = dialogue with { Nodes = [.. dialogue.Nodes.Select((each, index) => each with { Position = places[index] })] };
         return dialogue with { Nodes = [.. dialogue.Nodes, new(name, []) { Position = place }] };
     }
 
