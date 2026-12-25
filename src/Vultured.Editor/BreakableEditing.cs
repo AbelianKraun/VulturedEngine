@@ -10,9 +10,9 @@ internal static class BreakableEditing
 {
     /// <summary>Cuts the mesh of a node and saves the pieces, beside its model unless <paramref name="key"/> says otherwise.</summary>
     /// <remarks>Another mesh, or an object of another size, gets a file of its own, so that the pieces of the first one stay.</remarks>
-    /// <returns>Also whether the pieces are others than those the node had, so that a number means another piece.</returns>
+    /// <returns>Also whether the pieces are others than those the node had, and than those the file had, so that a number means another piece.</returns>
     /// <exception cref="ArgumentException">The node draws no mesh, or its mesh cannot be cut with these settings.</exception>
-    public static (string Key, FractureData Data, bool NewCut) Fracture(Node node, ProjectAssets assets, FractureSettings settings, string? key)
+    public static (string Key, FractureData Data, bool NewCut, bool FileCut) Fracture(Node node, ProjectAssets assets, FractureSettings settings, string? key)
     {
         if (node.Components?.MeshRenderer?.Mesh is not { } name || new SceneRays(assets).MeshFor(node) is not { } mesh)
             throw new ArgumentException($"'{node.Name}' has no Mesh Renderer with a mesh to cut into pieces.");
@@ -26,9 +26,12 @@ internal static class BreakableEditing
         }
         // Read before the file is written over.
         var former = node.Components.Breakable?.Fracture is { } shown && ProjectAssets.IsFracture(shown) ? Saved(shown) : null;
+        var written = Saved(key);
         var data = FractureData.Create(mesh, settings, name);
         assets.WriteFracture(key, data, overwrite: true);
-        return (key, data, former is null || !former.Pieces.Select(static piece => piece.Center).SequenceEqual(data.Pieces.Select(static piece => piece.Center)));
+        return (key, data, former is null || Recut(former), written is not null && Recut(written));
+
+        bool Recut(FractureData before) => !before.Pieces.Select(static piece => piece.Center).SequenceEqual(data.Pieces.Select(static piece => piece.Center));
 
         bool Differs(Vector3 size) => Vector3.Distance(size, settings.Scale!.Value) > 0.01f * size.Length();
 
@@ -45,6 +48,23 @@ internal static class BreakableEditing
     {
         settings ??= new();
         return newCut ? (settings with { Fracture = key, Anchors = [] }, settings.Anchors.Length) : (settings with { Fracture = key }, 0);
+    }
+
+    /// <summary>The other nodes of a scene with anchors by number in the pieces of a file, which mean others after a new cut.</summary>
+    public static Node[] AnchoredIn(Scene scene, string key, Node except) =>
+        [.. SceneEditing.Traverse(scene.Root).Where(node => node != except && node.Components?.Breakable is { Anchors.Length: > 0 } settings && settings.Fracture == key)];
+
+    /// <summary>Clears the anchors by number of nodes, and returns how many there were.</summary>
+    public static int ClearAnchors(IEnumerable<Node> nodes)
+    {
+        var cleared = 0;
+        foreach (var node in nodes)
+        {
+            var settings = node.Components!.Breakable!;
+            cleared += settings.Anchors.Length;
+            node.Components = node.Components with { Breakable = settings with { Anchors = [] } };
+        }
+        return cleared;
     }
 
     /// <summary>The nearest piece a ray hits, with each piece moved out by <paramref name="explode"/>.</summary>
@@ -78,7 +98,7 @@ internal sealed partial class EditorTools
 {
     private Operation[] BreakableTools() =>
     [
-        Change("mesh_fracture", "Cut the mesh of a node into Voronoi pieces, save them as a .fracture asset beside its model and give the node a Breakable component with them. A cut that gives other pieces clears the anchors by number.", (scene, a) =>
+        Change("mesh_fracture", "Cut the mesh of a node into Voronoi pieces, save them as a .fracture asset beside its model and give the node a Breakable component with them. A cut that gives other pieces clears the anchors by number, also those of other nodes of the scene that use the same pieces.", (scene, a) =>
         {
             var node = SceneEditing.Find(scene, a.Id("nodeId"));
             var settings = new FractureSettings();
@@ -87,9 +107,10 @@ internal sealed partial class EditorTools
                 Pieces = a.Index("pieces") ?? settings.Pieces, Seed = a.Index("seed") ?? settings.Seed,
                 Chunks = a.Index("chunks") ?? settings.Chunks, InteriorTiling = a.Number("interiorTiling") ?? settings.InteriorTiling,
             };
-            var (key, data, newCut) = BreakableEditing.Fracture(node, Assets, settings, a.TextOrNull("asset"));
+            var (key, data, newCut, fileCut) = BreakableEditing.Fracture(node, Assets, settings, a.TextOrNull("asset"));
             var (breakable, cleared) = BreakableEditing.Assign(node.Components!.Breakable, key, newCut);
             node.Components = node.Components with { Breakable = breakable };
+            if (fileCut) cleared += BreakableEditing.ClearAnchors(BreakableEditing.AnchoredIn(scene, key, node));
             return new { nodeId = node.Id, breakable, anchorsCleared = cleared, fracture = BreakableEditing.Describe(key, data) };
         }, [NodeId(), new Parameter("pieces", "integer", "How many pieces, 2 to 512. Default 24.", false), new Parameter("seed", "integer", "Another number cuts other pieces. Default 1.", false),
             new Parameter("chunks", "integer", "Groups of pieces that break off together; 0 for none.", false),
@@ -251,10 +272,15 @@ internal sealed partial class EditorApp
         {
             string key;
             FractureData made;
-            bool newCut;
-            using (_project.Lock()) (key, made, newCut) = BreakableEditing.Fracture(node, _assets, next, null);
+            bool newCut, fileCut;
+            using (_project.Lock()) (key, made, newCut, fileCut) = BreakableEditing.Fracture(node, _assets, next, null);
             var (assigned, cleared) = BreakableEditing.Assign(breakable, key, newCut);
-            MutateNode($"Fracture {node.Name}", node, () => node.Components = node.Components! with { Breakable = assigned });
+            Node[] others = fileCut ? BreakableEditing.AnchoredIn(_editScene, key, node) : [];
+            Mutate($"Fracture {node.Name}", () =>
+            {
+                node.Components = node.Components! with { Breakable = assigned };
+                cleared += BreakableEditing.ClearAnchors(others);
+            }, nodes: [node, .. others]);
             RefreshLists();
             _showPieces = true;
             Report($"{made.Pieces.Count} pieces in {key}{(cleared > 0 ? $". Cleared {cleared} painted anchors, because the pieces are new" : "")}");

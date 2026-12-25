@@ -75,6 +75,21 @@ public sealed class BreakableEditingTests : IDisposable
     }
 
     [Fact]
+    public async Task A_new_cut_clears_the_anchors_of_every_node_that_uses_the_pieces()
+    {
+        await Call("mesh_fracture", new { scene = "Main", nodeId = _wall, pieces = 20, seed = 3 });
+        var twin = new Node("Twin") { Components = new() { MeshRenderer = new() { Mesh = "builtin:Cube" }, Breakable = Saved() with { Anchors = [1, 4, 5], AnchorSides = AnchorSides.Bottom } } };
+        _project.Edit("Main", null, scene => scene.Root.Add(twin).Id);
+        BreakableSettings Twin() => SceneEditing.Find(_project.Load("Main").Scene, twin.Id).Components!.Breakable!;
+
+        await Call("mesh_fracture", new { scene = "Main", nodeId = _wall, pieces = 20, seed = 3, interiorTiling = 2 });
+        Assert.Equal([1, 4, 5], Twin().Anchors);
+        var cut = await Call("mesh_fracture", new { scene = "Main", nodeId = _wall, pieces = 20, seed = 4 });
+        Assert.Equal((0, AnchorSides.Bottom), (Twin().Anchors.Length, Twin().AnchorSides));
+        Assert.Equal(3, cut.GetProperty("changed").GetProperty("anchorsCleared").GetInt32());
+    }
+
+    [Fact]
     public async Task Another_mesh_does_not_write_over_the_pieces_of_the_first()
     {
         await Call("mesh_fracture", new { scene = "Main", nodeId = _wall, pieces = 6 });
