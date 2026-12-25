@@ -49,6 +49,48 @@ public sealed class BuildReportTests
     }
 
     [Fact]
+    public void The_build_dialog_keeps_the_scenes_that_start_beside_the_first()
+    {
+        Assert.Equal(["Props"], BuildChoices.Additive(["Main", "Props", "Level2"], ["Props", "Main", "Gone"]));
+        Assert.Equal("Level1", BuildChoices.Startup(["Intro", "Level1", "Level2"], new HashSet<string> { "Level1", "Level2" }, "Main"));
+        Assert.Equal("Main", BuildChoices.Startup(null, new HashSet<string> { "Main" }, "Main"));
+        Assert.Equal("", BuildChoices.Startup(["Intro"], new HashSet<string>(), "Main"));
+    }
+
+    [Theory]
+    [InlineData(0, 0.05f, 0.5f)]
+    [InlineData(0.5f, 0.45f, 0)]
+    [InlineData(2, 0.3f, 0.5f)]
+    [InlineData(0.5f, 0.55f, 0.55f)]
+    [InlineData(1, -3, 0)]
+    [InlineData(1, 20, 8)]
+    public void A_pixel_ratio_limit_goes_past_the_values_that_cannot_be_saved(float before, float edited, float expected)
+    {
+        var ratio = BuildChoices.PixelRatio(before, edited);
+        Assert.Equal(expected, ratio);
+        new WebSettings { MaxPixelRatio = ratio }.Validate();
+    }
+
+    [Fact]
+    public void What_an_export_would_refuse_is_known_before_it_starts()
+    {
+        var path = Directory.CreateTempSubdirectory("vultured-build-options-").FullName;
+        try
+        {
+            var project = new Workspace(path);
+            project.Initialize("Game", demo: false);
+            BuildExport.CheckOptions(project, new());
+            Assert.Contains("1.0.0", Assert.Throws<ArgumentException>(() => BuildExport.CheckOptions(project, new(Version: "1"))).Message);
+            Assert.Contains("bundle", Assert.Throws<ArgumentException>(() => BuildExport.CheckOptions(project, new(BundleId: "game"))).Message);
+            Assert.ThrowsAny<IOException>(() => BuildExport.CheckOptions(project, new(Icon: "gone.png")));
+            Assert.ThrowsAny<IOException>(() => BuildExport.CheckOptions(project, new(Splash: "gone.png")));
+            // A page of the browser has neither, unless it installs.
+            BuildExport.CheckOptions(project, new(Icon: "gone.png", Splash: "gone.png", Runtime: PlayerPublish.WebRid));
+        }
+        finally { Directory.Delete(path, recursive: true); }
+    }
+
+    [Fact]
     public async Task CliChecksOnlyIncludedSavedScenesWithoutExporting()
     {
         var root = Directory.CreateTempSubdirectory();

@@ -12,8 +12,7 @@ internal sealed partial class EditorApp
         var (ratio, orientation, fullscreen, installable) = (web.MaxPixelRatio, web.Orientation, web.FullscreenOnTap, web.Installable);
         var (use, mobileRatio, quality) = (web.Mobile.Use, web.Mobile.MaxPixelRatio, web.Mobile.Quality);
         EditorWidgets.Section(EditorIcon.Settings, "Phones and sharp screens");
-        EditorWidgets.DragFloat("Pixel ratio limit", ref ratio, 0.05f, 0, 8);
-        ImGui.SetItemTooltip("The most pixels drawn to a CSS pixel. 0 draws all the screen has.");
+        PixelRatio("Pixel ratio limit", ref ratio);
         EnumCombo("Orientation", ref orientation);
         ImGui.SetItemTooltip("Held while the game is in fullscreen or installed, where the browser allows it.");
         EditorWidgets.CheckProperty("Fullscreen on first tap", ref fullscreen);
@@ -21,7 +20,7 @@ internal sealed partial class EditorApp
         ImGui.SetItemTooltip("Auto uses it on phones and tablets. ?mobile in the address turns it on anywhere for a test.");
         if (use != MobilePresetUse.Never)
         {
-            EditorWidgets.DragFloat("Mobile pixel ratio limit", ref mobileRatio, 0.05f, 0, 8);
+            PixelRatio("Mobile pixel ratio limit", ref mobileRatio);
             EditorWidgets.TextProperty("Mobile quality", ref quality, 64, width: 156);
             ImGui.SetItemTooltip("The quality tier a new player starts with, such as Low.");
         }
@@ -33,6 +32,13 @@ internal sealed partial class EditorApp
             MaxPixelRatio = ratio, Orientation = orientation, FullscreenOnTap = fullscreen, Installable = installable,
             Mobile = new(use, mobileRatio, quality),
         };
+
+        static void PixelRatio(string label, ref float ratio)
+        {
+            var edited = ratio;
+            if (EditorWidgets.DragFloat(label, ref edited, 0.05f, 0, WebSettings.MaximumRatio)) ratio = BuildChoices.PixelRatio(ratio, edited);
+            ImGui.SetItemTooltip("The most pixels drawn to a CSS pixel, from 0.5 to 8. 0 draws all the screen has.");
+        }
     }
 
     /// <summary>The web settings to save, or null when they are the defaults.</summary>

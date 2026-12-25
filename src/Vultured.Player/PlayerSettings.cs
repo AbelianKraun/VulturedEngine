@@ -47,6 +47,9 @@ internal sealed record WebSettings(float MaxPixelRatio = 2, ScreenOrientation Or
 {
     public MobilePreset Mobile { get; init; } = new();
 
+    /// <summary>The range of a pixel ratio limit other than 0.</summary>
+    internal const float MinimumRatio = 0.5f, MaximumRatio = 8;
+
     /// <exception cref="ArgumentException">A value is out of its range.</exception>
     public void Validate()
     {
@@ -59,7 +62,7 @@ internal sealed record WebSettings(float MaxPixelRatio = 2, ScreenOrientation Or
 
         static void CheckRatio(float limit)
         {
-            if (!(limit is 0 or >= 0.5f and <= 8)) throw new ArgumentException("A pixel ratio limit goes from 0.5 to 8, or is 0 for none.");
+            if (!(limit is 0 or >= MinimumRatio and <= MaximumRatio)) throw new ArgumentException("A pixel ratio limit goes from 0.5 to 8, or is 0 for none.");
         }
     }
 
