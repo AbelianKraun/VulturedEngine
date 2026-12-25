@@ -119,7 +119,7 @@ internal sealed partial class EditorApp
     /// <summary>The bone whose body has the handles.</summary>
     private string? _ragdollBone;
     /// <summary>The .ragdoll file being edited. Nothing reaches it before Save.</summary>
-    private (string Key, DateTime Written, RagdollProfile Saved, RagdollProfile Draft)? _ragdollDraft;
+    private (string Key, DateTime Written, RagdollProfile Saved, RagdollProfile Draft, bool Changed)? _ragdollDraft;
     private (string Key, DateTime Written)? _brokenRagdoll;
     /// <summary>What the wizard has for a model: the bones to use and the weight to reach.</summary>
     private (string Model, Dictionary<RagdollPart, string> Bones, float Mass)? _ragdollWizard;
@@ -134,7 +134,7 @@ internal sealed partial class EditorApp
         try
         {
             var saved = _assets.ReadRagdoll(key);
-            _ragdollDraft = (key, written, saved, saved);
+            _ragdollDraft = (key, written, saved, saved, false);
             return saved;
         }
         catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or KeyNotFoundException)
@@ -147,7 +147,7 @@ internal sealed partial class EditorApp
 
     private void SetRagdollDraft(RagdollProfile profile)
     {
-        if (_ragdollDraft is { } open) _ragdollDraft = open with { Draft = profile };
+        if (_ragdollDraft is { } open) _ragdollDraft = open with { Draft = profile, Changed = profile.ToJson() != open.Saved.ToJson() };
     }
 
     /// <summary>The fields of the Ragdoll component that need more than the general code. False leaves the field to it.</summary>
@@ -271,7 +271,7 @@ internal sealed partial class EditorApp
         try { next.Validate(); }
         catch (ArgumentException error) { problem = error.Message; }
         if (problem is not null) EditorWidgets.ErrorText(problem);
-        var changed = next.ToJson() != open.Saved.ToJson();
+        var changed = _ragdollDraft.Value.Changed;
         ImGui.BeginDisabled(problem is not null || !changed);
         if (EditorWidgets.Action("Save ragdoll", EditorTone.Primary)) Try(() =>
         {

@@ -205,6 +205,8 @@ internal sealed partial class EditorApp
         /// <summary>The model whose bones it names, or null while it names none that can be read.</summary>
         public ImportedModel? Model { get; init; }
         public string[] Problems { get; init; } = [];
+        /// <summary>Whether the draft differs from the file.</summary>
+        public bool Changed { get; init; }
         public (HumanoidBone Part, float Degrees)[] Pose { get; init; } = [];
     }
 
@@ -270,7 +272,7 @@ internal sealed partial class EditorApp
         var complete = model is not null && draft.Draft.Bones.All(bone => model.Nodes.Count(node => node.Name == bone.Bone) == 1);
         return draft with
         {
-            Model = model, Problems = [.. problems],
+            Model = model, Problems = [.. problems], Changed = draft.Draft.ToJson() != draft.Saved.ToJson(),
             Pose = complete ? [.. draft.Draft.CheckPose(model!).Select(static limb => (limb.Key, limb.Value))] : [],
         };
     }
@@ -330,7 +332,7 @@ internal sealed partial class EditorApp
         ImGui.SetItemTooltip("Shared clips bring the feet where those of the source are, by the length of the legs. Off, the legs only turn as those of the source do.");
         if (!ReferenceEquals(next, open.Draft)) _avatarDraft = open = Measure(open with { Draft = next });
 
-        var changed = next.ToJson() != open.Saved.ToJson();
+        var changed = open.Changed;
         var valid = true;
         try { next.Validate(); }
         catch (ArgumentException) { valid = false; }
@@ -406,7 +408,7 @@ internal sealed partial class EditorApp
         if (EditorWidgets.Action(_avatarPlaying ? "Pause" : "Play")) _avatarPlaying = !_avatarPlaying;
         if (_avatarPlaying && length > 0) _avatarTime = (_avatarTime + Time.Delta) % length;
         if (EditorWidgets.SliderFloat("Time (s)", ref _avatarTime, 0, length)) _avatarPlaying = false;
-        ImGui.BeginDisabled(open.Draft.ToJson() != open.Saved.ToJson() || model.Avatar is null);
+        ImGui.BeginDisabled(open.Changed || model.Avatar is null);
         if (EditorWidgets.Action("Bake for this model")) Try(() =>
         {
             string baked;
