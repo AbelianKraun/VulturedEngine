@@ -393,6 +393,10 @@ Animators that nobody sees skip their pose, and `Culling`, `UpdateRates`, `HoldP
 
 `App.Hitboxes` and the **Hitboxes** component run the desktop's code and need no physics engine: the same shot at the same pose hits the same bone, see [Hitboxes](HITBOXES.md). `App.Physics.Raycast` still tells whether a wall stands before the character.
 
+### Humanoid characters
+
+Shared clips, avatars, `App.AnimationLibrary` and `HumanoidClip` run the desktop's code, see [Humanoid characters](HUMANOID.md). An export ships the models whose clips are named.
+
 ### Ragdolls
 
 Characters with a **Ragdoll** component stay animated, because the browser simulates no 3D bodies: `Fall`, `Hit` and `GetUp` return false and `Available` is false. Making and reading ragdolls works, see [Ragdolls](RAGDOLLS.md#in-the-browser).
@@ -400,6 +404,10 @@ Characters with a **Ragdoll** component stay animated, because the browser simul
 ### Dialogue, subtitles and cutscenes
 
 `App.Dialogue`, `App.Subtitles`, `App.Cutscenes` and their components work as in [Dialogue, subtitles and cutscenes](DIALOGUE.md).
+
+### State machines and behaviour trees
+
+The **State machine** and **Behaviour tree** components, `App.GetStateMachine`, `App.GetBehaviourTree` and the tasks and conditions of the project work as in [State machines and behaviour trees](LOGIC_GRAPHS.md). The export finds the classes with `[LogicNode]` by itself.
 
 ### Virtual cameras and camera shake
 

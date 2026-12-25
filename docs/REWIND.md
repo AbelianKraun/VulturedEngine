@@ -76,6 +76,7 @@ While the past is shown the player cannot advance a dialogue or choose an answer
 | Sounds and music | Play on | Play on |
 | Painted and dynamic textures, terrain layers and holes | Keep what was painted or cut | Keep what was painted or cut |
 | Cutscenes | Stand still | Go on from the present |
+| [State machines and behaviour trees](LOGIC_GRAPHS.md) | Stand still | Go on from the present |
 | Tweens a script started, ECS entities | Stand still | Go on from the present |
 | Nodes that were destroyed | Stay away | Do not come back |
 | `App.Time.Total` | Stands still | Goes on, it never runs back |
@@ -111,7 +112,7 @@ A replay does not give `IRecordable` behaviours their state, and leaves the terr
 
 ## Save a recording
 
-- `App.SaveClip(recording, "Clips/crash.glb")` writes a model with one clip that has the name of the file. It is an asset like any other model: place it, and play the clip with an [Animator](ANIMATION.md) or in a cutscene. Bones that animators moved are part of the clip, and so is the fall of a character with a Ragdoll component. A **Humanoid ragdoll** becomes a model of its own, so capture it alone. To use the clip in an [animator controller](ANIMATOR_CONTROLLER.md), give the controller to the saved model: the engine does not move clips from one model to another. Keys that a straight line between their neighbours gives to within 0.5 mm and 0.05 degrees are left out.
+- `App.SaveClip(recording, "Clips/crash.glb")` writes a model with one clip that has the name of the file. It is an asset like any other model: place it, and play the clip with an [Animator](ANIMATION.md) or in a cutscene. Bones that animators moved are part of the clip, and so is the fall of a character with a Ragdoll component. A **Humanoid ragdoll** becomes a model of its own, so capture it alone. To use the clip in an [animator controller](ANIMATOR_CONTROLLER.md), give the controller to the saved model. When the model is a person, any other can play the clip as `Clips/crash.glb#crash`, see [Humanoid characters](HUMANOID.md). Keys that a straight line between their neighbours gives to within 0.5 mm and 0.05 degrees are left out.
 - `App.SaveReplay(recording, "Replays/lap.replay")` writes a replay file. `App.LoadReplay` reads it, and `App.Replay` plays it on the nodes with the same IDs or on `Source`. Name the file in a string literal of a script, so that an export packs it.
 - `recording.ToSequence()` gives a timeline for `Scene.Timeline`.
 

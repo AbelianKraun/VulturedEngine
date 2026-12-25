@@ -675,6 +675,7 @@ The console keeps the last 1000 messages.
 | Layer names, tags and collision matrix | **Project** and the node inspector | `project_layers_set`, `node_labels_set` |
 | PhysX bodies, colliders, joints and controllers | **Physics body**, **Physics joint**, **Character controller** | `component_set` with `body`, `joint`, `character` |
 | Characters that fall, get up and flinch, see [Ragdolls](RAGDOLLS.md) | **Object → Add component → Ragdoll**, **Create a ragdoll** | `ragdoll_bones`, `ragdoll_create`, `ragdoll_read`, `ragdoll_set`; `component_set` with `characterRagdoll` |
+| Clips that play on any humanoid character, see [Humanoid characters](HUMANOID.md) | **Create avatar** in the inspector of a model, the inspector of a `.avatar`, **Clip** of an Animator | `avatar_create`, `avatar_read`, `avatar_set`, `animation_library`, `animation_bake`; `component_set` with `animator.clip` |
 | Bodies of several shapes, and meshes split into convex hulls, see [Compound colliders](COLLIDERS.md) | **Colliders**, **Fit to mesh** | `component_set` with `colliders`; `collider_list`, `collider_fit`, `collider_split` |
 | Bodies, joints and a platformer character in 2D, see [2D physics](PHYSICS_2D.md) | **Rigid body 2D**, **Joint 2D**, **Character 2D**, **Scene → 2D physics** | `component_set` with `rigidBody2D`, `joint2D`, `character2D`; `physics_2d_set` |
 | Objects that break into pieces, see [Breakable objects](BREAKABLES.md) | **Object → Add component → Breakable**, **Fracture mesh**, **Scene → Debris** | `mesh_fracture`, `fracture_info`, `debris_budget_set`; `component_set` with `breakable` |
@@ -696,6 +697,7 @@ The console keeps the last 1000 messages.
 | Heightmap, terrain with up to 16 layers, holes, sculpting, LOD, grass and vegetation, see [Terrain layers, holes and sculpting](TERRAIN.md) | **Scene → Terrain** | `terrain_set`, `terrain_paint`, `terrain_hole`, `terrain_layers`, `terrain_layer_add`, `terrain_layer_replace`, `terrain_layer_move`, `terrain_layer_remove`, `terrain_sculpt`, `terrain_heights_get`, `terrain_heights_set`, `terrain_heights_reset`, `terrain_resize`, `terrain_heightmap_export`, `terrain_sample`, `asset_import_heightmap` |
 | Splines, extrusion, deformation and paths for nodes or cameras | **Spline path**, **Spline follower** | `component_set` with `path` or `follower`, `spline_sample` |
 | Virtual cameras, blends and camera shake, see [Virtual cameras](CAMERAS.md) | **Virtual camera**, **Camera shake source**, **Scene → Cameras** | `component_set` with `virtualCamera` or `cameraShakeSource`, `cameras_set` |
+| What characters and machines decide, live in Play too, see [State machines and behaviour trees](LOGIC_GRAPHS.md) | **View → Logic graph**, **Object → Add component → State machine** or **Behaviour tree** | `logic_nodes`, `logic_graph_read`, `logic_graph_set`, `component_set` with `stateMachine` or `behaviourTree` |
 | Conversations, subtitles and cutscenes, see [Dialogue, subtitles and cutscenes](DIALOGUE.md) | **View → Dialogue**, **Object → Add component → Dialogue**, **Subtitles** or **Cutscene** | `dialogue_read`, `dialogue_set`, `dialogue_keys`, `subtitles_read`, `component_set` with `dialogue`, `subtitles` or `cutscene` |
 | Photo mode for the player, see [Photo mode, pictures and clips](PHOTO_MODE.md) | **Object → Add component → Photo mode** | `component_set` with `photoMode` |
 | Looking back at the game, going on from an earlier moment, and saving movement as a clip, see [Rewind](REWIND.md) | The circle in the toolbar during Play | |
@@ -922,6 +924,10 @@ From a script, `App.AddBehaviour<Pinwheel>(node, wheel => wheel.Speed = 200)` se
 ### Dialogue, subtitles and cutscenes
 
 `App.Dialogue` holds conversations from `.dialogue` files, `App.Subtitles` shows text in time with sounds and `App.Cutscenes` plays a list of steps and fades the picture. See [Dialogue, subtitles and cutscenes](DIALOGUE.md).
+
+### State machines and behaviour trees
+
+`App.GetStateMachine(node)` and `App.GetBehaviourTree(node)` drive the logic graph of a node: start and stop it, send it events, and read and write its blackboard. `App.RegisterGraph` takes one built in code. See [State machines and behaviour trees](LOGIC_GRAPHS.md).
 
 ### Save games and player settings
 
