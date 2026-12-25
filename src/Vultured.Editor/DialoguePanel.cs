@@ -15,7 +15,7 @@ internal sealed class DialogueDocument
     private readonly ProjectAssets _assets;
     private readonly List<string> _undo = [], _redo = [];
     private readonly OpenFile _file;
-    private bool _unsaved, _gesture;
+    private bool _gesture;
 
     public DialogueDocument(ProjectAssets assets, string key)
     {
@@ -24,6 +24,8 @@ internal sealed class DialogueDocument
     }
 
     public string Key { get; }
+    /// <summary>Whether a change is not in the file yet.</summary>
+    public bool Unsaved { get; private set; }
     public string Text { get; private set; }
     public DialogueAsset Dialogue { get; private set; }
     /// <summary>What is wrong, by line. The first <see cref="Unread"/> are lines the graph cannot show.</summary>
@@ -49,7 +51,7 @@ internal sealed class DialogueDocument
         _gesture = held;
         _redo.Clear();
         Show(text);
-        _unsaved = true;
+        Unsaved = true;
     }
 
     public void Set(DialogueAsset dialogue, bool held = false) => Set(dialogue.ToText(), held);
@@ -63,7 +65,7 @@ internal sealed class DialogueDocument
         to.Add(Text);
         Show(from[^1]);
         from.RemoveAt(from.Count - 1);
-        _unsaved = true;
+        Unsaved = true;
         _gesture = false;
     }
 
@@ -81,11 +83,11 @@ internal sealed class DialogueDocument
     {
         if (held) return false;
         _gesture = false;
-        if (_unsaved)
+        if (Unsaved)
         {
             // When the file is held, the change waits for the next call.
             _assets.WriteDialogue(Key, Text, overwrite: true);
-            _unsaved = false;
+            Unsaved = false;
             _file.Written();
             return true;
         }
