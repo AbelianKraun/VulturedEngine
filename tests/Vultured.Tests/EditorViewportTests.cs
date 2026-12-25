@@ -167,6 +167,45 @@ public class EditorViewportTests
     }
 
     [Fact]
+    public void A_rolled_camera_is_leveled_unless_its_roll_is_asked_for()
+    {
+        var scene = new Scene();
+        var node = scene.Root.Add(new Node("Camera") { Components = new() { Camera = new() { Main = true } } });
+        node.Transform.Rotation = Camera.Orientation(0.6f, -0.4f) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.5f);
+        var game = scene.MainCamera;
+        var copy = new Camera();
+        Assert.True(MathF.Abs(game.Right.Y) > 0.1f);
+
+        SceneViewPose.Read(game, roll: true).Apply(copy);
+        Near(game.Forward, copy.Forward);
+        Near(game.Up, copy.Up);
+
+        SceneViewPose.Read(game).Apply(copy);
+        Near(game.Forward, copy.Forward);
+        Assert.Equal(0, copy.Right.Y, 6);
+
+        // Straight down, yaw and pitch cannot say which way is up.
+        SceneViewPose.Align(copy, Vector3.UnitY, Vector3.Zero);
+        copy.ViewBasis = (-Vector3.UnitY, Vector3.UnitX);
+        Assert.Equal(Vector3.UnitX, SceneViewPose.Read(copy).Up);
+    }
+
+    [Fact]
+    public void A_bookmark_from_before_the_up_direction_was_saved_still_opens_the_axis_view()
+    {
+        var camera = new Camera();
+        SceneViewPose.Align(camera, Vector3.UnitY, Vector3.Zero);
+        var saved = System.Text.Json.Nodes.JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(SceneViewPose.Read(camera), Workspace.Json))!.AsObject();
+        Assert.True(saved.Remove("up"));
+
+        var restored = new Camera();
+        System.Text.Json.JsonSerializer.Deserialize<SceneViewPose>(saved.ToJsonString(), Workspace.Json)!.Apply(restored);
+
+        Assert.Equal(-Vector3.UnitY, restored.Forward);
+        Near(-Vector3.UnitZ, restored.Up);
+    }
+
+    [Fact]
     public void Orthographic_tiles_and_shadow_slices_keep_the_same_width_at_every_depth()
     {
         var camera = new Camera { Projection = ProjectionMode.Orthographic, OrthographicSize = 10 };

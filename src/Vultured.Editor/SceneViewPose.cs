@@ -3,13 +3,20 @@ using System.Text.Json;
 
 namespace Vultured.Editor;
 
+/// <param name="Axis">Against the view direction, for a view that yaw and pitch do not describe: along an axis, or rolled.</param>
+/// <param name="Up">The up direction that goes with <paramref name="Axis"/>. Bookmarks from before it was saved are views along an axis, which <see cref="AxisUp"/> turns.</param>
 internal sealed record SceneViewPose(Vector3 Position, float Yaw, float Pitch,
-    ProjectionMode Projection, float OrthographicSize, float FieldOfView, float Near, float Far, Vector3? Axis)
+    ProjectionMode Projection, float OrthographicSize, float FieldOfView, float Near, float Far, Vector3? Axis, Vector3? Up = null)
 {
-    public static SceneViewPose Read(Camera camera) => new(camera.Position, camera.Yaw, camera.Pitch,
-        camera.Projection, camera.OrthographicSize, camera.FieldOfView, camera.Near, camera.Far, camera.ViewBasis is { } basis ? AxisOf(-basis.Forward) : null);
+    /// <param name="roll">Keeps the roll of the camera. Without it only a view along an axis is more than its yaw and pitch.</param>
+    public static SceneViewPose Read(Camera camera, bool roll = false)
+    {
+        var basis = camera.ViewBasis;
+        var axis = roll ? -basis?.Forward : basis is { } view ? AxisOf(-view.Forward) : null;
+        return new(camera.Position, camera.Yaw, camera.Pitch,
+            camera.Projection, camera.OrthographicSize, camera.FieldOfView, camera.Near, camera.Far, axis, axis is null ? null : basis?.Up);
+    }
 
-    /// <summary>The axis of an axis view. Any other view, such as one through a camera with some roll, is level from its yaw and pitch.</summary>
     private static Vector3? AxisOf(Vector3 direction)
     {
         var axis = new Vector3(MathF.Round(direction.X), MathF.Round(direction.Y), MathF.Round(direction.Z));
@@ -26,7 +33,7 @@ internal sealed record SceneViewPose(Vector3 Position, float Yaw, float Pitch,
         camera.FieldOfView = FieldOfView;
         camera.Near = Near;
         camera.Far = Far;
-        camera.ViewBasis = Axis is { } axis ? (-axis, AxisUp(axis)) : null;
+        camera.ViewBasis = Axis is { } axis ? (-axis, Up ?? AxisUp(axis)) : null;
     }
 
     public static void Align(Camera camera, Vector3 axis, Vector3 pivot)

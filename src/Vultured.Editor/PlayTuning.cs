@@ -269,7 +269,7 @@ internal sealed partial class EditorApp
             return;
         }
         var camera = new Camera { IgnoresParallax = true };
-        SceneViewPose.Read(Scene.MainCamera).Apply(camera);
+        SceneViewPose.Read(Scene.MainCamera, roll: true).Apply(camera);
         _freeCamera = camera;
         if (Input.Mice.Count == 0 || Input.Keyboards.Count == 0) return;
         _freeFly = new(camera, Input)
