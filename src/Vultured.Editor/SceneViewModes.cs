@@ -97,11 +97,13 @@ internal sealed partial class EditorApp
         if (_sceneViewState.DebugView == DebugView.Lit) return;
         var (_, _, label, legend) = DebugViewMenu.First(item => item.View == _sceneViewState.DebugView);
         var text = $"{label}: {legend}";
-        var size = ImGui.CalcTextSize(text) + new Vector2(20, 10) * Scale;
+        var room = max.X - min.X - 36 * Scale;
+        if (room < 60 * Scale) return;
+        var size = ImGui.CalcTextSize(text, room) + new Vector2(20, 10) * Scale;
         var corner = new Vector2(min.X + 8 * Scale, max.Y - 8 * Scale - size.Y);
         if (_previewCamera is not null && corner.X + size.X > _previewCorner.X) corner.Y = _previewCorner.Y - 8 * Scale - size.Y;
         draw.AddRectFilled(corner, corner + size, ImGui.GetColorU32(EditorPalette.Color(Palette.Card) with { W = 0.86f }), 6 * Scale);
-        draw.AddText(corner + new Vector2(10, 5) * Scale, ImGui.GetColorU32(ImGuiCol.Text), text);
+        draw.AddText(ImGui.GetFont(), ImGui.GetFontSize(), corner + new Vector2(10, 5) * Scale, ImGui.GetColorU32(ImGuiCol.Text), text, room);
     }
 
     /// <summary>

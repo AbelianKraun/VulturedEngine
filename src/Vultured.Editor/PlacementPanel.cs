@@ -132,15 +132,20 @@ internal sealed partial class EditorApp
     private void DrawDropStatus(Vector2 min, Vector2 size)
     {
         if (_drop is not { } drop) return;
-        ImGui.SetCursorScreenPos(min + new Vector2(size.X / 2 - 150 * Scale, size.Y - 48 * Scale));
-        if (ImGui.BeginChild("##drop", new Vector2(300, 40) * Scale, ImGuiChildFlags.Borders, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
+        // A narrow view has the buttons below the time, or below each other.
+        var width = MathF.Min(300 * Scale, size.X - 16 * Scale);
+        var rows = width >= 300 * Scale ? 1 : width >= 230 * Scale ? 2 : 3;
+        var row = ImGui.GetFrameHeightWithSpacing();
+        var height = 40 * Scale + (rows - 1) * row;
+        ImGui.SetCursorScreenPos(min + new Vector2((size.X - width) / 2, size.Y - 8 * Scale - height));
+        if (ImGui.BeginChild("##drop", new Vector2(MathF.Max(1, width), height), ImGuiChildFlags.Borders, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
         {
             ImGui.AlignTextToFramePadding();
             ImGui.TextUnformatted(FormattableString.Invariant($"{drop.Placement.Elapsed:0.0} / {_placeOptions.Seconds:0.#} s"));
-            ImGui.SameLine(120 * Scale);
+            if (rows == 1) ImGui.SameLine(120 * Scale);
             var typing = ImGui.GetIO().WantTextInput;
             var keep = EditorWidgets.Action("Keep (Enter)", EditorTone.Primary) || !typing && ImGui.IsKeyPressed(ImGuiKey.Enter, false);
-            ImGui.SameLine();
+            if (rows < 3) ImGui.SameLine();
             var cancel = EditorWidgets.Action("Cancel (Esc)") || !typing && ImGui.IsKeyPressed(ImGuiKey.Escape, false);
             if (cancel || keep) Try(() => FinishDrop(keep: !cancel));
         }
