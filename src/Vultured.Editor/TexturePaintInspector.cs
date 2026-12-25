@@ -31,6 +31,8 @@ internal sealed partial class EditorApp
     private Vector4 _textureColor = new(1, 0.3f, 0.1f, 1);
     private PaintBlendMode _textureBlend;
     private (Guid Node, Vector2 Uv, Vector2 Screen)? _textureSample;
+    /// <summary>The node of the stroke under way, which goes on when the pointer leaves the surface and comes back.</summary>
+    private Guid? _textureStroke;
 
     private void DrawTexturePaintControls(Node node)
     {
@@ -52,7 +54,7 @@ internal sealed partial class EditorApp
     private bool HandleTextureBrush(Node? selected, bool overView, Vector2 mouse, Vector2 size, Vector2 origin, ImDrawListPtr draw)
     {
         var held = ImGui.IsMouseDown(ImGuiMouseButton.Left);
-        if (!held) _textureSample = null;
+        if (!held) (_textureSample, _textureStroke) = (null, null);
         if (!Editing || !_texturePaintEnabled || !overView || selected?.Components?.Paint is null) return false;
         var ray = _viewCamera.ScreenPointToRay(mouse, size);
         if (!_editScene.Raycast(ray, out var hit, _viewCamera.Far) || hit.Node != selected || hit.Triangle < 0)
@@ -75,8 +77,9 @@ internal sealed partial class EditorApp
                 TexturePainting.Append(selected, new TextureStroke(from, uv, _textureRadius, _textureHardness, _textureOpacity,
                     _textureColor, _textureBlend, segment));
                 _graphics.ApplyTexturePaint(selected);
-            }, mergeUndo: continuing));
+            }, mergeUndo: _textureStroke == selected.Id));
             _textureSample = (selected.Id, uv, mouse);
+            _textureStroke = selected.Id;
         }
         return true;
     }
