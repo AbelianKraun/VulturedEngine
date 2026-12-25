@@ -128,11 +128,12 @@ internal static partial class EditorWidgets
         return changed;
     }
 
-    internal static bool DragFloat2(string label, ref Vector2 value, float speed, float min = 0, float max = 0)
+    internal static bool DragFloat2(string label, ref Vector2 value, float speed, float min = 0, float max = 0,
+        ImGuiSliderFlags flags = ImGuiSliderFlags.None)
     {
         var id = FieldId(label);
         ImGui.PushFont(EditorFonts.Mono);
-        var changed = ImGui.DragFloat2(id, ref value, speed, min, max);
+        var changed = ImGui.DragFloat2(id, ref value, speed, min, max, "%.3f", flags);
         ImGui.PopFont();
         OutlineActiveField();
         return changed;

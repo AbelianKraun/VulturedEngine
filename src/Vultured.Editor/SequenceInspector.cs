@@ -19,7 +19,7 @@ internal sealed partial class EditorApp
         EditorWidgets.CheckProperty("Play on start", ref autoplay);
         if (loop != sequence.Loop || autoplay != sequence.AutoPlay)
             Save(sequence with { Loop = loop, AutoPlay = autoplay });
-        EditorWidgets.DragFloat("Time (s)", ref _keyTime, 0.01f, 0, 86400);
+        EditorWidgets.DragFloat("Time (s)", ref _keyTime, 0.01f, 0, 86400, flags: ImGuiSliderFlags.AlwaysClamp);
         if (_selection.Active is { } id && EditorWidgets.Action("Key selected transform"))
         {
             var node = SceneEditing.Find(_editScene, id);
@@ -47,9 +47,9 @@ internal sealed partial class EditorApp
                 if (EditorWidgets.SelectionRow(name, _zoneScene == name)) _zoneScene = name;
             ImGui.EndCombo();
         }
-        EditorWidgets.DragFloat("Load within (m)", ref _streamRadius, 1, 1, 100000);
+        EditorWidgets.DragFloat("Load within (m)", ref _streamRadius, 1, 1, 100000, flags: ImGuiSliderFlags.AlwaysClamp);
         _retireRadius = Math.Max(_streamRadius, _retireRadius);
-        EditorWidgets.DragFloat("Unload beyond (m)", ref _retireRadius, 1, _streamRadius, 200000);
+        EditorWidgets.DragFloat("Unload beyond (m)", ref _retireRadius, 1, _streamRadius, 200000, flags: ImGuiSliderFlags.AlwaysClamp);
         if (_zoneScene.Length > 0 && EditorWidgets.Action("Add zone at viewport camera"))
         {
             var zone = new StreamingZone(_zoneScene, _viewCamera.Position, _streamRadius, _retireRadius);

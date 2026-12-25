@@ -28,6 +28,7 @@ internal static class ScenePresentationEditing
         InRange(value.GodRayStrength, "godRays", 0);
         InRange(value.LensFlareStrength, "lensFlare", 0);
         value.PostProcessing.Validate();
+        InRange(value.PointShadowBudget, "pointShadowBudget", 0, Renderer.MaxShadowedPointLights);
         InRange(value.SpotShadowBudget, "spotShadowBudget", 0, Renderer.MaxShadowedSpotLights);
         InRange(value.SpotShadowDistance, "spotShadowDistance", 0);
         InRange(value.LodBias, "lodBias", 0);

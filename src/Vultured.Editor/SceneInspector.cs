@@ -74,7 +74,7 @@ internal sealed partial class EditorApp
         if (Section(EditorIcon.Atom, "2D physics"))
         {
             var gravity = _editScene.Gravity2D;
-            DragEdit("2D gravity", EditorWidgets.DragFloat2("Gravity (m/s²)", ref gravity, 0.05f, -1000, 1000), () => _editScene.Gravity2D = gravity);
+            DragEdit("2D gravity", EditorWidgets.DragFloat2("Gravity (m/s²)", ref gravity, 0.05f, -1000, 1000, ImGuiSliderFlags.AlwaysClamp), () => _editScene.Gravity2D = gravity);
             ImGui.SetItemTooltip("Pulls Rigid body 2D and Character 2D objects. Set both to 0 for games seen from above.");
         }
         if (Section(EditorIcon.Image, "Reflection probes"))
@@ -288,12 +288,12 @@ internal sealed partial class EditorApp
         Number("Film grain", post.FilmGrain, (r, value) => r.PostProcessing.FilmGrain = value, 0, 1);
         EditorWidgets.Section(EditorIcon.Settings, "Point, spot and area shadows");
         var pointBudget = rendering.PointShadowBudget;
-        DragEdit("Point shadow budget", EditorWidgets.DragInt("Point shadow budget", ref pointBudget, 1, 0, Renderer.MaxShadowedPointLights),
-            () => _editScene.Rendering.PointShadowBudget = pointBudget);
+        DragEdit("Point shadow budget", EditorWidgets.DragInt("Point shadow budget", ref pointBudget, 1, 0, Renderer.MaxShadowedPointLights, flags: ImGuiSliderFlags.AlwaysClamp),
+            () => Apply(r => r.PointShadowBudget = pointBudget));
         Number("Point shadow distance (m)", rendering.PointShadowDistance, (r, value) => r.PointShadowDistance = value, 0, 1000);
         var spotBudget = rendering.SpotShadowBudget;
-        DragEdit("Spot shadow budget", EditorWidgets.DragInt("Spot and area shadow budget", ref spotBudget, 1, 0, Renderer.MaxShadowedSpotLights),
-            () => _editScene.Rendering.SpotShadowBudget = spotBudget);
+        DragEdit("Spot shadow budget", EditorWidgets.DragInt("Spot and area shadow budget", ref spotBudget, 1, 0, Renderer.MaxShadowedSpotLights, flags: ImGuiSliderFlags.AlwaysClamp),
+            () => Apply(r => r.SpotShadowBudget = spotBudget));
         Number("Spot and area shadow distance (m)", rendering.SpotShadowDistance, (r, value) => r.SpotShadowDistance = value, 0, 1000);
         if (EditorWidgets.BeginCombo("Soft shadow quality", rendering.SoftShadowQuality.ToString()))
         {
