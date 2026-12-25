@@ -205,6 +205,31 @@ public class EditorViewportTests
         Near(-Vector3.UnitZ, restored.Up);
     }
 
+    [Theory]
+    [InlineData("[null, nu")]
+    [InlineData("[null]")]
+    public void Saving_a_bookmark_replaces_a_damaged_file(string damaged)
+    {
+        var path = Directory.CreateTempSubdirectory("vultured-bookmarks-").FullName;
+        try
+        {
+            var project = new Workspace(path);
+            project.Initialize("Views", demo: false);
+            var file = Path.Combine(path, ".editor-views", "Main.json");
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, damaged);
+            Assert.ThrowsAny<Exception>(() => SceneViewBookmarks.Read(project, "Main"));
+
+            var bookmark = new SceneViewBookmark(SceneViewPose.Read(new Camera()), Vector3.One);
+            SceneViewBookmarks.Update(project, "Main", 2, bookmark);
+
+            var slots = SceneViewBookmarks.Read(project, "Main");
+            Assert.Equal(bookmark, slots[2]);
+            Assert.Single(slots, slot => slot is not null);
+        }
+        finally { Directory.Delete(path, recursive: true); }
+    }
+
     [Fact]
     public void Orthographic_tiles_and_shadow_slices_keep_the_same_width_at_every_depth()
     {

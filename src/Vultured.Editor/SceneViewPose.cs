@@ -75,7 +75,10 @@ internal static class SceneViewBookmarks
     public static SceneViewBookmark?[] Update(Workspace workspace, string scene, int slot, SceneViewBookmark? bookmark)
     {
         using var locked = workspace.Lock();
-        var slots = Read(workspace, scene);
+        SceneViewBookmark?[] slots;
+        try { slots = Read(workspace, scene); }
+        // Opening the scene reported it. Kept as it is, the file could never be written again.
+        catch (Exception error) when (error is JsonException or InvalidDataException) { slots = new SceneViewBookmark?[Slots]; }
         slots[slot] = bookmark;
         var path = PathFor(workspace, scene);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
