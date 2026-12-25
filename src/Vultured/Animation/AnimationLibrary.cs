@@ -15,6 +15,9 @@ public sealed class AnimationLibrary
 
     internal AnimationLibrary(Scene scene) => _scene = scene;
 
+    /// <summary>Grows when a name comes or goes, so that an animator asks again for a clip it could not get.</summary>
+    internal int Version { get; private set; }
+
     /// <summary>The names that <see cref="Register"/> gave.</summary>
     public IReadOnlyCollection<string> Names => _models.Keys;
 
@@ -85,6 +88,7 @@ public sealed class AnimationLibrary
 
     private void Forget(string name)
     {
+        Version++;
         foreach (var clip in _clips.Keys.Where(clip => Split(clip)?.Model == name).ToArray()) _clips.Remove(clip);
     }
 }

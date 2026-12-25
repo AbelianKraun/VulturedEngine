@@ -319,5 +319,5 @@ public sealed partial class Animator
     }
 
     private int RequireClip(string name) => FindClip(name) is >= 0 and var index ? index
-        : throw new ArgumentException($"The model has no clip '{name}'.", nameof(name));
+        : throw new ArgumentException($"The model has no clip '{name}'.{Refusal(name)}", nameof(name));
 }

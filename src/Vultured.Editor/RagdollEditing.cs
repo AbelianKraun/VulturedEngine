@@ -165,7 +165,7 @@ internal sealed partial class EditorApp
                 return true;
             case "faceUpClip" or "faceDownClip":
                 string? clip = settings[field]!.GetValue<string>() is { Length: > 0 } known ? known : null;
-                var clips = node.Components?.Animator?.Asset is not null && _graphics.InstanceFor(node)?.Data is { } model ? model.Animations.Select(static each => each.Name) : [];
+                string[] clips = node.Components?.Animator?.Asset is { } asset && _graphics.InstanceFor(node)?.Data is { } model ? [.. model.Animations.Select(static each => each.Name), .. SharedClips(asset, model)] : [];
                 if (NameCombo(field == "faceUpClip" ? "Get up from the back" : "Get up from the front", "Blend into the animation", ref clip, clips)) settings[field] = clip ?? "";
                 return true;
             default: return false;

@@ -22,6 +22,8 @@ public enum AssetKind
     Prefab,
     /// <summary>A <c>.statemachine</c> or <c>.behaviourtree</c> file.</summary>
     Graph,
+    /// <summary>A <c>.dialogue</c> file, for <c>App.Dialogue</c>.</summary>
+    Dialogue,
 }
 
 /// <summary>Limits a number in the inspector and draws it as a slider.</summary>

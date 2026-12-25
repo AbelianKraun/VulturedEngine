@@ -79,6 +79,8 @@ public sealed class ModelInstance
     /// <summary>What stands where a shared clip was, so that the others keep their index.</summary>
     internal static readonly AnimationClip Removed = new("", []);
     private readonly SortedDictionary<int, HumanoidClip> _shared = [];
+    // Blend spaces, controllers and recordings hold on to an index, so only a clip of the same name takes it again.
+    private readonly Dictionary<string, int> _vacant = new(StringComparer.Ordinal);
     private HumanoidAvatar? _avatar;
 
     /// <summary>The avatar that shared clips are made by. Null here leaves it to the names of the bones.</summary>
@@ -110,13 +112,12 @@ public sealed class ModelInstance
     internal int AddClip(string name, HumanoidClip clip)
     {
         var made = clip.For(Skeleton, Avatar, name);
-        var index = _clips.IndexOf(Removed);
-        if (index < 0)
+        if (_vacant.Remove(name, out var index)) _clips[index] = made;
+        else
         {
             index = _clips.Count;
             _clips.Add(made);
         }
-        else _clips[index] = made;
         _shared[index] = clip;
         return index;
     }
@@ -124,6 +125,7 @@ public sealed class ModelInstance
     internal bool RemoveClip(int index)
     {
         if (!_shared.Remove(index)) return false;
+        _vacant[_clips[index].Name] = index;
         _clips[index] = Removed;
         return true;
     }

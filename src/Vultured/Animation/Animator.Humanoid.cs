@@ -2,7 +2,9 @@ namespace Vultured;
 
 public sealed partial class Animator
 {
-    private readonly HashSet<string> _refused = new(StringComparer.Ordinal);
+    // The shared clips that cannot play, with the reason, as the library stood at its version.
+    private readonly Dictionary<string, string> _refused = new(StringComparer.Ordinal);
+    private int _refusedVersion;
 
     /// <summary>Where clips named <c>model#clip</c> come from, given by the scene that runs the animator.</summary>
     internal AnimationLibrary? Library { get; set; }
@@ -39,13 +41,15 @@ public sealed partial class Animator
         return Own(name) >= 0 ? throw new ArgumentException($"There is already a clip '{name}'.", nameof(name)) : Model.AddClip(name, clip);
     }
 
-    /// <summary>Removes a clip that <see cref="AddClip"/> or the animation library added. What was playing it is left with nothing.</summary>
+    /// <summary>Removes a clip that <see cref="AddClip"/> or the animation library added. What was playing it is left with nothing, and so is a
+    /// blend space or a state of a controller that names it, until a clip of the same name is added.</summary>
     /// <returns>False when there is no clip of the name, or it is one of the model's own.</returns>
     public bool RemoveClip(string name)
     {
         var index = Own(name);
         if (index < 0 || !Model.RemoveClip(index)) return false;
         foreach (var layer in _layers) layer.Forget(index);
+        if (index < _events.Count) _events[index] = default;
         Evaluate();
         return true;
     }
@@ -60,13 +64,19 @@ public sealed partial class Animator
         return -1;
     }
 
+    /// <summary>Why <see cref="FindClip"/> did not find a shared clip, to end a message with; empty for any other name.</summary>
+    internal string Refusal(string name) => _refused.TryGetValue(name, out var reason) ? $" {reason}" : "";
+
     private int Share(string name)
     {
-        if (Library is null || AnimationLibrary.Split(name) is null || _refused.Contains(name)) return -1;
+        if (Library is null || AnimationLibrary.Split(name) is null) return -1;
+        if (_refusedVersion != Library.Version) _refused.Clear();
+        _refusedVersion = Library.Version;
+        if (_refused.ContainsKey(name)) return -1;
         try { return Model.AddClip(name, Library.Get(name)); }
         catch (ArgumentException error)
         {
-            _refused.Add(name);
+            _refused[name] = error.Message;
             if (!Quiet) Log.Write(LogLevel.Warning, $"Animator on '{Model.Root.Name}' cannot play '{name}'. {error.Message}", new(LogTopic.Game, Model.Root));
             return -1;
         }

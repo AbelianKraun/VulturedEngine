@@ -16,7 +16,13 @@ internal static class BuildDependencies
 
             foreach (var fields in node.BehaviourFields?.Values.OfType<JsonObject>() ?? [])
                 foreach (var reference in fields.Select(entry => entry.Value).OfType<JsonObject>())
-                    if (reference.ContainsKey(ScriptValue.AssetKey)) Add((string)ScriptValue.Read(ScriptFieldKind.Asset, reference));
+                    if (reference.ContainsKey(ScriptValue.AssetKey))
+                    {
+                        var named = (string)ScriptValue.Read(ScriptFieldKind.Asset, reference);
+                        if (ProjectAssets.IsGraph(named)) assets.UnionWith(ForGraph(named, source));
+                        else if (ProjectAssets.IsDialogue(named)) assets.UnionWith(ForDialogue(named, source));
+                        else Add(named);
+                    }
 
             if (node.Prefab is { } link) prefabs.Add(link.Asset);
             var c = node.Components;
@@ -30,6 +36,7 @@ internal static class BuildDependencies
                 foreach (var clip in (animator.BlendSpaces ?? []).SelectMany(static space => space.Points).Select(static point => point.Clip)
                     .Concat((animator.Layers ?? []).Select(static layer => layer.Motion)).Append(animator.Clip)) assets.UnionWith(ForClip(clip));
             }
+            if (c?.CharacterRagdoll is { } falls) assets.UnionWith([.. ForClip(falls.FaceUpClip), .. ForClip(falls.FaceDownClip)]);
             // A name that a script registers is no file.
             foreach (var graph in new[] { c?.StateMachine?.Graph, c?.BehaviourTree?.Graph })
                 if (graph is not null && ProjectAssets.IsGraph(graph)) assets.UnionWith(ForGraph(graph, source));
@@ -190,6 +197,10 @@ internal static class BuildDependencies
                     foreach (var clip in ForClip(name).Where(clip => source.Has(clip.Key))) yield return clip;
             foreach (var asset in AssetsOf(read))
                 if (ProjectAssets.IsGraph(asset)) pending.Enqueue(asset);
+                else if (ProjectAssets.IsDialogue(asset))
+                {
+                    foreach (var part in ForDialogue(asset, source)) yield return part;
+                }
                 // The build finds prefabs with those of the scripts, and cooks them like scenes.
                 else if (!ProjectAssets.IsPrefab(asset)) yield return Reference(asset, BuildAssetKind.Native, source);
         }

@@ -134,7 +134,7 @@ public sealed partial class AnimatorLayer
     {
         var clip = _animator.FindClip(motion);
         var space = clip < 0 ? _animator.FindBlendSpace(motion) : null;
-        if (clip < 0 && space is null) throw new ArgumentException($"The model has no clip or blend space '{motion}'.", nameof(motion));
+        if (clip < 0 && space is null) throw new ArgumentException($"The model has no clip or blend space '{motion}'.{_animator.Refusal(motion)}", nameof(motion));
         Push(clip, space, fade, sync);
     }
 

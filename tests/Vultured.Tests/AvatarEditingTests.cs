@@ -120,6 +120,20 @@ public sealed class AvatarEditingTests : IDisposable
     }
 
     [Fact]
+    public async Task The_get_up_clips_and_the_tasks_of_a_graph_ship_and_follow_the_model_they_name()
+    {
+        await Call("component_set", new { scene = "Main", nodeId = _tall, component = "characterRagdoll", settings = new { faceUpClip = "Man.glb#Walk", faceDownClip = "Own" } });
+        Assert.Contains("Man.glb", BuildExport.Requested(_project, _assets, [_project.Load("Main")], [], []).Select(static asset => asset.Key));
+        var play = new GraphPart(typeof(PlayAnimation).FullName!) { Fields = new() { ["Motion"] = "Man.glb#Walk" } };
+        _assets.WriteGraph("Guard.behaviourtree", new BehaviourTreeGraph { Root = 1, Nodes = [new(1, TreeNodeKind.Task) { Task = play }] }, overwrite: false);
+        Directory.CreateDirectory(Path.Combine(_project.Assets, "Models"));
+        await Call("asset_move", new { asset = "Man.glb", destination = "Models/Man.glb" });
+        var ragdoll = SceneEditing.Find(_project.Load("Main").Scene, _tall).Components!.CharacterRagdoll!;
+        Assert.Equal(("Models/Man.glb#Walk", "Own"), (ragdoll.FaceUpClip, ragdoll.FaceDownClip));
+        Assert.Equal("Models/Man.glb#Walk", (string?)Assert.Single(new ProjectAssets(_project.Assets).ReadGraph("Guard.behaviourtree").Parts).Fields!["Motion"]);
+    }
+
+    [Fact]
     public async Task The_avatar_goes_with_the_model_into_a_build()
     {
         await Call("avatar_create", new { model = "Tall.glb" });

@@ -81,6 +81,7 @@ internal static class ScriptFieldEditing
         AssetKind.Model => assets.ListModels(),
         AssetKind.Prefab => assets.ListPrefabs(),
         AssetKind.Graph => assets.ListGraphs(),
+        AssetKind.Dialogue => assets.ListDialogues(),
         _ => assets.ListAudio(),
     };
 

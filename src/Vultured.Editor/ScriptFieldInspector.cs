@@ -195,6 +195,7 @@ internal sealed partial class EditorApp
                     AssetKind.Model => _models,
                     AssetKind.Prefab => _assetFiles.Where(ProjectAssets.IsPrefab),
                     AssetKind.Graph => _assetFiles.Where(ProjectAssets.IsGraph),
+                    AssetKind.Dialogue => _assetFiles.Where(ProjectAssets.IsDialogue),
                     _ => _audioClips,
                 };
                 if (!PickAsset(label, "None", ref key, choices)) return false;

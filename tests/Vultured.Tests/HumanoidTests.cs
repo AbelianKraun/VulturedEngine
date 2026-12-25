@@ -275,7 +275,7 @@ public sealed class HumanoidTests
     }
 
     [Fact]
-    public void A_removed_clip_stops_and_its_place_is_used_again()
+    public void A_removed_clip_stops_and_only_a_clip_of_its_name_takes_its_place()
     {
         var (animator, node) = Character(_lanky, ("walk", new(_mannequin, "Walk")), ("wave", new(_mannequin, "Wave")));
         animator.AddEvent("walk", 0.1f, "mark");
@@ -286,9 +286,41 @@ public sealed class HumanoidTests
         Assert.InRange(Vector3.Distance(Place(node, "foot_l"), new(0.1f, 0.08f, 0)), 0, 1e-3f);
         animator.Advance(0.1f);
         Assert.False(animator.RemoveClip("walk"));
-        Assert.Equal(0, animator.AddClip("travel", new(_mannequin, "Travel")));
-        Assert.Equal("step", Assert.Single(animator.Events(0)).Name);
+        Assert.Equal(2, animator.AddClip("travel", new(_mannequin, "Travel")));
+        Assert.Equal("step", Assert.Single(animator.Events(2)).Name);
         Assert.Throws<ArgumentException>(() => animator.AddClip("wave", new(_mannequin, "Wave")));
+        // The marker went with the clip it was added to.
+        Assert.Equal(0, animator.AddClip("walk", new(_mannequin, "Wave")));
+        Assert.Empty(animator.Events(0));
+    }
+
+    [Fact]
+    public void A_blend_space_and_a_controller_do_not_take_another_clip_in_the_place_of_a_removed_one()
+    {
+        var (animator, node) = Character(_lanky, ("walk", new(_mannequin, "Walk")), ("travel", new(_mannequin, "Travel")));
+        animator.AddBlendSpace(new() { Name = "Move", Points = [new() { Clip = "walk" }, new() { Clip = "travel", X = 1 }] });
+        animator.SetController(new AnimatorController { Base = new() { States = [new() { Name = "Go", Clip = "walk" }] } });
+        animator.RemoveClip("walk");
+        animator.AddClip("wave", new(_mannequin, "Wave"));
+        var rest = Way(node, "upperarm_r", "lowerarm_r");
+        Assert.NotEqual("wave", animator.Model.Clips[animator.FindBlendSpace("Move")!.ClipAt(0)].Name);
+        animator.Advance(0.5f);
+        Assert.InRange(Degrees(rest, Way(node, "upperarm_r", "lowerarm_r")), 0, 0.1f);
+        animator.AddClip("walk", new(_mannequin, "Walk"));
+        Assert.Equal("walk", animator.Model.Clips[animator.FindBlendSpace("Move")!.ClipAt(0)].Name);
+    }
+
+    [Fact]
+    public void A_clip_that_a_component_names_plays_once_a_script_registers_its_model()
+    {
+        using var scene = new TestScene(this);
+        var node = scene.Add(_lanky, new() { Asset = "lanky", Clip = "Moves#Walk" });
+        var animator = scene.App.GetAnimator(node)!;
+        Assert.Contains("There is no model 'Moves'", Assert.Throws<ArgumentException>(() => animator.Play("Moves#Walk")).Message);
+        scene.App.AnimationLibrary.Register("Moves", _mannequin);
+        animator.Play("Moves#Walk");
+        Assert.Equal("Moves#Walk", animator.Model.Clips[animator.ClipIndex].Name);
+        Assert.Contains("Nope", Assert.Throws<ArgumentException>(() => animator.Play("Moves#Nope")).Message);
     }
 
     [Fact]

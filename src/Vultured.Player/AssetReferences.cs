@@ -195,10 +195,10 @@ internal sealed partial class ProjectAssets
                     ("path", "module") or ("audio", "clip") or ("video", "file") or
                     ("particles" or "trail" or "layers", "texture") or
                     ("layers", "normalMap" or "roughnessMap" or "occlusionMap" or "heightMap") or ("decal" or "impactDecal", "albedoTexture" or "normalTexture") or
-                    ("sprite", "texture" or "normalMap" or "emissionMap") or ("light2D", "cookie") or ("tilemap", "tileset") or ("", "texture") or
+                    ("sprite", "texture" or "normalMap" or "emissionMap") or ("", "emissionMap") or ("spriteRig", "rig" or "texture") or ("light2D", "cookie") or ("tilemap", "tileset") or ("", "texture") or
                     ("projector" or "areaLight", "image") or ("widget", "image" or "skin") or ("spotLight", "cookie") or
                     ("postVolume" or "postProcessing", "lut") or ("photoMode", "logo") or
-                    ("paint", "source") or ("rendering", "skybox" or "skyboxKey") or ("landscape", "heightmap") or
+                    ("paint", "source") or ("rendering", "skybox" or "skyboxKey") or ("landscape", "heightmap") or ("stamp", "image") or
                     ("build", "icon" or "splash") or ("", "inputMap") => visit(key),
                     ("surface" or "", "shader") when IsShaderAsset(key) || key.StartsWith(GuidPrefix, StringComparison.Ordinal) => visit(key),
                     // The text values of a custom shader are its images.
@@ -214,8 +214,8 @@ internal sealed partial class ProjectAssets
                     // Anything else here is a name that a script registers.
                     ("breakable", "fracture") when IsFracture(key) || key.StartsWith(GuidPrefix, StringComparison.Ordinal) => visit(key),
                     // A clip of another character, by the model it is in.
-                    ("animator" or "points" or "states" or "steps", "clip") or ("layers", "motion") when AnimationLibrary.Split(key) is var (model, clip)
-                        && (IsModel(model) || model.StartsWith(GuidPrefix, StringComparison.Ordinal)) => $"{visit(model)}#{clip}",
+                    ("animator" or "points" or "states" or "steps", "clip") or ("layers", "motion") or ("characterRagdoll", "faceUpClip" or "faceDownClip")
+                        => VisitClip(key),
                     ("settings", "avatar") => visit(key),
                     ("", "model") when IsModel(key) || key.StartsWith(GuidPrefix, StringComparison.Ordinal) => visit(key),
                     ("characterRagdoll", "profile") when IsRagdoll(key) || key.StartsWith(GuidPrefix, StringComparison.Ordinal) => visit(key),
@@ -231,6 +231,9 @@ internal sealed partial class ProjectAssets
             }
         }
 
+        string VisitClip(string name) => AnimationLibrary.Split(name) is var (model, clip) && (IsModel(model) || model.StartsWith(GuidPrefix, StringComparison.Ordinal))
+            ? $"{visit(model)}#{clip}" : name;
+
         void WalkScriptFields(JsonObject? behaviours)
         {
             foreach (var fields in behaviours?.Select(entry => entry.Value).OfType<JsonObject>() ?? []) WalkFields(fields);
@@ -238,8 +241,15 @@ internal sealed partial class ProjectAssets
 
         void WalkFields(JsonObject fields)
         {
-            foreach (var reference in fields.Select(entry => entry.Value).OfType<JsonObject>())
+            foreach (var (field, content) in fields.ToArray())
             {
+                // A task that plays an animation names a clip of another character as text.
+                if (content is JsonValue text && text.TryGetValue<string>(out var clip))
+                {
+                    var moved = VisitClip(clip);
+                    if (moved != clip) { fields[field] = moved; changed = true; }
+                }
+                if (content is not JsonObject reference) continue;
                 if (reference[ScriptValue.AssetKey] is not JsonValue value || !value.TryGetValue<string>(out var key) || key.Length == 0) continue;
                 var updated = visit(key);
                 if (updated != key) { reference[ScriptValue.AssetKey] = updated; changed = true; }
