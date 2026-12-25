@@ -42,7 +42,10 @@ public sealed partial class SceneRuntime
         if (before?.Tween != after?.Tween) RefreshTween(node, after?.Tween);
         if (before?.Ragdoll != after?.Ragdoll) RefreshRagdoll(node, after?.Ragdoll);
         if (before?.Vehicle != after?.Vehicle) RefreshVehicle(node, after?.Vehicle);
-        if (before?.Animator != after?.Animator) RefreshAnimator(node, before?.Animator, after?.Animator);
+        // Another rig has other bones and clips, so its animator starts again.
+        var rigged = before?.SpriteRig?.Rig != after?.SpriteRig?.Rig || before?.SpriteRig is null != after?.SpriteRig is null;
+        if (rigged) _scene.PrepareSpriteRig(node);
+        if (rigged || before?.Animator != after?.Animator) RefreshAnimator(node, rigged ? null : before?.Animator, after?.Animator);
         if (before?.Cloth != after?.Cloth || before?.SoftBody != after?.SoftBody) RefreshDeformable(node);
         if (before?.Joint != after?.Joint) RefreshJoint(node, after?.Joint);
         RefreshVideo(node, before?.Video, after?.Video);
@@ -338,7 +341,7 @@ public sealed partial class SceneRuntime
             }
         }
         if (_animators.Remove(node)) node.CountEdit();
-        if (after?.Asset is { } model) AddAnimator(node, model, after);
+        if (after is not null) AddAnimator(node, after);
     }
 
     private void RefreshDeformable(Node node)

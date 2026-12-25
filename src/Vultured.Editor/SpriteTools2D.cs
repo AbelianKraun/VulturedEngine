@@ -49,7 +49,7 @@ internal sealed partial class EditorTools
         {
             Sort(scene);
             var nodes = SpriteOrder.Targets(SpriteTargets(scene, a));
-            if (nodes.Length == 0) throw new ArgumentException("None of the nodes has a Sprite.");
+            if (nodes.Length == 0) throw new ArgumentException("None of the nodes has a Sprite or a Sprite rig.");
             var layer = a.TextOrNull("sortingLayer");
             if (layer is not null && !scene.SortingLayers.Contains(layer)) throw new ArgumentException($"There is no sorting layer '{layer}'. Choose {string.Join(", ", scene.SortingLayers.Names)}.");
             var order = a.Index("orderInLayer");
@@ -59,7 +59,7 @@ internal sealed partial class EditorTools
             if (layer is not null || order is not null)
                 foreach (var node in nodes) SpriteOrder.Set(node, layer, (short?)order);
             if (move is { } to) SpriteOrder.Move(scene, nodes, to);
-            return nodes.Select(node => new { nodeId = node.Id, node.Components!.Sprite!.SortingLayer, node.Components.Sprite.OrderInLayer }).ToArray();
+            return nodes.Select(node => new { nodeId = node.Id, sortingLayer = SpriteOrder.Of(node).Layer, orderInLayer = SpriteOrder.Of(node).Order }).ToArray();
         }, [.. Targets, Value("move", $"{string.Join(", ", Enum.GetNames<SpriteOrderMove>())}: past the next sprite of the layer, or past all of them.", false),
             Value("sortingLayer", "One of the project's sorting layers.", false), new Parameter("orderInLayer", "integer", "Higher values are in front.", false)]),
         Change("sprite_rect", "Move, resize, rotate or re-pivot a sprite as the Rect tool of the 2D scene view does. Resizing changes the scale of a simple sprite and the size of a sliced or tiled one.", (scene, a) =>

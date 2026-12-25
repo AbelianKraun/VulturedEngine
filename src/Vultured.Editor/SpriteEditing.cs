@@ -6,7 +6,7 @@ namespace Vultured.Editor;
 /// <summary>A sprite, or a layer of a tilemap, where the scene draws it.</summary>
 /// <param name="LayerName">The sorting layer it draws with, which is Default for a name the project does not have.</param>
 /// <param name="Min">Lower left corner of a sprite in its node's plane.</param>
-/// <param name="Tiles">The tilemap layer, or null for a sprite.</param>
+/// <param name="Tiles">The tilemap layer, or null for a sprite or a sprite rig.</param>
 internal readonly record struct DrawnSprite(Node Node, int Layer, string LayerName, short Order, Vector2 Min, Vector2 Size, TilemapLayer? Tiles);
 
 /// <summary>What the editor and its tools know about the Sprite component: valid settings, the fields in use, the draw order and which sprite is under a ray.</summary>
@@ -58,6 +58,9 @@ internal static class SpriteEditing
             if (node.Components?.Sprite is { Enabled: true } sprite && Layer(sprite.SortingLayer) is var (layer, name) && skip?.Invoke(name) != true && rectangle(node) is var (min, size))
                 found.Add((new(node, layer, name, sprite.OrderInLayer, min, size, null),
                     SpriteBatcher.SortKey(layer, sprite.OrderInLayer, node.WorldMatrix.Translation, camera.Position, camera.Forward, scene.Rendering.SpriteSort)));
+            if (node.Components?.SpriteRig is { Enabled: true } rig && Layer(rig.SortingLayer) is var (place, called) && skip?.Invoke(called) != true)
+                found.Add((new(node, place, called, rig.OrderInLayer, default, default, null),
+                    SpriteBatcher.SortKey(place, rig.OrderInLayer, node.WorldMatrix.Translation, camera.Position, camera.Forward, scene.Rendering.SpriteSort)));
             if (node.Components?.Tilemap is { Enabled: true } map)
                 foreach (var tiles in map.Layers)
                     if (tiles is { Visible: true, Tint.W: > 0 } && Layer(tiles.SortingLayer) is var (index, title) && skip?.Invoke(title) != true)
@@ -111,6 +114,8 @@ internal static class SpriteEditing
         limit *= 1.0001f;
         if (item.Tiles is { } tiles)
             return TilemapEditing.CellAt(item.Node, item.Node.Components!.Tilemap!.CellSize, ray, limit) is { } cell && tiles.Tiles[cell] != 0;
+        // A rig is where its triangles are, as they were last drawn.
+        if (item.Node.Components?.Sprite is null && item.Node.Runtime.SpriteRig is { } rig) return rig.Pick(ray, limit) >= 0;
         if (!Matrix4x4.Invert(item.Node.WorldMatrix, out var inverse)) return false;
         var origin = Vector3.Transform(ray.Origin, inverse);
         var direction = Vector3.TransformNormal(ray.Direction, inverse);
@@ -137,9 +142,19 @@ internal enum SpriteOrderMove
 /// <summary>Changes the order of sprites within their sorting layers.</summary>
 internal static class SpriteOrder
 {
-    /// <summary>The nodes with a Sprite among <paramref name="nodes"/>; a node without one stands for the sprites below it.</summary>
+    /// <summary>The nodes with a Sprite or a Sprite rig among <paramref name="nodes"/>; a node without one stands for those below it.</summary>
     public static Node[] Targets(IEnumerable<Node> nodes) =>
-        nodes.SelectMany(node => node.Components?.Sprite is not null ? [node] : SceneEditing.Traverse(node).Where(each => each.Components?.Sprite is not null)).Distinct().ToArray();
+        nodes.SelectMany(node => Sorts(node) ? [node] : SceneEditing.Traverse(node).Where(Sorts)).Distinct().ToArray();
+
+    private static bool Sorts(Node node) => node.Components is { Sprite: not null } or { SpriteRig: not null };
+
+    /// <summary>The sorting layer and the order that a node with a Sprite or a Sprite rig draws with.</summary>
+    public static (string Layer, short Order) Of(Node node) => node.Components switch
+    {
+        { Sprite: { } sprite } => (sprite.SortingLayer, sprite.OrderInLayer),
+        { SpriteRig: { } rig } => (rig.SortingLayer, rig.OrderInLayer),
+        _ => throw new ArgumentException($"'{node.Name}' has no Sprite."),
+    };
 
     /// <summary>
     /// Moves the sprites past others of their sorting layer. Those of one layer move together and keep their order among
@@ -185,7 +200,11 @@ internal static class SpriteOrder
 
     public static void Set(Node node, string? layer, short? order)
     {
-        var sprite = node.Components!.Sprite!;
-        node.Components = node.Components with { Sprite = sprite with { SortingLayer = layer ?? sprite.SortingLayer, OrderInLayer = order ?? sprite.OrderInLayer } };
+        var components = node.Components!;
+        node.Components = components with
+        {
+            Sprite = components.Sprite is { } sprite ? sprite with { SortingLayer = layer ?? sprite.SortingLayer, OrderInLayer = order ?? sprite.OrderInLayer } : null,
+            SpriteRig = components.SpriteRig is { } rig ? rig with { SortingLayer = layer ?? rig.SortingLayer, OrderInLayer = order ?? rig.OrderInLayer } : null,
+        };
     }
 }

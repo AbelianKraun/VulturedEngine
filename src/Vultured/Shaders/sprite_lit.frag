@@ -14,12 +14,12 @@ layout(location = 0) out vec4 outColor;
 void main() {
     vec4 texel = sampleSprite(spriteTexture) * color;
     if (texel.a <= 0.0) discard;
-    vec3 T = normalize(axisX.xyz);
-    vec3 B = normalize(axisY.xyz);
+    vec3 T = normalize(axisX);
+    vec3 B = normalize(axisY);
     // Both faces show, so the normal turns to whoever looks. A mirrored sprite keeps its relief: T and B are mirrored with it.
     vec3 face = normalize(cross(T, B));
     if (dot(face, viewDirectionFrom(worldPosition)) < 0.0) face = -face;
-    vec2 slope = (sampleSprite(spriteNormals).xy * 2.0 - 1.0) * normalStrength;
+    vec2 slope = (sampleSprite(spriteNormals).xy * 2.0 - 1.0) * relief.x;
     vec3 N = normalize(T * slope.x + B * slope.y + face * sqrt(max(1.0 - dot(slope, slope), 0.01)));
     vec2 span = uvRect.zw - uvRect.xy;
     debugTexture(spriteTexture, dFdx(tile) * span, dFdy(tile) * span, worldPosition);

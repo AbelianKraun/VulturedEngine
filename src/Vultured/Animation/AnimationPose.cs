@@ -12,6 +12,10 @@ internal sealed class AnimationRig
     public readonly Vector3[] Scale;
     /// <summary>How many morph targets the mesh of each node has.</summary>
     public readonly int[] Morphs;
+    /// <summary>The bone of each part of a sprite rig. Empty for a model.</summary>
+    public readonly int[] PartBones = [];
+    /// <summary>Whether the bones turn about Z alone, in the plane of a sprite rig.</summary>
+    public bool Flat { get; }
     private readonly HashSet<int> _joints = [];
 
     public AnimationRig(ImportedModel model)
@@ -29,6 +33,9 @@ internal sealed class AnimationRig
             RootBone = joints.FirstOrDefault(joint => !Ancestors(joint).Any(joints.Contains), -1);
         }
         _joints = [.. model.Skins.SelectMany(skin => skin.Joints)];
+        if (model.SpriteRig is not { } sprites) return;
+        Flat = true;
+        PartBones = [.. sprites.Parts.Select(part => Find(part.Bone))];
     }
 
     /// <summary>A rig over scene nodes alone, whose transforms are the rest pose.</summary>
@@ -95,6 +102,14 @@ internal sealed class AnimationRig
 [Flags]
 internal enum PoseParts : byte { None = 0, Translation = 1, Rotation = 2, Scale = 4 }
 
+/// <summary>What the clips say about a part of a sprite rig. Without a say in either, the part keeps its own.</summary>
+internal struct PartPose
+{
+    public bool Swapped, Ordered;
+    public string? Sprite;
+    public int Order;
+}
+
 /// <summary>
 /// The local transform of every node of a model, reused from frame to frame. <see cref="Animated"/> marks the parts a clip
 /// wrote; the others hold the rest pose.
@@ -114,11 +129,14 @@ internal sealed class AnimationPose
     /// </summary>
     public readonly float[]?[] Morphs;
     public readonly float[] MorphUnder;
+    /// <summary>The parts of a sprite rig. Empty for a model.</summary>
+    public readonly PartPose[] Parts;
 
     public AnimationPose(AnimationRig rig)
     {
         Morphs = [.. rig.Morphs.Select(count => count > 0 ? new float[count] : null)];
         MorphUnder = new float[rig.Count];
+        Parts = rig.PartBones.Length == 0 ? [] : new PartPose[rig.PartBones.Length];
         _restTranslation = [.. rig.Translation];
         _restRotation = [.. rig.Rotation];
         _restScale = [.. rig.Scale];
@@ -137,6 +155,7 @@ internal sealed class AnimationPose
         Array.Clear(Animated);
         foreach (var weights in Morphs) weights?.AsSpan().Clear();
         Array.Fill(MorphUnder, 1);
+        Array.Clear(Parts);
     }
 
     /// <summary>Takes the values of another pose of the same rig. The rest pose stays this one's.</summary>
@@ -148,6 +167,7 @@ internal sealed class AnimationPose
         other.Animated.CopyTo(Animated, 0);
         for (var node = 0; node < Morphs.Length; node++) other.Morphs[node]?.CopyTo(Morphs[node]!, 0);
         other.MorphUnder.CopyTo(MorphUnder, 0);
+        other.Parts.CopyTo(Parts, 0);
     }
 
     /// <summary>Takes the values between two poses of the same rig, <paramref name="amount"/> of the way from one to the other.</summary>
@@ -164,6 +184,7 @@ internal sealed class AnimationPose
             MorphUnder[node] = float.Lerp(from.MorphUnder[node], to.MorphUnder[node], amount);
             for (var target = 0; target < weights.Length; target++) weights[target] = float.Lerp(from.Morphs[node]![target], to.Morphs[node]![target], amount);
         }
+        (amount < 0.5f ? from : to).Parts.CopyTo(Parts, 0);
     }
 
     /// <summary>Gives a node another rest transform than the rig's.</summary>
@@ -181,6 +202,11 @@ internal sealed class AnimationPose
         {
             var channel = channels[index];
             var node = channel.TargetNode;
+            if (channel.Path is AnimationPath.SpriteSwap or AnimationPath.DrawOrder)
+            {
+                SamplePart(channel, time);
+                continue;
+            }
             if ((uint)node >= (uint)Translation.Length || channel.Times.Length == 0) continue;
             switch (channel)
             {
@@ -203,6 +229,14 @@ internal sealed class AnimationPose
             }
         }
     }
+
+    private void SamplePart(AnimationChannel channel, float time)
+    {
+        if ((uint)channel.TargetNode >= (uint)Parts.Length || channel.Times.Length == 0) return;
+        ref var part = ref Parts[channel.TargetNode];
+        if (channel is SpriteSwapChannel swap) (part.Swapped, part.Sprite) = (true, swap.Sample(time));
+        else if (channel is DrawOrderChannel order) (part.Ordered, part.Order) = (true, order.Sample(time));
+    }
 }
 
 /// <summary>
@@ -222,6 +256,10 @@ internal sealed class PoseBlend(AnimationRig rig)
     private readonly float[] _rotationWeight = new float[rig.Count];
     private readonly float[] _scaleWeight = new float[rig.Count];
     private readonly float[] _morphWeight = new float[rig.Count];
+    private readonly int[] _partBones = rig.PartBones;
+    // What the clips say about the parts, how much of all clips has a say, and the largest single one, which decides.
+    private readonly PartPose[] _parts = new PartPose[rig.PartBones.Length];
+    private readonly (float Swap, float SwapTop, float Order, float OrderTop)[] _partWeights = new (float, float, float, float)[rig.PartBones.Length];
 
     public void Clear()
     {
@@ -229,6 +267,7 @@ internal sealed class PoseBlend(AnimationRig rig)
         Array.Clear(_rotationWeight);
         Array.Clear(_scaleWeight);
         Array.Clear(_morphWeight);
+        Array.Clear(_partWeights);
     }
 
     /// <summary>Adds <paramref name="clip"/> at <paramref name="time"/>, as its difference from <paramref name="reference"/> seconds when that is set.</summary>
@@ -239,6 +278,11 @@ internal sealed class PoseBlend(AnimationRig rig)
         {
             var channel = channels[index];
             var node = channel.TargetNode;
+            if (channel.Path is AnimationPath.SpriteSwap or AnimationPath.DrawOrder)
+            {
+                AddPart(channel, time, weight);
+                continue;
+            }
             if ((uint)node >= (uint)_count || channel.Times.Length == 0 || root is not null && node == root.Bone && channel is not VectorChannel { Path: AnimationPath.Scale })
                 continue;
             switch (channel)
@@ -300,6 +344,34 @@ internal sealed class PoseBlend(AnimationRig rig)
                     weights[target] = additive ? weights[target] + morphs[target] * shape : float.Lerp(weights[target], morphs[target], shape);
                 if (!additive) pose.MorphUnder[node] *= 1 - shape;
             }
+        }
+        for (var part = 0; part < _parts.Length; part++)
+        {
+            // Half way through a fade the new value takes over, from a clip or from the pose below.
+            var share = weight * (mask?[_partBones[part]] ?? 1);
+            ref var shown = ref pose.Parts[part];
+            if (share * _partWeights[part].Swap >= 0.5f) (shown.Swapped, shown.Sprite) = (true, _parts[part].Sprite);
+            if (share * _partWeights[part].Order >= 0.5f) (shown.Ordered, shown.Order) = (true, _parts[part].Order);
+        }
+    }
+
+    private void AddPart(AnimationChannel channel, float time, float weight)
+    {
+        if ((uint)channel.TargetNode >= (uint)_parts.Length || channel.Times.Length == 0) return;
+        ref var weights = ref _partWeights[channel.TargetNode];
+        if (channel is SpriteSwapChannel swap)
+        {
+            weights.Swap += weight;
+            if (weight <= weights.SwapTop) return;
+            weights.SwapTop = weight;
+            _parts[channel.TargetNode].Sprite = swap.Sample(time);
+        }
+        else if (channel is DrawOrderChannel order)
+        {
+            weights.Order += weight;
+            if (weight <= weights.OrderTop) return;
+            weights.OrderTop = weight;
+            _parts[channel.TargetNode].Order = order.Sample(time);
         }
     }
 

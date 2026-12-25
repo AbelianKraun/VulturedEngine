@@ -20,9 +20,10 @@ public sealed unsafe partial class Renderer
 
     private void CreateSprites()
     {
-        _lights2D = new Light2DRenderer(_gd, _frameLayout, _materialLayout, new PushConstantRange(AllStages, 0, EffectPushBytes));
+        var skins = new SpriteSkinBuffers(_gd);
+        _lights2D = new Light2DRenderer(_gd, _frameLayout, _materialLayout, skins.SetLayout, new PushConstantRange(AllStages, 0, EffectPushBytes));
         _imageLayer2D = _lightImages.ImageLayer;
-        _sprites = new SpriteRenderer(_gd, _lights2D, _samples, _debug, _whiteTexture, _flatNormalMap,
+        _sprites = new SpriteRenderer(_gd, _lights2D, skins, _samples, _debug, _whiteTexture, _flatNormalMap,
             () => AllocateSet(_materialLayout), ReleaseSet, (set, binding, texture) => WriteImage(set, binding, texture.Sampler, texture.View));
     }
 

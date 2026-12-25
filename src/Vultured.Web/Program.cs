@@ -203,6 +203,7 @@ internal sealed partial class BrowserSession : IDisposable
     private readonly Dictionary<string, CubeTexture?> _cubes = new(StringComparer.Ordinal);
     private Func<string, LightProfile>? _profiles;
     private Func<string, AnimatorController>? _controllers;
+    private Func<string, SpriteRigAsset>? _spriteRigs;
     private readonly Canvas2D _canvas;
     private readonly Gui _gui;
     private readonly WorldUi _worldUi;
@@ -378,6 +379,7 @@ internal sealed partial class BrowserSession : IDisposable
             scene.ResolveAnimatorController = _controllers ??= AnimatorController.Cached(_project.Open);
             scene.ResolveAnimationModel = item.Renderer.Model;
             scene.ResolveAvatar = PackageAvatar;
+            scene.ResolveSpriteRig = _spriteRigs ??= SpriteRigAsset.Cached(_project.Open);
             WebGpuRenderer.LoadReflections(scene, key => _pack.Open(PlayerPackage.BakeEntry(key)));
             scene.SortingLayers = _sorting;
             item.App = new AppServices(scene, assets, item.Owned.Add, () => item.Scripts!, _audio, _canvas, _gui,

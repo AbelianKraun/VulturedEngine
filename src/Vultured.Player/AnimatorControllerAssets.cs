@@ -17,7 +17,7 @@ internal sealed partial class ProjectAssets
     {
         if (!IsAnimatorController(key)) throw new ArgumentException($"Expected an Assets path ending in {AnimatorController.Extension}.");
         controller.Validate();
-        if (controller.PreviewModel is { } model && !IsModel(model)) throw new ArgumentException($"The preview model '{model}' is not a model.");
+        if (controller.PreviewModel is { } model && !IsModel(model) && !IsSpriteRig(model)) throw new ArgumentException($"The preview model '{model}' is neither a model nor a sprite rig.");
         var path = TextureFile(key);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         Workspace.Write(path, controller.ToJson(), overwrite);

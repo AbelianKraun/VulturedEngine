@@ -198,4 +198,4 @@ public sealed class Sprite
 }
 
 /// <summary>A visible sprite of the frame, as <see cref="Scene"/> collects it for every view.</summary>
-internal readonly record struct SpriteItem(Sprite Sprite, SpriteSettings Settings, Matrix4x4 World, uint LayerMask, int Layer);
+internal readonly record struct SpriteItem(Sprite? Sprite, SpriteSettings Settings, Matrix4x4 World, uint LayerMask, int Layer, SpriteRig? Rig = null);

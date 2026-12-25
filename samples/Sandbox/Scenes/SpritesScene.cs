@@ -12,7 +12,7 @@ internal sealed class SpritesScene : DemoScene
 
     public override string Name => "2d";
     public override string Description =>
-        "Sprites from one atlas: sorting layers and sort by Y, tiled ground, a nine-slice panel, lit bricks with a normal map, and 10,000 sprites in one draw. W opens a level with an animated knight, a pixel-perfect 2D camera and parallax. T opens a tilemap level. E opens a yard with 2D physics: crates, a hinge bridge, a cart and a platformer character. N opens a tile level at night, with 2D lights and soft shadows.";
+        "Sprites from one atlas: sorting layers and sort by Y, tiled ground, a nine-slice panel, lit bricks with a normal map, and 10,000 sprites in one draw. W opens a level with an animated knight, a pixel-perfect 2D camera and parallax. T opens a tilemap level. E opens a yard with 2D physics: crates, a hinge bridge, a cart and a platformer character. N opens a tile level at night, with 2D lights and soft shadows. 1 opens a puppet with 2D bones: it waves, and its other arm follows a firefly.";
     public override bool FreeCamera => false;
 
     protected override void OnLoad()
@@ -34,6 +34,7 @@ internal sealed class SpritesScene : DemoScene
         _runtime.App.AddBehaviour<TilesStation>(Scene.Root.Add(new Node("Tiles station")));
         _runtime.App.AddBehaviour<Physics2DStation>(Scene.Root.Add(new Node("2D physics station")));
         _runtime.App.AddBehaviour<NightLevelStation>(Scene.Root.Add(new Node("Night level station")));
+        _runtime.App.AddBehaviour<PuppetStation>(Scene.Root.Add(new Node("Puppet station")));
     }
 
     public override void Update(float deltaSeconds) => _runtime!.Update(Time);

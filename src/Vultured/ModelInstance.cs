@@ -130,7 +130,8 @@ public sealed class ModelInstance
 
     /// <summary>What was imported, or null for an instance over plain nodes.</summary>
     internal ImportedModel? Data { get; }
-    internal AnimationReach? Reach => field ??= Data is null ? null : AnimationReach.For(Data);
+    /// <summary>Null for a sprite rig, which is cheap to pose and so is never left behind.</summary>
+    internal AnimationReach? Reach => field ??= Data is null or { SpriteRig: not null } ? null : AnimationReach.For(Data);
     /// <summary>Whether the nodes stand where the model has them, so that what is known of the model holds for them too.</summary>
     internal bool FollowsRig => NodePose == Pose || HasSkins;
     /// <summary>The scene nodes the clips move.</summary>
@@ -183,6 +184,7 @@ public sealed class ModelInstance
             if (Skin(part) is { } skin && _skins.Contains(skin)) SetSkin(part, null, null);
         _skinned.Clear();
         _morphed.Clear();
+        if (Data?.SpriteRig is not null) Root.Runtime.SpriteRig?.Preview(null);
     }
 
     private static SkinPose? Skin(Node part) => part.MeshRenderer?.Skin;
@@ -231,6 +233,11 @@ public sealed class ModelInstance
     internal void ApplySkins(AnimationPose pose)
     {
         foreach (var skin in _skins) skin.Sample(pose);
+        if (Data?.SpriteRig is not null && Root.Runtime.SpriteRig is { } sprites)
+        {
+            if (_poses.Count > 0) sprites.SetClip(pose.Parts);
+            else sprites.Preview(pose);
+        }
         foreach (var (id, part) in _morphed) part.MeshRenderer?.MorphState?.SetClip(pose.Morphs[id], pose.MorphUnder[id]);
     }
 

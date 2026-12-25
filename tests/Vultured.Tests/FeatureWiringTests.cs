@@ -94,6 +94,7 @@ public sealed class FeatureWiringTests
     [Theory]
     [InlineData("tilemap", "seed", "7")]
     [InlineData("spriteAnimator", "speed", "2")]
+    [InlineData("spriteRig", "orderInLayer", "4")]
     [InlineData("camera2D", "smoothing", "0.75")]
     [InlineData("virtualCamera", "priority", "42")]
     [InlineData("cameraShakeSource", "radius", "60")]
@@ -276,6 +277,7 @@ public sealed class FeatureWiringTests
     [InlineData("reflectionProbe", "priority", "2", "intensity", "0.5")]
     [InlineData("meshRenderer", "overrides", "{\"roughness\":0.25}", "rayMask", "3")]
     [InlineData("sprite", "emission", "{\"x\":1,\"y\":2,\"z\":3}", "orderInLayer", "4")]
+    [InlineData("spriteRig", "normalStrength", "0.5", "orderInLayer", "4")]
     public void Prefab_instances_track_the_new_components(string name, string mine, string value, string theirs, string latest)
     {
         var folder = Directory.CreateTempSubdirectory("vultured-wiring-");

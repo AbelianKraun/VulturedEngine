@@ -49,7 +49,7 @@ An ambient light per sorting layer is one global light for each layer. Lights th
 
 `Shape` chooses the outline:
 
-- `Sprite` follows the opaque pixels of the node's sprite, with its region, flips and pivot. `AlphaThreshold` says what counts as opaque, and `Tolerance` how many pixels the outline may leave the edge to have fewer corners. A sliced or tiled sprite casts its rectangle.
+- `Sprite` follows the opaque pixels of the node's sprite, with its region, flips and pivot, or the bent images of its [Sprite rig](SPRITE_RIGS.md). `AlphaThreshold` says what counts as opaque, and `Tolerance` how many pixels the outline may leave the edge to have fewer corners. A sliced or tiled sprite casts its rectangle.
 - `Tilemap` uses the solid tiles of the layers with `Collision` on. Neighbouring tiles join, so a floor is a few long edges per chunk of 32 x 32 tiles, and an edit rebuilds only its chunk.
 - `Polygon` uses `Points`, 3 to 256 corners in the node's space. It can be concave.
 

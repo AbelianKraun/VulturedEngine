@@ -733,6 +733,8 @@ public sealed partial class Scene
         if (!node.Visible) return;
         if (node.Components?.Sprite is { } settings && node.Runtime.Sprite is { } sprite && sprite.Refresh(ResolveSceneTexture))
             destination.Add(new(sprite, settings, node.WorldMatrix, node.LayerMask, sprite.LayerIndex(SortingLayers)));
+        if (node.Runtime.SpriteRig is { } rig && rig.Refresh(this))
+            destination.Add(new(null, rig.Look, node.WorldMatrix, node.LayerMask, rig.LayerIndex(SortingLayers), rig));
         foreach (var child in node.Children) CollectSprites(child, destination);
     }
 

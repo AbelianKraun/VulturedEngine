@@ -1069,8 +1069,9 @@ public sealed class WebExample : Behaviour
         };
     }
 
-    // 4 adds three sprites from one sheet the script cuts into regions, two plain and one nine-sliced, above the cube. The
-    // next press lights the panel and puts it behind on its own sorting layer; the third removes them.
+    // 4 adds three sprites from one sheet the script cuts into regions, two plain and one nine-sliced, above the cube, and a
+    // sprite rig that sways on two bones. The next press lights the panel, puts it behind on its own sorting layer and swaps the
+    // image of the rig; the third removes them.
     private void UpdateSprites(bool down)
     {
         var pressed = down && !_spritesWereDown;
@@ -1084,9 +1085,33 @@ public sealed class WebExample : Behaviour
             Add("Panel", default, new() { Region = "panel", PixelsPerUnit = 16, Mode = SpriteDrawMode.Sliced, Size = new(2.4f, 0.8f) });
             Add("Left disc", new(-0.6f, 0, 0.1f), new() { Region = "disc", PixelsPerUnit = 16, OrderInLayer = 1, Tint = new(1, 0.3f, 0.3f, 1) });
             Add("Right disc", new(0.6f, 0, 0.1f), new() { Region = "disc", PixelsPerUnit = 16, OrderInLayer = 1, FlipX = true });
+            // A pennant with two bones: its mesh bends between them while the clip turns the second one.
+            var cloth = new SpriteRigAsset
+            {
+                PixelsPerUnit = 16,
+                Bones = [new() { Name = "Pole", Length = 0.25f }, new() { Name = "End", Parent = "Pole", Position = new(0.25f, 0), Length = 0.25f }],
+                Parts =
+                [
+                    new()
+                    {
+                        Name = "Cloth", Bone = "Pole", Sprite = "panel",
+                        Sprites =
+                        [
+                            new() { Region = "panel", Position = new(0.25f, 0), Mesh = RigMeshes.Rectangle(8, 8, 4, 1) }, new() { Region = "disc", Position = new(0.25f, 0) },
+                        ],
+                    },
+                ],
+                Clips = [new() { Name = "Sway", Bones = [new() { Bone = "End", Rotation = [new(0, -40), new(0.5f, 40), new(1, -40)] }] }],
+            }.AutoWeights("Cloth", _spriteSheet.Sprites);
+            var pennant = Scene.NewSpriteRig("Pennant", new() { OrderInLayer = 2 }, cloth, _spriteSheet);
+            pennant.Transform.Position = new(1.3f, 0, 0.1f);
+            App.Spawn(pennant, _sprites);
         }
         else if (App.GetSprite(_sprites.Find("Panel")!)! is { Settings.Lit: false } panel)
+        {
             panel.Settings = panel.Settings with { Lit = true, SortingLayer = "Back" };
+            App.GetSpriteRig(_sprites.Find("Pennant")!)!.SetSprite("Cloth", "disc");
+        }
         else
         {
             Scene.Root.Remove(_sprites);

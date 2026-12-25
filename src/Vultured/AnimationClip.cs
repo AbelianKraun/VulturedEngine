@@ -4,7 +4,7 @@ namespace Vultured;
 
 public enum AnimationInterpolation { Linear, Step, CubicSpline }
 
-public enum AnimationPath { Translation, Rotation, Scale, MorphWeights }
+public enum AnimationPath { Translation, Rotation, Scale, MorphWeights, SpriteSwap, DrawOrder }
 
 /// <summary>
 /// Keyframes of one node property. <see cref="Times"/> is strictly increasing. With
@@ -14,6 +14,8 @@ public enum AnimationPath { Translation, Rotation, Scale, MorphWeights }
 [System.Text.Json.Serialization.JsonDerivedType(typeof(VectorChannel), "vector")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(RotationChannel), "rotation")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(MorphWeightChannel), "morph")]
+[System.Text.Json.Serialization.JsonDerivedType(typeof(SpriteSwapChannel), "sprite")]
+[System.Text.Json.Serialization.JsonDerivedType(typeof(DrawOrderChannel), "order")]
 public abstract record AnimationChannel(int TargetNode, AnimationPath Path, AnimationInterpolation Interpolation, float[] Times)
 {
     protected int ValuesPerKey => Interpolation == AnimationInterpolation.CubicSpline ? 3 : 1;
@@ -113,6 +115,20 @@ public sealed record MorphWeightChannel(int TargetNode, AnimationInterpolation I
     }
 }
 
+/// <summary>The sprite a part of a <see cref="SpriteRig"/> shows from each key on; null shows none. The target is the number of the part.</summary>
+public sealed record SpriteSwapChannel(int TargetNode, float[] Times, string?[] Values)
+    : AnimationChannel(TargetNode, AnimationPath.SpriteSwap, AnimationInterpolation.Step, Times)
+{
+    public string? Sample(float time) => Values[Locate(time).Key];
+}
+
+/// <summary>The place in the drawing order that a part of a <see cref="SpriteRig"/> has from each key on. The target is the number of the part.</summary>
+public sealed record DrawOrderChannel(int TargetNode, float[] Times, int[] Values)
+    : AnimationChannel(TargetNode, AnimationPath.DrawOrder, AnimationInterpolation.Step, Times)
+{
+    public int Sample(float time) => Values[Locate(time).Key];
+}
+
 /// <summary>A named moment on a clip, such as a footstep, in seconds from its start.</summary>
 public sealed record AnimationMarker(string Name, float Time);
 
@@ -121,7 +137,8 @@ public sealed class AnimationClip(string name, IReadOnlyList<AnimationChannel> c
 {
     public string Name { get; } = name;
     public IReadOnlyList<AnimationChannel> Channels { get; } = channels;
-    public float Duration { get; } = channels.Count == 0 ? 0 : channels.Max(c => c.Duration);
+    /// <summary>The time of the last key, unless the clip was made longer.</summary>
+    public float Duration { get; init; } = channels.Count == 0 ? 0 : channels.Max(c => c.Duration);
     /// <summary>Whether the clip repeats. One that does not plays once and holds its last pose, even where an Animator loops.</summary>
     public bool Loop { get; init; } = true;
 

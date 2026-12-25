@@ -166,6 +166,11 @@ internal sealed class ConstrainedPose(ModelInstance model)
     /// </summary>
     public void Reach(int upper, int middle, int end, Vector3 goal, Vector3 bend, Vector3? pole = null, float poleWeight = 1)
     {
+        if (_rig.Flat)
+        {
+            ReachFlat(upper, middle, end, goal, bend, pole);
+            return;
+        }
         var (a, b, c) = (Position(upper), Position(middle), Position(end));
         var (first, second) = (Vector3.Distance(a, b), Vector3.Distance(b, c));
         var length = first + second;
@@ -196,6 +201,38 @@ internal sealed class ConstrainedPose(ModelInstance model)
         Rotate(middle, Frame(Position(end) - Position(middle), hinge, a + reach * towards - joint, hinge));
     }
 
+    /// <summary>As <see cref="Reach"/> in the plane of a sprite rig, where a limb has two ways to bend: about Z alone, so no part turns its back.</summary>
+    private void ReachFlat(int upper, int middle, int end, Vector3 goal, Vector3 bend, Vector3? pole)
+    {
+        var (a, b, c) = (Flat(Position(upper)), Flat(Position(middle)), Flat(Position(end)));
+        var (first, second) = (Vector2.Distance(a, b), Vector2.Distance(b, c));
+        var length = first + second;
+        if (first < 1e-6f || second < 1e-6f || !float.IsFinite(goal.LengthSquared())) return;
+        var target = Flat(goal);
+        var reach = Vector2.Distance(a, target);
+        var towards = reach > 1e-6f * length ? (target - a) / reach : Vector2.Normalize(Vector2.DistanceSquared(a, c) > 1e-10f * length * length ? c - a : b - a);
+        // Which side of the line to the goal the joint is on: the pole's, the animation's, or the one it is told to bend to.
+        var side = pole is { } point ? Cross(towards, Flat(point) - a) : 0;
+        if (MathF.Abs(side) < 1e-5f * length)
+        {
+            var axis = Vector2.DistanceSquared(a, c) > 1e-10f * length * length ? Vector2.Normalize(c - a) : towards;
+            side = Cross(axis, b - a);
+            if (MathF.Abs(side) < 0.02f * first) side = Cross(axis, Flat(Vector3.Transform(bend, Turn(upper))));
+        }
+        reach = Math.Clamp(reach, MathF.Max(MathF.Abs(first - second), 1e-4f * length), 0.9999f * length);
+        var cosine = Math.Clamp((first * first + reach * reach - second * second) / (2 * first * reach), -1, 1);
+        var across = new Vector2(-towards.Y, towards.X) * (side < 0 ? -1 : 1);
+        var joint = a + first * (cosine * towards + MathF.Sqrt(1 - cosine * cosine) * across);
+        Aim(upper, b - a, joint - a);
+        Aim(middle, Flat(Position(end) - Position(middle)), a + reach * towards - joint);
+
+        void Aim(int bone, Vector2 from, Vector2 to) =>
+            Rotate(bone, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.Atan2(Cross(from, to), Vector2.Dot(from, to))));
+
+        static Vector2 Flat(Vector3 value) => new(value.X, value.Y);
+        static float Cross(Vector2 a, Vector2 b) => a.X * b.Y - a.Y * b.X;
+    }
+
     /// <summary>The turn that takes the direction <paramref name="from"/> to <paramref name="to"/> and, as far as that leaves free, <paramref name="up"/> to <paramref name="newUp"/>.</summary>
     public static Quaternion Frame(Vector3 from, Vector3 up, Vector3 to, Vector3 newUp) =>
         Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(Matrix4x4.Transpose(Axes(from, up)) * Axes(to, newUp)));
@@ -219,7 +256,7 @@ internal sealed class ConstrainedPose(ModelInstance model)
         return new(x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0, z.X, z.Y, z.Z, 0, 0, 0, 0, 1);
     }
 
-    private static Vector3 Across(Vector3 unit) =>
+    internal static Vector3 Across(Vector3 unit) =>
         Vector3.Normalize(Vector3.Cross(unit, MathF.Abs(unit.Y) < 0.9f ? Vector3.UnitY : Vector3.UnitX));
 
     /// <summary>Whether <paramref name="node"/> is <paramref name="top"/> or below it.</summary>

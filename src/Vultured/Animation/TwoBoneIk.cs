@@ -14,6 +14,7 @@ public sealed class TwoBoneIk(string name, string bone) : AnimatorConstraint(nam
     private int _middle;
     private int _end;
     private Quaternion _rest;
+    private bool _flat;
 
     /// <summary>The bone that reaches the target.</summary>
     public string Bone { get; } = bone;
@@ -36,7 +37,7 @@ public sealed class TwoBoneIk(string name, string bone) : AnimatorConstraint(nam
 
     /// <summary>
     /// Where the elbow or knee goes when the animation has the limb straight, in the model's space with the model at rest.
-    /// +Z suits knees of a model that faces +Z, as glTF asks; its elbows want -Z.
+    /// +Z suits knees of a model that faces +Z, as glTF asks; its elbows want -Z. A sprite rig bends in its plane, so give X or Y.
     /// </summary>
     public Vector3 Bend { get; set => field = Direction(value, nameof(Bend)); } = Vector3.UnitZ;
 
@@ -44,6 +45,7 @@ public sealed class TwoBoneIk(string name, string bone) : AnimatorConstraint(nam
     {
         (_upper, _middle, _end) = Limb(rig, Bone);
         _rest = rig.RestRotation(_end);
+        _flat = rig.Flat;
     }
 
     internal static (int Upper, int Middle, int End) Limb(AnimationRig rig, string bone)
@@ -63,8 +65,17 @@ public sealed class TwoBoneIk(string name, string bone) : AnimatorConstraint(nam
             pose.Holds(Pole) ? Vector3.Transform(Pole!.WorldMatrix.Translation, pose.FromWorld) : null, Weight);
 
         if (MatchRotation == 0 || !Matrix4x4.Decompose(target, out _, out var rotation, out _)) return;
+        if (_flat)
+        {
+            // The Y axes tell the angle also of a character that is mirrored to face the other way.
+            var model = pose.ToWorld;
+            var angle = MathF.Atan2(target.M22, target.M21) - MathF.Atan2(model.M22, model.M21);
+            if (model.M11 * model.M22 < model.M12 * model.M21) angle = -angle;
+            rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, angle);
+        }
+        else rotation = Quaternion.Inverse(pose.WorldRotation) * rotation;
         var now = pose.Rotation(_end);
-        var wanted = Quaternion.Inverse(pose.WorldRotation) * rotation * _rest;
+        var wanted = rotation * _rest;
         pose.Rotate(_end, Quaternion.Slerp(now, wanted, MatchRotation * Weight) * Quaternion.Inverse(now));
     }
 }

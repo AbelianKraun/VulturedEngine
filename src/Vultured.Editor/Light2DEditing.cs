@@ -47,7 +47,7 @@ internal static class Light2DEditing
     {
         ["shape"] = node.Components switch
         {
-            { Sprite: not null } => nameof(ShadowCaster2DShape.Sprite),
+            { Sprite: not null } or { SpriteRig: not null } => nameof(ShadowCaster2DShape.Sprite),
             { Tilemap: not null } => nameof(ShadowCaster2DShape.Tilemap),
             _ => nameof(ShadowCaster2DShape.Polygon),
         },
@@ -56,7 +56,7 @@ internal static class Light2DEditing
     /// <summary>What a caster needs and its node lacks, or null when it casts something.</summary>
     public static string? Missing(Node node, ShadowCaster2DSettings settings) => settings.Shape switch
     {
-        ShadowCaster2DShape.Sprite when node.Components?.Sprite is null => "This node has no Sprite, so it casts no shadow. Choose Polygon to draw an outline.",
+        ShadowCaster2DShape.Sprite when node.Components is not ({ Sprite: not null } or { SpriteRig: not null }) => "This node has no Sprite, so it casts no shadow. Choose Polygon to draw an outline.",
         ShadowCaster2DShape.Tilemap when node.Components?.Tilemap is null => "This node has no Tilemap, so it casts no shadow. Choose Polygon to draw an outline.",
         _ => null,
     };

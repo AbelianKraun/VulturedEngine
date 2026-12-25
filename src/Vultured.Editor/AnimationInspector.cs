@@ -50,7 +50,8 @@ internal sealed partial class EditorApp
     }
 
     private static bool MatchesPreviewModel(Node node, JsonObject settings) =>
-        settings["asset"]?.GetValue<string>() is { } asset && asset == node.Components?.Animator?.Asset;
+        node.Components?.Animator is { } animator && (settings["asset"]?.GetValue<string>() is { } asset ? asset == animator.Asset
+            : animator.Asset is null && node.Components.SpriteRig is not null);
 
     /// <summary>Ends the previews of the Animator component and of the Animator window, before the scene changes hands.</summary>
     private void ResetAnimationPreviews()

@@ -10,6 +10,7 @@ internal sealed class TilePalette(GraphicsDevice device, DebugUi ui) : IDisposab
 
     public nint Image { get; private set; }
     public SpriteSheet? Sheet => _texture?.Sprites;
+    public Texture? Texture => _texture;
     public Vector2 Size => _texture is { } texture ? new(texture.Width, texture.Height) : Vector2.One;
 
     /// <summary>Reads the image again the next time it is needed, because a file changed.</summary>

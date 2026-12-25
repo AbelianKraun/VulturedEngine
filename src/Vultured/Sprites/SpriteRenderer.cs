@@ -6,7 +6,7 @@ namespace Vultured;
 
 /// <summary>Draws a view's sprites and tilemaps after its transparent meshes: one instanced call per run of sprites that share textures and per tilemap chunk.</summary>
 internal sealed unsafe class SpriteRenderer(
-    GraphicsDevice gd, Light2DRenderer lights, SampleCountFlags samples, DebugPipelines debug, Texture white, Texture flatNormal,
+    GraphicsDevice gd, Light2DRenderer lights, SpriteSkinBuffers skins, SampleCountFlags samples, DebugPipelines debug, Texture white, Texture flatNormal,
     Func<DescriptorSet> allocateSet, Action<DescriptorSet> releaseSet, Action<DescriptorSet, uint, Texture> writeTexture) : IDisposable
 {
     private sealed class Slot
@@ -21,8 +21,10 @@ internal sealed unsafe class SpriteRenderer(
     private readonly Dictionary<(Texture, Texture, Texture), DescriptorSet> _textures = [];
     private readonly PipelineOptions _litOptions = new("sprite.vert", "sprite_lit.frag", VertexInput.SpriteInstance, RenderTarget.HdrFormat,
         samples, CompareOp.LessOrEqual, Blend: BlendMode.Alpha, FragmentVariant: 2);
+    private readonly PipelineOptions _litSkinOptions = new("sprite_skin.vert", "sprite_lit.frag", VertexInput.SpriteSkin, RenderTarget.HdrFormat,
+        samples, CompareOp.LessOrEqual, Blend: BlendMode.Alpha, FragmentVariant: 2);
     private readonly TileChunkBuffers<GpuBuffer> _chunks = new(mesh => CreateChunk(gd, mesh), static buffer => buffer.Dispose());
-    private readonly Pipeline[] _pipelines = new Pipeline[4];
+    private readonly Pipeline[] _pipelines = new Pipeline[8];
     private int _slotIndex;
 
     /// <summary>Packs the sprites and tilemap chunks a view sees. Returns how many there are and the draws they take.</summary>
@@ -46,11 +48,12 @@ internal sealed unsafe class SpriteRenderer(
             slot.Buffer = buffer;
         }
         slot.Buffer.Write(_batcher.Instances);
+        skins.Prepare(slotIndex, _batcher);
 
         foreach (var batch in _batcher.Batches)
         {
             ref var pipeline = ref _pipelines[PipelineIndex(batch)];
-            if (pipeline.Handle == 0) pipeline = CreatePipeline(batch.Lit, batch.Blend);
+            if (pipeline.Handle == 0) pipeline = CreatePipeline(batch);
             var key = Textures(batch);
             if (_textures.ContainsKey(key)) continue;
             var index = _textures.Count;
@@ -70,13 +73,14 @@ internal sealed unsafe class SpriteRenderer(
         return (visible, _batcher.ChunkCount, _batcher.Batches.Count);
     }
 
-    private static int PipelineIndex(in SpriteBatch batch) => (batch.Lit ? 1 : 0) + (batch.Blend == SpriteBlend.Additive ? 2 : 0);
+    private static int PipelineIndex(in SpriteBatch batch) => (batch.Lit ? 1 : 0) + (batch.Blend == SpriteBlend.Additive ? 2 : 0) + (batch.Skin ? 4 : 0);
 
-    private Pipeline CreatePipeline(bool lit, SpriteBlend blend)
+    private Pipeline CreatePipeline(in SpriteBatch batch)
     {
-        var options = _litOptions with { Blend = blend == SpriteBlend.Additive ? BlendMode.Additive : BlendMode.Alpha };
+        var (lit, blend) = (batch.Lit, batch.Blend);
+        var options = (batch.Skin ? _litSkinOptions : _litOptions) with { Blend = blend == SpriteBlend.Additive ? BlendMode.Additive : BlendMode.Alpha };
         return PipelineFactory.Create(gd, _layout, lit ? options : options with { FragmentShader = "sprite.frag", FragmentVariant = null },
-            $"{(lit ? "Lit" : "Unlit")} {blend} sprites");
+            $"{(lit ? "Lit" : "Unlit")} {blend} {(batch.Skin ? "sprite rigs" : "sprites")}");
     }
 
     public void Record(CommandBuffer cmd)
@@ -93,13 +97,20 @@ internal sealed unsafe class SpriteRenderer(
         foreach (var batch in _batcher.Batches)
         {
             // The lit shader knows the debug views, and both read the same textures.
-            var pipeline = debug.Select(_pipelines[PipelineIndex(batch)], _layout, _litOptions);
+            var pipeline = debug.Select(_pipelines[PipelineIndex(batch)], _layout, batch.Skin ? _litSkinOptions : _litOptions);
             if (pipeline.Handle != boundPipeline.Handle) vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, boundPipeline = pipeline);
             var set = _textures[Textures(batch)];
             if (set.Handle != boundSet.Handle)
             {
                 vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, _layout, 1, 1, in set, 0, null);
                 boundSet = set;
+            }
+            if (batch.Skin)
+            {
+                skins.Bind(cmd, _slotIndex, _layout);
+                boundBuffer = default;
+                vk.CmdDrawIndexed(cmd, (uint)batch.Count, 1, (uint)batch.First, 0, 0);
+                continue;
             }
             var buffer = batch.Chunk is { } chunk ? _chunks.Get(chunk).Handle : stream;
             if (buffer.Handle != boundBuffer.Handle)
@@ -134,11 +145,13 @@ internal sealed unsafe class SpriteRenderer(
             foreach (var set in _slots[i].Sets) releaseSet(set);
             _slots.RemoveAt(i);
         }
+        skins.ReleaseSlots(keep);
     }
 
     public void Dispose()
     {
         ReleaseSlots(0);
+        skins.Dispose();
         _chunks.Clear();
         foreach (var pipeline in _pipelines) gd.Vk.DestroyPipeline(gd.Device, pipeline, null);
     }

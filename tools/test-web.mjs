@@ -434,13 +434,14 @@ const player = await startPlayer(await createRuntime(), {
     releaseSpriteChunk(chunk) {
         assert.ok(spriteChunks.delete(chunk), "A chunk is freed once.");
     },
-    drawSprites(instances, batches, spaces, lights, outlines, edges) {
+    drawSprites(instances, batches, spaces, lights, outlines, edges, skinVertices, skinIndices, skinData) {
         // SpriteBatcher: 112-byte SpriteInstance of seven vec4s; each batch is texture, normal map, lit, first instance, count,
-        // the tilemap chunk the instances are in (0 for the frame's own), the index of its 96-byte space, the emission map and
-        // whether it is additive. Light2DPacker: a 16-byte header, the lights of nine vec4s, the corners of the freeform lights
+        // the tilemap chunk the instances are in (0 for the frame's own), the index of its 96-byte space, the emission map,
+        // whether it is additive and whether it draws sprite rigs, whose first and count are indices of 32-byte vertices bent
+        // by the vec4s of skinData. Light2DPacker: a 16-byte header, the lights of nine vec4s, the corners of the freeform lights
         // and 32-byte shadow edges.
         assert.equal(instances.byteLength % 112, 0);
-        assert.equal(batches.byteLength % 36, 0);
+        assert.equal(batches.byteLength % 40, 0);
         assert.equal(outlines.byteLength % 16, 0);
         assert.equal(edges.byteLength % 32, 0);
         const [count2D, only2D] = new Uint32Array(lights.buffer, lights.byteOffset, 2);
@@ -448,25 +449,32 @@ const player = await startPlayer(await createRuntime(), {
         assert.ok(spaces.byteLength > 0 && spaces.byteLength % 96 === 0);
         assert.equal(spriteDraws, undefined, "One sprite upload per frame.");
         const draws = new Int32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4);
+        const indices = new Uint32Array(skinIndices.buffer, skinIndices.byteOffset, skinIndices.byteLength / 4);
         const list = [];
-        let next = 0;
-        for (let i = 0; i < draws.length; i += 9) {
-            const [texture, normal, lit, first, count, chunk, space, emission, additive] = draws.subarray(i, i + 9);
+        let next = 0, nextIndex = 0;
+        for (let i = 0; i < draws.length; i += 10) {
+            const [texture, normal, lit, first, count, chunk, space, emission, additive, skin] = draws.subarray(i, i + 10);
             assert.ok(textures.has(texture) && textures.has(normal) && textures.has(emission), "Sprites sample uploaded textures.");
             assert.ok(space >= 0 && space < spaces.byteLength / 96);
             assert.ok(count > 0);
-            if (chunk) assert.ok(first + count <= spriteChunks.get(chunk), "A draw stays inside its chunk.");
+            if (skin) {
+                assert.ok(first === nextIndex && count % 3 === 0, "Rigs draw whole triangles, in order.");
+                assert.ok(indices.subarray(first, first + count).every(index => index < skinVertices.byteLength / 32), "Triangles use uploaded vertices.");
+                nextIndex += count;
+            } else if (chunk) assert.ok(first + count <= spriteChunks.get(chunk), "A draw stays inside its chunk.");
             else {
                 assert.equal(first, next, "Batches cover the instances in order.");
                 next += count;
             }
-            list.push({ texture, normal, lit: lit === 1, count, chunk, additive: additive === 1 });
+            list.push({ texture, normal, lit: lit === 1, count, chunk, additive: additive === 1, skin: skin === 1 });
         }
+        assert.equal(nextIndex, indices.length);
+        assert.equal(skinData.byteLength % 16, 0);
         assert.equal(next, instances.byteLength / 112);
         const values = floats(instances);
         const lightValues = floats(lights.slice(16));
         spriteDraws = {
-            batches: list, only2D: only2D === 1, shadowEdges: edges.byteLength / 32,
+            skin: [...floats(skinData)], batches: list, only2D: only2D === 1, shadowEdges: edges.byteLength / 32,
             lights: Array.from({ length: count2D }, (_, i) => ({ type: lightValues[i * 36 + 3], x: lightValues[i * 36], softness: lightValues[i * 36 + 11], row: lightValues[i * 36 + 16], image: lightValues[i * 36 + 22] })),
             instance: i => ({ x: values[i * 28], y: values[i * 28 + 1], width: values[i * 28 + 4],
                 center: [0, 1].map(k => values[i * 28 + k] + (values[i * 28 + 4 + k] + values[i * 28 + 8 + k]) / 2), uv: [...values.subarray(i * 28 + 12, i * 28 + 16)], color: [...values.subarray(i * 28 + 20, i * 28 + 24)] }),
@@ -1285,18 +1293,20 @@ assert.equal(trails.batches.length, 1, "Removing the trail from Scene.Trails sto
     assert.equal(postUniforms[3], exposure);
 }
 
-// 4 adds a nine-sliced panel and two discs from one sheet the script cut, then lights the panel, then removes them.
+// 4 adds a nine-sliced panel, two discs and a sprite rig from one sheet the script cut, then lights the panel and swaps the image of the rig, then removes them.
 {
     assert.equal(spriteDraws, undefined);
     key("Number4");
-    assert.deepEqual(spriteDraws.batches.map(batch => batch.count), [11], "Sprites that share a texture draw in one call.");
+    assert.deepEqual(spriteDraws.batches.map(batch => [batch.skin, batch.count]), [[false, 11], [true, 24]], "Sprites that share a texture draw in one call, and a rig in another.");
     assert.equal(textureSamplers.get(spriteDraws.batches[0].texture), "point clamp-to-edge");
     assert.deepEqual(spriteDraws.instance(0).uv, [0.5, 1, 0.625, 0.75], "The panel's lower left corner comes first.");
     assert.ok(Math.abs(spriteDraws.instance(4).width - 2.15) < 1e-5, "The centre stretches between the borders.");
     assert.deepEqual([spriteDraws.instance(9).width, spriteDraws.instance(10).width], [0.5, -0.5], "FlipX mirrors the width.");
+    const bones = spriteDraws.skin;
     frame();
+    assert.notDeepEqual(spriteDraws.skin, bones, "The clip of the rig turns its bones.");
     key("Number4");
-    assert.deepEqual(spriteDraws.batches.map(batch => [batch.lit, batch.count]), [[true, 9], [false, 2]], "A lit sprite draws on its own.");
+    assert.deepEqual(spriteDraws.batches.map(batch => [batch.lit, batch.count]), [[true, 9], [false, 2], [false, 6]], "A lit sprite draws on its own, and the rig shows its other image.");
     frame();
     key("Number4");
     frame();

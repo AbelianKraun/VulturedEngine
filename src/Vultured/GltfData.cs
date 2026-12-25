@@ -29,6 +29,8 @@ public sealed record ImportedModel(
     /// <summary>Which bones are those of a person, from the import settings. Null leaves it to their names.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public HumanoidAvatar? Avatar { get; init; }
+    /// <summary>The sprite rig whose bones and clips these are, or null for a model with meshes.</summary>
+    internal SpriteRigAsset? SpriteRig { get; init; }
 }
 
 /// <param name="Parent">Index of the parent node, or -1 for a root.</param>

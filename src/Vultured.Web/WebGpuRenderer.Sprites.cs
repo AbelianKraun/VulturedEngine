@@ -17,7 +17,7 @@ internal sealed partial class WebGpuRenderer
     private static readonly Lights2DFrame FrameLights2D = new();
     private static readonly Light2DPacker Lights2D = new();
     /// <summary>Numbers of a batch in the call to JavaScript.</summary>
-    private const int BatchFields = 9;
+    private const int BatchFields = 10;
     private static readonly TileChunkBuffers<int> TileChunks = new(
         static mesh => AddSpriteChunk(MemoryMarshal.AsBytes(mesh.Tiles.AsSpan()).ToArray()), ReleaseSpriteChunk);
     private static int _whiteSprite, _flatSprite;
@@ -46,11 +46,11 @@ internal sealed partial class WebGpuRenderer
         var batches = new int[Sprites.Batches.Count * BatchFields];
         for (var i = 0; i < Sprites.Batches.Count; i++)
         {
-            var (texture, normal, lit, first, length, chunk, space, emission, blend) = Sprites.Batches[i];
+            var (texture, normal, lit, first, length, chunk, space, emission, blend, skin) = Sprites.Batches[i];
             ((ReadOnlySpan<int>)[SpriteImage(assets, texture, ref _whiteSprite, [255, 255, 255, 255]),
                 SpriteImage(assets, normal, ref _flatSprite, [128, 128, 255, 255]), lit ? 1 : 0, first, length,
                 chunk is null ? 0 : TileChunks.Get(chunk), space,
-                SpriteImage(assets, emission, ref _whiteSprite, [255, 255, 255, 255]), (int)blend]).CopyTo(batches.AsSpan(i * BatchFields));
+                SpriteImage(assets, emission, ref _whiteSprite, [255, 255, 255, 255]), (int)blend, skin ? 1 : 0]).CopyTo(batches.AsSpan(i * BatchFields));
         }
         // Six vec4 each: the four rows of the matrix, the tint, and the normal map strength with the layer's code.
         var spaces = new float[Sprites.Spaces.Count * 24];
@@ -62,7 +62,8 @@ internal sealed partial class WebGpuRenderer
         DrawSpriteInstances(MemoryMarshal.AsBytes(Sprites.Instances).ToArray(), MemoryMarshal.AsBytes(batches.AsSpan()).ToArray(),
             MemoryMarshal.AsBytes(spaces.AsSpan()).ToArray(), [.. MemoryMarshal.AsBytes<uint>([(uint)Lights2D.Lights.Length,
                 rendering.SpriteLighting == SpriteLighting.Lights2DOnly ? 1u : 0u, rendering.Tier.Light2DSamples.Search, rendering.Tier.Light2DSamples.Penumbra]), .. MemoryMarshal.AsBytes(Lights2D.Lights)],
-            MemoryMarshal.AsBytes(Lights2D.Points).ToArray(), MemoryMarshal.AsBytes(Lights2D.Edges).ToArray());
+            MemoryMarshal.AsBytes(Lights2D.Points).ToArray(), MemoryMarshal.AsBytes(Lights2D.Edges).ToArray(),
+            MemoryMarshal.AsBytes(Sprites.SkinVertices).ToArray(), MemoryMarshal.AsBytes(Sprites.SkinIndices).ToArray(), MemoryMarshal.AsBytes(Sprites.SkinData).ToArray());
         return (count, Sprites.Batches.Count);
     }
 
@@ -91,7 +92,8 @@ internal sealed partial class WebGpuRenderer
     }
 
     [JSImport("drawSprites", "vulturedWeb")]
-    private static partial void DrawSpriteInstances(byte[] instances, byte[] batches, byte[] spaces, byte[] lights, byte[] outlines, byte[] edges);
+    private static partial void DrawSpriteInstances(byte[] instances, byte[] batches, byte[] spaces, byte[] lights, byte[] outlines, byte[] edges,
+        byte[] skinVertices, byte[] skinIndices, byte[] skinData);
     [JSImport("addSpriteChunk", "vulturedWeb")]
     private static partial int AddSpriteChunk(byte[] instances);
     [JSImport("releaseSpriteChunk", "vulturedWeb")]

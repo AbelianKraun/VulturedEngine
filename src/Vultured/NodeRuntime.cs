@@ -3,13 +3,14 @@ namespace Vultured;
 /// <summary>
 /// The runtime halves of a node's components: objects that exist while the matching settings do and hold what settings
 /// cannot, such as GPU resources, textures resolved from keys and simulation state. Scripts reach each one through
-/// <c>App</c> (<c>GetMeshRenderer</c>, <c>GetSprite</c>, <c>GetTilemap</c>, <c>GetSpriteAnimator</c>, <c>GetLight2D</c>, <c>GetShadowCaster2D</c>, <c>GetLight</c>, <c>GetCamera</c>, <c>GetVirtualCamera</c>, <c>GetShakeSource</c>, <c>GetCamera2D</c>, <c>GetDecal</c>, <c>GetProjector</c>, <c>GetWater</c>, <c>GetForceZone</c>, <c>GetWindZone</c>, <c>GetWorldCanvas</c>, <c>GetCable</c>, <c>GetBreakable</c>, <c>GetCharacterRagdoll</c>, <c>GetSpringBones</c>, <c>GetMorphTargets</c>, <c>GetPostVolume</c>, <c>GetWeatherRegion</c>, <c>GetReflectionProbe</c>, <c>GetAcousticZone</c>, <c>GetFluid</c>, <c>GetDynamicLayers</c>, <c>GetSpline</c>).
+/// <c>App</c> (<c>GetMeshRenderer</c>, <c>GetSprite</c>, <c>GetTilemap</c>, <c>GetSpriteAnimator</c>, <c>GetSpriteRig</c>, <c>GetLight2D</c>, <c>GetShadowCaster2D</c>, <c>GetLight</c>, <c>GetCamera</c>, <c>GetVirtualCamera</c>, <c>GetShakeSource</c>, <c>GetCamera2D</c>, <c>GetDecal</c>, <c>GetProjector</c>, <c>GetWater</c>, <c>GetForceZone</c>, <c>GetWindZone</c>, <c>GetWorldCanvas</c>, <c>GetCable</c>, <c>GetBreakable</c>, <c>GetCharacterRagdoll</c>, <c>GetSpringBones</c>, <c>GetMorphTargets</c>, <c>GetPostVolume</c>, <c>GetWeatherRegion</c>, <c>GetReflectionProbe</c>, <c>GetAcousticZone</c>, <c>GetFluid</c>, <c>GetDynamicLayers</c>, <c>GetSpline</c>).
 /// </summary>
 internal sealed class NodeRuntime(Node node)
 {
     private MeshRenderer? _meshRenderer;
     private Sprite? _sprite;
     private SpriteAnimator? _spriteAnimator;
+    private SpriteRig? _spriteRig;
     private Tilemap? _tilemap;
     private Light2D? _light2D;
     private ShadowCaster2D? _shadowCaster2D;
@@ -43,6 +44,7 @@ internal sealed class NodeRuntime(Node node)
     public MeshRenderer? MeshRenderer => node.Components?.MeshRenderer is null ? null : _meshRenderer ??= new(node);
     public Sprite? Sprite => node.Components?.Sprite is null ? null : _sprite ??= new(node);
     public SpriteAnimator? SpriteAnimator => node.Components?.SpriteAnimator is null ? null : _spriteAnimator ??= new(node);
+    public SpriteRig? SpriteRig => node.Components?.SpriteRig is null ? null : _spriteRig ??= new(node);
     public Tilemap? Tilemap => node.Components?.Tilemap is null ? null : _tilemap ??= new(node);
     public Light2D? Light2D => node.Components?.Light2D is null ? null : _light2D ??= new(node);
     public ShadowCaster2D? ShadowCaster2D => node.Components?.ShadowCaster2D is null ? null : _shadowCaster2D ??= new(node);
@@ -83,6 +85,7 @@ internal sealed class NodeRuntime(Node node)
         if (components?.MeshRenderer is null) _meshRenderer = null;
         if (components?.Sprite is null) _sprite = null;
         if (components?.SpriteAnimator is null) _spriteAnimator = null;
+        if (components?.SpriteRig is null) _spriteRig = null;
         if (components?.Tilemap is null) _tilemap = null;
         if (components?.Light2D is null) _light2D = null;
         if (components?.ShadowCaster2D is null) _shadowCaster2D = null;

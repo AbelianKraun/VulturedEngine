@@ -33,23 +33,23 @@ internal sealed unsafe class Light2DRenderer : IDisposable
     private Slot? _slot;
     private bool _cleared;
 
-    /// <summary>The scene pass's layout with the 2D lights as set 2; its sets 0 and 1 and its push constants are the renderer's.</summary>
+    /// <summary>The scene pass's layout with the 2D lights as set 2 and the bones of the sprite rigs as set 3; its sets 0 and 1 and its push constants are the renderer's.</summary>
     public PipelineLayout Layout { get; }
     public ReadOnlySpan<int> LayerCodes => _packer.LayerCodes;
     public int LightCount => _packer.Lights.Length;
     public int EdgeCount => _packer.Edges.Length;
 
-    public Light2DRenderer(GraphicsDevice gd, DescriptorSetLayout frame, DescriptorSetLayout material, PushConstantRange pushConstants)
+    public Light2DRenderer(GraphicsDevice gd, DescriptorSetLayout frame, DescriptorSetLayout material, DescriptorSetLayout skins, PushConstantRange pushConstants)
     {
         _gd = gd;
         var bindings = stackalloc DescriptorSetLayoutBinding[Bindings.Length];
         for (var i = 0; i < Bindings.Length; i++) bindings[i] = new((uint)i, Bindings[i].Type, 1, Bindings[i].Stages);
         var setInfo = new DescriptorSetLayoutCreateInfo { SType = StructureType.DescriptorSetLayoutCreateInfo, BindingCount = (uint)Bindings.Length, PBindings = bindings };
         gd.Vk.CreateDescriptorSetLayout(gd.Device, in setInfo, null, out _setLayout).ThrowOnError("vkCreateDescriptorSetLayout (2D lights)");
-        var sets = stackalloc[] { frame, material, _setLayout };
+        var sets = stackalloc[] { frame, material, _setLayout, skins };
         var info = new PipelineLayoutCreateInfo
         {
-            SType = StructureType.PipelineLayoutCreateInfo, SetLayoutCount = 3, PSetLayouts = sets,
+            SType = StructureType.PipelineLayoutCreateInfo, SetLayoutCount = 4, PSetLayouts = sets,
             PushConstantRangeCount = 1, PPushConstantRanges = &pushConstants,
         };
         gd.Vk.CreatePipelineLayout(gd.Device, in info, null, out var layout).ThrowOnError("vkCreatePipelineLayout (2D lights)");

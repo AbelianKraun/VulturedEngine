@@ -459,6 +459,7 @@ internal sealed partial class EditorApp
         if (ProjectAssets.IsAvatar(asset)) return EditorIcon.PersonStanding;
         if (ProjectAssets.IsAnimatorController(asset)) return EditorIcon.GitBranch;
         if (ProjectAssets.IsGraph(asset)) return asset.EndsWith(BehaviourTreeGraph.Extension, StringComparison.OrdinalIgnoreCase) ? EditorIcon.GitBranch : EditorIcon.CircleDot;
+        if (ProjectAssets.IsSpriteRig(asset)) return EditorIcon.Bone;
         if (ProjectAssets.IsDialogue(asset)) return EditorIcon.MessageCircle;
         if (ProjectAssets.IsSubtitleTrack(asset)) return EditorIcon.Captions;
         if (ProjectAssets.IsLightProfile(asset) || LightProfile.IsBuiltIn(asset)) return EditorIcon.Lightbulb;
@@ -554,7 +555,7 @@ internal sealed partial class EditorApp
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) EditorWidgets.SetTooltip("The game's texts in each of its languages, for App.Localization and the Text key of components.");
         if (EditorWidgets.Toolbar(EditorIcon.GitBranch, "Animator controller", enabled: valid))
         {
-            var model = AnimatorCharacter()?.Components?.Animator?.Asset;
+            var model = AnimatorCharacter()?.Components is { } played ? played.Animator?.Asset ?? played.SpriteRig?.Rig : null;
             string? created = null;
             CreateAsset(name =>
             {
@@ -568,6 +569,18 @@ internal sealed partial class EditorApp
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) EditorWidgets.SetTooltip("States and transitions that choose the clips of a character. It starts with the model of the selected Animator.");
         DrawNewGraph(EditorIcon.CircleDot, "State machine", StateMachineGraph.Extension, "States with tasks, and the transitions between them, for what a character or a machine does.", valid);
         DrawNewGraph(EditorIcon.GitBranch, "Behaviour tree", BehaviourTreeGraph.Extension, "Tasks in order of priority that a character chooses from again and again.", valid);
+        if (EditorWidgets.Toolbar(EditorIcon.Bone, "Sprite rig", enabled: valid))
+        {
+            string? made = null;
+            CreateAsset(name =>
+            {
+                var key = ProjectAssets.InFolder(_assetFolder, name + SpriteRigAsset.Extension);
+                _assets.WriteSpriteRig(key, RigEditing.Starter(null, null, SceneView2D.PixelsPerUnit(_editScene)), overwrite: false);
+                return made = key;
+            });
+            if (made is not null) Try(() => OpenRig(made));
+        }
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) EditorWidgets.SetTooltip("Bones, parts and clips of a character made of sprites. Right after, choose its image in the Rig editor.");
         if (EditorWidgets.Toolbar(EditorIcon.MessageCircle, "Dialogue", enabled: valid))
             CreateAsset(name =>
             {
@@ -769,6 +782,7 @@ internal sealed partial class EditorApp
         }
         else if (ProjectAssets.IsAnimatorController(key)) OpenAnimator(key);
         else if (ProjectAssets.IsGraph(key)) Try(() => OpenLogic(key));
+        else if (ProjectAssets.IsSpriteRig(key)) Try(() => OpenRig(key));
         else if (ProjectAssets.IsPreset(key)) ApplyPreset(ComponentPresets.Read(_assets, key), InspectedNodes());
         else if (ProjectAssets.IsDialogue(key)) Try(() => OpenDialogue(key));
         else if (ProjectAssets.IsModel(key) || ProjectAssets.IsPrefab(key))
@@ -818,6 +832,12 @@ internal sealed partial class EditorApp
         if (ProjectAssets.IsStringTable(key) && EditorWidgets.Action("Edit strings", EditorTone.Primary)) OpenStrings(key);
         if (ProjectAssets.IsAnimatorController(key) && EditorWidgets.Action("Open in Animator", EditorTone.Primary)) Try(() => OpenAnimator(key));
         if (ProjectAssets.IsGraph(key) && EditorWidgets.Action("Open in Logic graph", EditorTone.Primary)) Try(() => OpenLogic(key));
+        if (ProjectAssets.IsSpriteRig(key))
+        {
+            if (EditorWidgets.Action("Open in Rig editor", EditorTone.Primary)) Try(() => OpenRig(key));
+            if (EditorWidgets.Action("Add to scene")) Try(() => AddRigToScene(key));
+        }
+        if (ProjectAssets.IsImage(key) && EditorWidgets.Action("Make a sprite rig")) Try(() => MakeRig(key));
         if (EditorWidgets.Action("Find references")) Try(() => _assetUsers = _assets.ReferencesTo(key));
         if (_assetUsers is { } users)
         {

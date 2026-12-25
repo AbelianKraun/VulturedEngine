@@ -270,7 +270,7 @@ internal sealed partial class ProjectAssets
     /// <summary>The compressed sounds already opened, by path and time of writing, with what is wrong with each.</summary>
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime Stamp, string? Error)> Sounds = new(StringComparer.Ordinal);
 
-    /// <summary>The tilesets, surface types, light profiles, ragdolls, avatars and compressed sounds that cannot be read, which no importer cooks, and the atlases that miss an image.</summary>
+    /// <summary>The tilesets, sprite rigs, surface types, light profiles, ragdolls, avatars and compressed sounds that cannot be read, which no importer cooks, and the atlases that miss an image.</summary>
     internal IEnumerable<(string Asset, string Message)> UnreadableAssets()
     {
         foreach (var key in ListFiles())
@@ -283,6 +283,7 @@ internal sealed partial class ProjectAssets
                 else if (IsWeatherProfile(key)) _ = ReadWeatherProfile(key);
                 else if (IsAnimatorController(key)) _ = ReadAnimatorController(key);
                 else if (IsGraph(key)) _ = ReadGraph(key);
+                else if (IsSpriteRig(key)) _ = ReadSpriteRig(key);
                 else if (IsFracture(key)) _ = ReadFracture(key);
                 else if (IsRagdoll(key)) _ = ReadRagdoll(key);
                 else if (IsAvatar(key)) _ = ReadAvatar(key);

@@ -319,6 +319,7 @@ internal static partial class BuildExport
             .Concat((localization?.Fonts ?? []).Select(key => new BuildAsset(key, BuildAssetKind.Raw)));
         return graph.Concat(extra).Concat(materials).Concat(surfaces).Concat(weathers).Concat(languages).Concat(controllers).Concat(graphs).Concat(branding.Select(key => new BuildAsset(key, BuildAssetKind.Pixels)))
             .SelectMany(asset => ProjectAssets.IsTileset(asset.Key) ? BuildDependencies.ForTileset(asset.Key, source)
+                : ProjectAssets.IsSpriteRig(asset.Key) ? BuildDependencies.ForSpriteRig(asset.Key, source)
                 : ProjectAssets.IsShaderAsset(asset.Key) ? BuildDependencies.ForShader(asset.Key, source)
                 : ProjectAssets.IsDialogue(asset.Key) ? BuildDependencies.ForDialogue(asset.Key, source)
                 : ProjectAssets.IsGraph(asset.Key) ? [asset with { Kind = BuildAssetKind.Raw }] : [asset])

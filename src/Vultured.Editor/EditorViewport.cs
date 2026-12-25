@@ -70,6 +70,7 @@ internal sealed partial class EditorApp
                     DebugDraw.Frustum(projection.ViewProjection, new Vector4(1, 0.75f, 0.25f, 1));
             }
             if (target.Runtime.Sprite is { } sprite) DrawSpriteOutline(target, sprite);
+            if (target.Runtime.SpriteRig is { } rig) DrawRigOutline(target, rig);
             if (target.Components?.Camera2D is { } flat) DrawCamera2D(target, flat);
             if (target.Runtime.Tilemap?.LocalBox is { } tiles) DrawFlatBox(target, tiles, new Vector4(0.37f, 0.82f, 1, 0.95f));
             if (PosedMesh.Place(target) is { } mesh)
@@ -169,7 +170,8 @@ internal sealed partial class EditorApp
             var passed = View2D && node.MeshRenderer is null && (node.Components?.Tilemap is not null || node.Components?.Sprite is { } sprite
                 && _sceneViewState.Skips(SpriteLayers.Contains(sprite.SortingLayer) ? sprite.SortingLayer : SortingLayers.Default));
             passed |= View2D && node.Components?.Sprite is not null && SpriteEditing.Rectangle(_editScene, node) is { } box && SpriteEditing.Surrounds(node, box, low, high);
-            var (bounds, world) = PosedMesh.Place(node) ?? (node.Runtime.Sprite?.LocalBox ?? node.Runtime.Tilemap?.LocalBox ?? new Aabb(Vector3.Zero, Vector3.Zero), node.WorldMatrix);
+            passed |= View2D && node.Components?.SpriteRig is { } drawn && _sceneViewState.Skips(SpriteLayers.Contains(drawn.SortingLayer) ? drawn.SortingLayer : SortingLayers.Default);
+            var (bounds, world) = node.Runtime.SpriteRig is { Bounds.IsEmpty: false } rig ? (rig.Bounds, Matrix4x4.Identity) : PosedMesh.Place(node) ?? (node.Runtime.Sprite?.LocalBox ?? node.Runtime.Tilemap?.LocalBox ?? new Aabb(Vector3.Zero, Vector3.Zero), node.WorldMatrix);
             if (!passed && owner.Parent is not null && ViewportSelection.Intersects(_viewCamera, size, min, max, bounds, world))
                 found.Add(owner.Id);
             foreach (var child in node.Children) Visit(child, owner);

@@ -47,6 +47,7 @@ internal static class ProjectScan
         problems.AddRange(AnimatorControllerProblems.Assets(assets));
         problems.AddRange(LogicProblems.Assets(assets, logicTypes));
         problems.AddRange(AvatarEditing.Problems(assets));
+        problems.AddRange(RigEditing.Problems(assets));
         var prefabs = Prefabs(project, assets, scriptTypes, problems);
         var dialogues = StoryScan.Dialogues(assets, problems);
         var missing = MissingAssets(assets, problems);

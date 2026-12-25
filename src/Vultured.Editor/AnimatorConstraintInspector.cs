@@ -38,9 +38,13 @@ internal static class AnimatorConstraintEditing
             case AnimatorConstraintKind.TwoBoneIk:
                 if (limbs.Length == 0) return null;
                 var hand = Named(limbs, "hand", "wrist", "foot", "ankle").DefaultIfEmpty(limbs[^1]).First();
-                return new() { Name = name, Bone = rig.Names[hand] };
+                return new() { Name = name, Bone = rig.Names[hand], Bend = rig.Flat ? -Vector3.UnitY : Vector3.UnitZ };
+            case AnimatorConstraintKind.Chain:
+                if (limbs.Length == 0) return null;
+                var tip = Named(limbs, "tail", "scarf", "rope", "chain", "tentacle").LastOrDefault(limbs.MaxBy(Above));
+                return new() { Name = name, Kind = kind, Bone = rig.Names[tip], Bones = Math.Min(Above(tip), 3), Bend = rig.Flat ? Vector3.UnitY : Vector3.UnitZ };
             default:
-                if (limbs.Length == 0 || rig.RootBone < 0) return null;
+                if (rig.Flat || limbs.Length == 0 || rig.RootBone < 0) return null;
                 var feet = Named(limbs, "foot", "ankle").Take(2).Select(bone => rig.Names[bone]).ToArray();
                 return new() { Name = name, Kind = kind, Feet = feet.Length > 0 ? feet : [rig.Names[limbs[^1]]] };
         }
@@ -151,6 +155,7 @@ internal sealed partial class EditorApp
     {
         AnimatorConstraintKind.TwoBoneIk => "Two-bone IK",
         AnimatorConstraintKind.LookAt => "Look at",
+        AnimatorConstraintKind.Chain => "Chain IK",
         _ => "Foot placement",
     };
 
@@ -188,6 +193,11 @@ internal sealed partial class EditorApp
                 var pitch = constraint.MaxPitch;
                 if (EditorWidgets.SliderFloat("Max up and down (°)", ref pitch, 0, 89)) edited = edited with { MaxPitch = Math.Clamp(pitch, 0, 89) };
                 DrawSmoothing();
+                break;
+            case AnimatorConstraintKind.Chain:
+                var links = constraint.Bones;
+                if (EditorWidgets.DragInt("Bones in the chain", ref links, 0.05f, 1, 64)) edited = edited with { Bones = Math.Clamp(links, 1, 64) };
+                DrawBend();
                 break;
             default:
                 var feet = constraint.Feet ?? [];

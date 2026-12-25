@@ -123,6 +123,7 @@ public sealed class ShadowCaster2D
     private Matrix4x4 _world;
     private (object? Shape, SpriteSettings? Sprite, Texture? Texture, SpriteSheet? Sheet, float Threshold, float Tolerance) _source;
     private (int Version, Vector2 CellSize) _tileSource;
+    private (SpriteRig? Rig, int Version, float Threshold, float Tolerance) _rigSource;
     private SortingLayerCache _layers;
     private bool _stale = true;
 
@@ -168,6 +169,18 @@ public sealed class ShadowCaster2D
         }
 
         _tileSource.Version = -1;
+        if (settings.Shape == ShadowCaster2DShape.Sprite && _node.Runtime is { Sprite: null, SpriteRig: { } rig })
+        {
+            var shown = rig.Refresh(scene);
+            var state = (rig, shown ? rig.Version : -1, settings.AlphaThreshold, settings.Tolerance);
+            if (!_stale && state == _rigSource && world == _world) return _pieces;
+            (_rigSource, _world, _stale, _source) = (state, world, false, default);
+            // Parts overlap and bend, so there is always somewhere for light to come out and go in again.
+            HasGaps = true;
+            _outline = shown ? rig.Outline(settings.AlphaThreshold, settings.Tolerance) : [];
+            return _pieces = _outline.Length == 0 ? [] : [Piece([.. _outline.SelectMany(Edges)], Flat(world))];
+        }
+        if (_rigSource.Rig is not null) (_rigSource, _stale) = (default, true);
         var sprite = settings.Shape == ShadowCaster2DShape.Sprite ? _node.Runtime.Sprite : null;
         var spriteSettings = sprite is null ? null : _node.Components!.Sprite;
         // The texture of a sprite that is off is not up to date, and it casts nothing.
@@ -201,8 +214,24 @@ public sealed class ShadowCaster2D
         var local = Vector2.Transform(point, inverse);
         if (_outline.Length == 0) return Settings.Shape == ShadowCaster2DShape.Tilemap && _tiles.Contains(local / _tileSource.CellSize);
         var inside = false;
+        // The parts of a rig lie over each other, and each one has its own holes.
+        if (_rigSource.Rig is not null) return Winding(local) != 0;
         foreach (var loop in _outline) inside ^= Contains(loop, local);
         return inside;
+    }
+
+    /// <summary>How many times the outlines go round a point: more than once where parts overlap, and not at all in a hole.</summary>
+    private int Winding(Vector2 point)
+    {
+        var turns = 0;
+        foreach (var loop in _outline)
+            for (var index = 0; index < loop.Length; index++)
+            {
+                var (a, b) = (loop[index], loop[(index + 1) % loop.Length]);
+                if (a.Y > point.Y == b.Y > point.Y) continue;
+                if (point.X < (b.X - a.X) * (point.Y - a.Y) / (b.Y - a.Y) + a.X) turns += b.Y > a.Y ? 1 : -1;
+            }
+        return turns;
     }
 
     internal static bool Contains(ReadOnlySpan<Vector2> loop, Vector2 point)

@@ -263,6 +263,8 @@ internal sealed partial class EditorApp
         void Visit(Node node)
         {
             if (!node.Visible) return;
+            if (node.Runtime.SpriteRig is { Bounds: { IsEmpty: false } bones })
+                foreach (var corner in new[] { bones.Min, bones.Max, new(bones.Min.X, bones.Max.Y, bones.Min.Z), new(bones.Max.X, bones.Min.Y, bones.Min.Z) }) points.Add(corner);
             if ((node.MeshRenderer?.Mesh?.LocalBox ?? node.Runtime.Sprite?.LocalBox ?? node.Runtime.Tilemap?.LocalBox) is { } box)
             {
                 var world = node.WorldMatrix;

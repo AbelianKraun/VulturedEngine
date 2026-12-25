@@ -219,7 +219,7 @@ internal sealed partial class EditorApp
         _gameFullscreen.Sync(_play is not null);
         if (ShortcutPressed(EditorCommand.GameFullscreen)) _gameFullscreen.Toggle(_play is not null);
         if (_transformDrag is not null || _navigation != NavigationDrag.None || ImGui.IsMouseDown(ImGuiMouseButton.Right)) return;
-        if (HandleSlicerShortcuts()) return;
+        if (HandleSlicerShortcuts() || HandleRigShortcuts()) return;
         foreach (var item in EditorCommands.All)
         {
             var command = item.Command;
@@ -352,6 +352,7 @@ internal sealed partial class EditorApp
         { Projector: not null } => EditorIcon.Projector,
         { Decal: not null } => EditorIcon.Sticker,
         { Sprite: not null } => EditorIcon.Image,
+        { SpriteRig: not null } => EditorIcon.Bone,
         { Tilemap: not null } => EditorIcon.BrickWall,
         { Audio: not null } => EditorIcon.Volume2,
         { Particles: not null } => EditorIcon.Sparkles,
@@ -385,7 +386,7 @@ internal sealed partial class EditorApp
         if (muted) ImGui.PushStyleColor(ImGuiCol.Text, Muted);
         var label = renaming ? "" : added ? EditorWidgets.Label(EditorIcon.Plus, DisplayName(node.Name)) : DisplayName(node.Name);
         var canHide = !renaming && node.Parent is not null;
-        var sorting = canHide && _sceneViewState.SortingLabels && node.Components?.Sprite is { } sorted ? SortingLabel(sorted) : null;
+        var sorting = canHide && _sceneViewState.SortingLabels && node.Components is { Sprite: not null } or { SpriteRig: not null } ? SortingLabel(SpriteOrder.Of(node)) : null;
         var sortingWidth = sorting is null ? 0 : ImGui.CalcTextSize(sorting).X + 8 * Scale;
         // A narrow panel keeps its room for the names.
         if (sortingWidth > ImGui.GetContentRegionAvail().X * 0.45f) (sorting, sortingWidth) = (null, 0);

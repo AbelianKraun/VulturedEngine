@@ -41,6 +41,11 @@ internal sealed partial class EditorApp
             if (_animatorOpen) _animatorOpen = false;
             else OpenAnimator(null);
         }
+        if (ImGui.MenuItem("Rig editor…", "", _rigOpen))
+        {
+            if (_rigOpen) _rigOpen = false;
+            else Try(() => OpenRig(null));
+        }
         ImGui.EndMenu();
     }
 

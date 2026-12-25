@@ -25,9 +25,9 @@ layout(location = 1) out vec2 tile;
 layout(location = 2) flat out vec4 uvRect;
 layout(location = 3) flat out vec4 uvClamp;
 layout(location = 4) flat out vec4 color;
-layout(location = 5) flat out vec4 axisX;
-layout(location = 6) flat out vec4 axisY;
-layout(location = 7) flat out float normalStrength;
+layout(location = 5) out vec3 axisX;
+layout(location = 6) out vec3 axisY;
+layout(location = 7) flat out vec3 relief;
 layout(location = 8) flat out vec4 glow;
 
 const vec2 corners[6] = vec2[](vec2(0, 0), vec2(1, 0), vec2(1, 1), vec2(0, 0), vec2(1, 1), vec2(0, 1));
@@ -40,8 +40,8 @@ void main() {
     uvRect = inUv;
     uvClamp = inClamp;
     color = inColor * space.tint;
-    axisX = vec4(mat3(space.world) * inAxisX.xyz, inAxisX.w);
-    axisY = vec4(mat3(space.world) * inAxisY.xyz, inAxisY.w);
-    normalStrength = inOrigin.w * space.normalStrength;
+    axisX = mat3(space.world) * inAxisX.xyz;
+    axisY = mat3(space.world) * inAxisY.xyz;
+    relief = vec3(inOrigin.w * space.normalStrength, inAxisX.w, inAxisY.w);
     glow = vec4(inGlow.rgb, inGlow.w + space.code);
 }

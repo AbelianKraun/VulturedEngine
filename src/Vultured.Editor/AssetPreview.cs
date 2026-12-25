@@ -43,6 +43,11 @@ internal sealed record AssetPreview(string Details, int Width = 0, int Height = 
                 StateMachineGraph machine => $"State machine · {LogicGraphEditing.Paths(machine.Machine).Count()} states, {machine.Blackboard.Length} values",
                 _ => "",
             });
+        if (ProjectAssets.IsSpriteRig(key))
+        {
+            var rig = assets.ReadSpriteRig(key);
+            return new($"Sprite rig · {rig.Bones.Length} bones, {rig.Parts.Length} parts, {rig.Clips.Length} clips");
+        }
         if (ProjectAssets.IsDialogue(key)) return new($"Dialogue · {assets.ReadDialogue(key, out _).Nodes.Count} nodes");
         if (ProjectAssets.IsSubtitleTrack(key)) return new($"Subtitles · {assets.ReadSubtitles(key).Cues.Count} cues");
         if (ProjectAssets.IsFracture(key))

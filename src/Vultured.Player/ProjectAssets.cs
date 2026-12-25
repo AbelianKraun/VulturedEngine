@@ -84,7 +84,7 @@ internal sealed partial class ProjectAssets
     public static bool IsModel(string key) => Importers.Find(key) is ModelImporter;
     public static bool IsVideo(string key) => Path.GetExtension(key).ToLowerInvariant() is ".mp4" or ".webm" or ".mov" or ".mkv";
     public static bool IsShader(string key) => Path.GetExtension(key).ToLowerInvariant() is ".glsl" or ".vert" or ".frag" or ".comp" or ".wgsl";
-    private static bool IsProjectAsset(string key) => CanImport(key) || IsMaterial(key) || IsPrefab(key) || IsPreset(key) || IsInputMap(key) || IsTileset(key) || IsSurfaceType(key) || IsWeatherProfile(key) || IsAnimatorController(key) || IsFracture(key) || IsRagdoll(key) || IsAvatar(key) || IsDialogue(key) || IsSubtitleTrack(key) || IsGraph(key);
+    private static bool IsProjectAsset(string key) => CanImport(key) || IsMaterial(key) || IsPrefab(key) || IsPreset(key) || IsInputMap(key) || IsTileset(key) || IsSurfaceType(key) || IsWeatherProfile(key) || IsAnimatorController(key) || IsSpriteRig(key) || IsFracture(key) || IsRagdoll(key) || IsAvatar(key) || IsDialogue(key) || IsSubtitleTrack(key) || IsGraph(key);
     public static bool CanImport(string key) => IsModel(key) || IsImage(key) || IsSkybox(key) || IsVideo(key) || IsShader(key)
         || IsAudio(key) || IsLightProfile(key) || IsFont(key) || IsStringTable(key) || Path.GetExtension(key).ToLowerInvariant() is ".raw";
 
@@ -584,6 +584,8 @@ internal sealed partial class ProjectAssets
 
     public ImportedModel Read(string asset)
     {
+        // A sprite rig has bones and clips too, for what plays them.
+        if (IsSpriteRig(asset)) return SpriteRigModel.Of(ReadSpriteRig(asset));
         if (!IsModel(asset)) throw new ArgumentException("Expected a glTF, GLB or OBJ asset name.");
         if (pack is null || HasPackedNative(asset)) return ((ModelAsset)LoadImported(asset)).Model;
         using var cooked = pack.Open(ModelEntry(asset));
@@ -724,6 +726,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
     // One for all scenes of a game: a view takes only so many different profiles, and tells them apart by their object.
     private readonly Func<string, LightProfile> _profiles = sharedMaterialOwner?._profiles ?? LightProfile.Cached(assets.Open);
     private Func<string, AnimatorController> _controllers = AnimatorController.Cached(assets.Open);
+    private Func<string, SpriteRigAsset> _spriteRigs = SpriteRigAsset.Cached(assets.Open);
     private readonly Dictionary<string, EnvironmentMap> _skyboxes = new(StringComparer.Ordinal);
     private readonly ConditionalWeakTable<Node, AnimatorBinding> _instances = new();
     private readonly Dictionary<string, ImportedModel> _imported = new(StringComparer.Ordinal);
@@ -734,7 +737,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
     private Terrain? _terrain;
     private Texture? _white;
 
-    private sealed record AnimatorBinding(string Key, ModelInstance Instance);
+    private sealed record AnimatorBinding(ImportedModel Model, ModelInstance Instance);
     private sealed class PaintBinding(SurfacePaintSettings paint, SurfaceSettings surface, DynamicTexture texture, Material material) : IDisposable
     {
         public SurfacePaintSettings Paint { get; set; } = paint;
@@ -750,6 +753,9 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
 
     /// <summary>Reads the animator controllers again the next time a scene is bound, after one was saved.</summary>
     public void ForgetAnimatorControllers() => _controllers = AnimatorController.Cached(assets.Open);
+
+    /// <summary>As <see cref="ForgetAnimatorControllers"/>, for sprite rigs.</summary>
+    public void ForgetSpriteRigs() => _spriteRigs = SpriteRigAsset.Cached(assets.Open);
 
     public Scene Clone(Scene scene)
     {
@@ -773,6 +779,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
         scene.ResolveAnimatorController = _controllers;
         scene.ResolveAnimationModel = ReadImported;
         scene.ResolveAvatar = assets.ReadAvatar;
+        scene.ResolveSpriteRig = _spriteRigs;
         foreach (var node in SceneEditing.Traverse(scene.Root))
         {
             if (node.MeshRenderer is { } renderer) (renderer.Mesh, renderer.Material) = (MeshOf(node), MaterialOf(node));
@@ -906,16 +913,17 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
     private void BindAnimator(Scene scene, Node node)
     {
         var settings = node.Components?.Animator;
-        var asset = settings?.Asset;
-        if (_instances.TryGetValue(node, out var current) && current.Key != asset)
+        var model = settings is null ? null : settings.Asset is { } asset ? ReadImported(asset)
+            : node.Runtime.SpriteRig is { } sprites && sprites.Load(scene.ResolveSpriteRig) ? SpriteRigModel.Of(sprites.Rig!) : null;
+        if (_instances.TryGetValue(node, out var current) && !ReferenceEquals(current.Model, model))
         {
             current.Instance.Unbind();
             _instances.Remove(node);
             current = null;
         }
-        if (asset is null || settings is null) return;
-        if (current is null) _instances.Add(node, current = new(asset, ModelInstance.Bind(ReadImported(asset), node, animateNodes: false)));
-        scene.CreateAnimator(settings, current.Instance, report: false);
+        if (model is null) return;
+        if (current is null) _instances.Add(node, current = new(model, ModelInstance.Bind(model, node, animateNodes: false)));
+        scene.CreateAnimator(settings!, current.Instance, report: false);
     }
 
     private ImportedModel ReadImported(string key) => _imported.TryGetValue(key, out var model) ? model : _imported[key] = assets.Read(key);

@@ -365,7 +365,8 @@ internal sealed class GltfScene
             var channels = new List<AnimationChannel>();
             foreach (var channel in clip.Channels)
             {
-                if (channel.Times.Length == 0 || instance.Nodes[channel.TargetNode] is not { } node) continue;
+                // glTF has no sprite swaps and drawing orders.
+                if (channel is SpriteSwapChannel or DrawOrderChannel || channel.Times.Length == 0 || instance.Nodes[channel.TargetNode] is not { } node) continue;
                 if (channel is MorphWeightChannel)
                 {
                     foreach (var part in ModelHierarchy.Parts(instance.Model, channel.TargetNode, node))

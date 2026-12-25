@@ -189,10 +189,10 @@ internal static class CaptureView
             foreach (var child in node.Children) Visit(child);
         }
 
-        static bool Draws(Node node) => node.MeshRenderer?.Mesh is not null || node.Runtime.Sprite is not null || node.Runtime.Tilemap is not null;
+        static bool Draws(Node node) => node.MeshRenderer?.Mesh is not null || node.Runtime.Sprite is not null || node.Runtime.SpriteRig is not null || node.Runtime.Tilemap is not null;
     }
 
-    private static bool IsWhole(Node node) => node.IsPrefabInstance || node.Components is { Animator: not null } or { Character: not null } or { Body: not null }
+    private static bool IsWhole(Node node) => node.IsPrefabInstance || node.Components is { Animator: not null } or { SpriteRig: not null } or { Character: not null } or { Body: not null }
         or { Vehicle: not null } or { Ragdoll: not null } or { RigidBody2D: not null } or { Character2D: not null };
 
     /// <summary>The box of a labelled node: everything in it when it is one object, else only what it draws itself.</summary>
@@ -203,6 +203,7 @@ internal static class CaptureView
         var bounds = Aabb.Empty;
         if (PosedMesh.Place(node) is { } mesh) bounds = bounds.Encapsulate(mesh.Box.Transform(mesh.World));
         if (node.Runtime.Sprite is { } sprite) bounds = bounds.Encapsulate(sprite.LocalBox.Transform(node.WorldMatrix).Moved(camera?.ParallaxShift(sprite.Settings) ?? default));
+        if (node.Runtime.SpriteRig is { Bounds.IsEmpty: false } rig) bounds = bounds.Encapsulate(rig.Bounds.Moved(camera?.ParallaxShift(rig.Look) ?? default));
         if (node.Runtime.WorldCanvas?.Quad is { } canvas) bounds = bounds.Encapsulate(canvas.LocalBox.Transform(node.WorldMatrix));
         if (node.Runtime.Tilemap?.LocalBox is { } tiles) bounds = bounds.Encapsulate(tiles.Transform(node.WorldMatrix));
         return bounds;

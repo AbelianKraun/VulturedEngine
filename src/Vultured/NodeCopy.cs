@@ -70,6 +70,9 @@ internal sealed class NodeCopy
         if (source.Runtime.Decal?.Material is { } decal) copy.Runtime.Decal!.Material = decal;
         if (source.Runtime.Sprite is { } sprite) 
             (copy.Runtime.Sprite!.Texture, copy.Runtime.Sprite.NormalMap, copy.Runtime.Sprite.EmissionMap) = (sprite.Texture, sprite.NormalMap, sprite.EmissionMap);
+        if (source.Runtime.SpriteRig is { } rig)
+            (copy.Runtime.SpriteRig!.Rig, copy.Runtime.SpriteRig.Texture, copy.Runtime.SpriteRig.NormalMap, copy.Runtime.SpriteRig.EmissionMap) =
+                (rig.Assigned, rig.Texture, rig.NormalMap, rig.EmissionMap);
         if (source.Runtime.Light2D?.Cookie is { } cookie2D) copy.Runtime.Light2D!.Cookie = cookie2D;
         if (source.Runtime.Tilemap is { } map)
             (copy.Runtime.Tilemap!.Tileset, copy.Runtime.Tilemap.Texture, copy.Runtime.Tilemap.NormalMap) = (map.AssignedTileset, map.Texture, map.NormalMap);

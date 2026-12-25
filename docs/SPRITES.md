@@ -141,7 +141,7 @@ In the editor, the component's **Clips** section adds a clip frame by frame or *
 
 To make an animated sprite from separate files, select the images in **Assets** with **Ctrl** or **Shift** and drag them into the scene view. The editor packs them into an atlas beside them and plays them in the order of their numbers, so `run_2` comes before `run_10`.
 
-Skeletal 2D animation is out of scope: there are no 2D bones, mesh deformation or Spine import. Build a character from several sprite nodes and move them from a script or with Tween, or use flipbooks.
+For a character of several images on bones, with meshes that bend, clips and inverse kinematics, see [Sprite rigs](SPRITE_RIGS.md). There is no importer for the files of other 2D animation tools; the rig format is JSON that a script can write.
 
 ## 2D camera
 

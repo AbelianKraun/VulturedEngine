@@ -327,6 +327,15 @@ try {
             '"wait 0.1;key N down;wait 0.05;key N up;wait 0.05;key J down;wait 0.05;key J up;key K down;wait 0.05;key K up;key R down;wait 0.05;key R up"')
         '2d-night-crowd' = @('--scene', '2d', '--frames', '90', '--input-script',
             '"wait 0.1;key N down;wait 0.05;key N up;wait 0.05;key Y down;wait 0.05;key Y up"')
+        # 1 opens the puppet with 2D bones: it waves, its other arm follows the firefly, and its shadow bends with it. The
+        # second one changes the hat (2), the face (3) and the clip (4), whose arm goes in front of the head, and lets the
+        # firefly go (5). The third brings 200 more in one draw (6, counted in the log below).
+        '2d-puppet'   = @('--scene', '2d', '--frames', '90',
+            '--input-script', '"wait 0.1;key Number1 down;wait 0.05;key Number1 up"')
+        '2d-puppet-changed' = @('--scene', '2d', '--frames', '110', '--input-script',
+            '"wait 0.1;key Number1 down;wait 0.05;key Number1 up;wait 0.2;key Number2 down;key Number3 down;key Number4 down;wait 0.05;key Number2 up;key Number3 up;key Number4 up;wait 0.05;key Number5 down;wait 0.05;key Number5 up"')
+        '2d-puppet-crowd' = @('--scene', '2d', '--frames', '90', '--input-script',
+            '"wait 0.1;key Number1 down;wait 0.05;key Number1 up;wait 0.05;key Number6 down;wait 0.05;key Number6 up"')
         'atmosphere'  = @('--scene', 'atmosphere', '--frames', '90')
         # G starts a breeze that the fog drifts with.
         'atmosphere-wind' = @('--scene', 'atmosphere', '--frames', '150',
@@ -887,6 +896,19 @@ try {
         }
         if ($name -eq '2d-night-crowd' -and $output -notmatch 'Last frame: .*Lights2D = 64, ShadowEdges2D = 1\d{4}\b') {
             Write-Host "FAIL $name : expected 64 lights with the edges of 2,000 casters"
+            return $false
+        }
+        if ($name -eq '2d-puppet' -and $output -notmatch "Puppet: the clip raised 'Blinked'\.") {
+            Write-Host "FAIL $name : expected the clip of the rig to raise its event"
+            return $false
+        }
+        if ($name -eq '2d-puppet-changed' -and ($output -notmatch 'gave it the crown\.' -or $output -notmatch 'made it look happy\.' -or
+                $output -notmatch 'plays Cheer\.' -or $output -notmatch 'weight of the reaching arm to 0\.')) {
+            Write-Host "FAIL $name : expected the Behaviour to change the hat, the face, the clip and the reaching arm"
+            return $false
+        }
+        if ($name -eq '2d-puppet-crowd' -and $output -notmatch 'Last frame: .*Sprites = 20\d, TileChunks = 0, SpriteDraws = [1-3]\b') {
+            Write-Host "FAIL $name : expected 200 more rigs in the draws the scene already had"
             return $false
         }
         if ($name -eq 'ui-input' -and

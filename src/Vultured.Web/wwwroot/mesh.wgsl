@@ -2421,9 +2421,9 @@ struct SpriteVaryings {
     @location(2) @interpolate(flat) uv: vec4f,
     @location(3) @interpolate(flat) uv_clamp: vec4f,
     @location(4) @interpolate(flat) color: vec4f,
-    @location(5) @interpolate(flat) axis_x: vec4f, // w = repetitions
-    @location(6) @interpolate(flat) axis_y: vec4f,
-    @location(7) @interpolate(flat) normal_strength: f32,
+    @location(5) axis_x: vec3f, // the directions of the width and the height, which turn along a bent part
+    @location(6) axis_y: vec3f,
+    @location(7) @interpolate(flat) relief: vec3f, // x = normal map strength, yz = repetitions along the width and the height
     @location(8) view_depth: f32,
     @location(9) @interpolate(flat) glow: vec4f,
 };
@@ -2441,14 +2441,34 @@ struct SpriteVaryings {
     let world = (to_world * vec4f(sprite.origin.xyz + sprite.axis_x.xyz * corner.x + sprite.axis_y.xyz * corner.y, 1.0)).xyz;
     let clip = frame.view_projection * vec4f(world, 1.0);
     return SpriteVaryings(clip, world, corner * vec2f(sprite.axis_x.w, sprite.axis_y.w), sprite.uv, sprite.uv_clamp, sprite.color * space.tint,
-        vec4f((to_world * vec4f(sprite.axis_x.xyz, 0.0)).xyz, sprite.axis_x.w), vec4f((to_world * vec4f(sprite.axis_y.xyz, 0.0)).xyz, sprite.axis_y.w),
-        sprite.origin.w * space.normal_strength.x, clip_view_depth(clip), vec4f(sprite.glow.rgb, sprite.glow.w + space.normal_strength.y));
+        (to_world * vec4f(sprite.axis_x.xyz, 0.0)).xyz, (to_world * vec4f(sprite.axis_y.xyz, 0.0)).xyz,
+        vec3f(sprite.origin.w * space.normal_strength.x, sprite.axis_x.w, sprite.axis_y.w), clip_view_depth(clip),
+        vec4f(sprite.glow.rgb, sprite.glow.w + space.normal_strength.y));
+}
+
+// The parts of the sprite rigs (sprite_skin.vert): per part five vectors, per bone the rows of its matrix.
+@group(3) @binding(153) var<storage, read> sprite_skins: array<vec4f>;
+
+@vertex fn sprite_skin_vertex(@location(0) position: vec2f, @location(1) uv: vec2f, @location(2) joints: vec4u, @location(3) weights: vec4f,
+    @location(4) part: u32) -> SpriteVaryings {
+    let placement = sprite_skins[part + 3];
+    let axes = sprite_skins[part + 4];
+    let bones = u32(placement.y);
+    var rows = mat3x4f();
+    for (var i = 0; i < 4; i++) {
+        let bone = bones + joints[i] * 3;
+        rows += weights[i] * mat3x4f(sprite_skins[bone], sprite_skins[bone + 1], sprite_skins[bone + 2]);
+    }
+    let world = vec4f(position, 0.0, 1.0) * rows;
+    let clip = frame.view_projection * vec4f(world, 1.0);
+    return SpriteVaryings(clip, world, uv, vec4f(0, 0, 1, 1), sprite_skins[part + 2], sprite_skins[part],
+        vec4f(axes.xy, 0.0, 0.0) * rows, vec4f(axes.zw, 0.0, 0.0) * rows, vec3f(placement.x, 1.0, 1.0), clip_view_depth(clip), sprite_skins[part + 1]);
 }
 
 // The texture coordinate under the fragment. Interpolation may pass the last edge by a rounding error, which stays in the
 // last repetition.
 fn sprite_uv(input: SpriteVaryings) -> vec2f {
-    let last = ceil(vec2f(input.axis_x.w, input.axis_y.w)) - 1.0;
+    let last = ceil(input.relief.yz) - 1.0;
     let local = input.tile - clamp(floor(input.tile), vec2f(0), last);
     return clamp(input.uv.xy + (input.uv.zw - input.uv.xy) * local, input.uv_clamp.xy, input.uv_clamp.zw);
 }
@@ -2479,7 +2499,7 @@ fn sprite_blended(input: SpriteVaryings, color: vec3f, alpha: f32) -> vec4f {
     if texel.a <= 0.0 { discard; }
     if debug_view() != 0 {
         if debug_view() == DEBUG_LIGHTING_ONLY { return vec4f(vec3f(0.5), texel.a); }
-        let face = direction(cross(input.axis_x.xyz, input.axis_y.xyz));
+        let face = direction(cross(input.axis_x, input.axis_y));
         let n = select(face, -face, dot(face, view_direction_from(input.position)) < 0.0);
         return vec4f(debug_surface(input.position, n, texel.rgb, 0.0, 1.0, 1.0, input.clip.xy, frame.light_masks.y).rgb, texel.a);
     }
@@ -2665,10 +2685,10 @@ fn lights_2d(at: vec2f, normal: vec3f, code: i32, pixel: vec2f) -> Light2DSum {
     let uv_dy = dpdy(input.tile) * span;
     var texel = textureSampleGrad(sprite_texture, sprite_sampler, uv, uv_dx, uv_dy) * input.color;
     let glow = sprite_glow(input, uv, uv_dx, uv_dy);
-    let slope = (textureSampleGrad(sprite_normals, sprite_normal_sampler, uv, uv_dx, uv_dy).xy * 2.0 - 1.0) * input.normal_strength;
+    let slope = (textureSampleGrad(sprite_normals, sprite_normal_sampler, uv, uv_dx, uv_dy).xy * 2.0 - 1.0) * input.relief.x;
     if texel.a <= 0.0 { discard; }
-    let t = direction(input.axis_x.xyz);
-    let b = direction(input.axis_y.xyz);
+    let t = direction(input.axis_x);
+    let b = direction(input.axis_y);
     let v = view_direction_from(input.position);
     // Both faces show, so the normal turns to whoever looks.
     var face = direction(cross(t, b));

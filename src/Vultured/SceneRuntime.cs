@@ -32,6 +32,7 @@ public sealed partial class SceneRuntime : IDisposable
     private readonly Func<string, SurfaceType?>? _surfaceResolver;
     private readonly Func<string, WeatherProfile?>? _weatherResolver;
     private readonly Func<string, AnimatorController?>? _controllerResolver;
+    private readonly Func<string, SpriteRigAsset?>? _spriteRigResolver;
     private readonly Func<string, FractureData?>? _fractureResolver;
     private readonly Func<string, LightProfile?>? _profileResolver;
     private readonly Func<string, Texture?>? _linearTextureResolver;
@@ -193,6 +194,8 @@ public sealed partial class SceneRuntime : IDisposable
                 };
             if (scene.ResolveAnimatorController is null && assets.OpenAsset is { } openController)
                 scene.ResolveAnimatorController = _controllerResolver = AnimatorController.Cached(openController);
+            if (scene.ResolveSpriteRig is null && assets.OpenAsset is { } openRig)
+                scene.ResolveSpriteRig = _spriteRigResolver = SpriteRigAsset.Cached(openRig);
             if (scene.ResolveFracture is null && assets.OpenAsset is { } openFracture)
                 scene.ResolveFracture = _fractureResolver = key =>
                 {
@@ -618,6 +621,7 @@ public sealed partial class SceneRuntime : IDisposable
         if (ReferenceEquals(_scene.ResolveSurfaceType, _surfaceResolver)) _scene.ResolveSurfaceType = null;
         if (ReferenceEquals(_scene.ResolveWeatherProfile, _weatherResolver)) _scene.ResolveWeatherProfile = null;
         if (ReferenceEquals(_scene.ResolveAnimatorController, _controllerResolver)) _scene.ResolveAnimatorController = null;
+        if (ReferenceEquals(_scene.ResolveSpriteRig, _spriteRigResolver)) _scene.ResolveSpriteRig = null;
         if (ReferenceEquals(_scene.ResolveFracture, _fractureResolver)) _scene.ResolveFracture = null;
         if (ReferenceEquals(_scene.ResolveSceneTexture, _sceneTextureResolver)) _scene.ResolveSceneTexture = null;
         if (ReferenceEquals(_scene.ResolveLinearSceneTexture, _linearTextureResolver)) _scene.ResolveLinearSceneTexture = null;

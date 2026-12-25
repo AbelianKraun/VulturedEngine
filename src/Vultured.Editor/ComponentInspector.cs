@@ -417,6 +417,7 @@ internal sealed partial class EditorApp
             return;
         }
         if (type.Name == "sprite" && DrawSpriteField(nodes[0], type, field, settings)) return;
+        if (type.Name == "spriteRig" && DrawSpriteRigField(nodes, type, field, settings)) return;
         if (type.Name is "light2D" or "shadowCaster2D" && DrawLight2DField(nodes[0], type, field, settings)) return;
         if (type.Name == "spriteAnimator" && DrawSpriteAnimatorField(nodes[0], type, field.Name, settings)) return;
         if (type.Name == "hitboxes" && DrawHitboxesField(nodes[0], field.Name, settings)) return;
@@ -475,6 +476,7 @@ internal sealed partial class EditorApp
         "meshRenderer" => EditorIcon.Box,
         "sprite" => EditorIcon.Image,
         "spriteAnimator" => EditorIcon.Film,
+        "spriteRig" => EditorIcon.Bone,
         "camera2D" => EditorIcon.Camera,
         "tilemap" => EditorIcon.BrickWall,
         "material" => EditorIcon.Palette,

@@ -286,7 +286,7 @@ public sealed class Replay
             to.Components = new()
             {
                 MeshRenderer = all.MeshRenderer is { } drawn && _settings.Material is not null ? drawn with { Overrides = null } : all.MeshRenderer,
-                Surface = _settings.Material is null ? all.Surface : null, Sprite = all.Sprite, SpriteAnimator = all.SpriteAnimator,
+                Surface = _settings.Material is null ? all.Surface : null, Sprite = all.Sprite, SpriteAnimator = all.SpriteAnimator, SpriteRig = all.SpriteRig,
                 Animator = all.Animator is { } animator ? animator with { Constraints = null } : null, MorphTargets = all.MorphTargets,
             };
             if (from.MeshRenderer is not { } renderer || to.MeshRenderer is not { } copy) return;

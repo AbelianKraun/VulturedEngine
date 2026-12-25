@@ -190,6 +190,7 @@ internal sealed partial class EditorApp
             if (!node.Visible) return;
             if (PosedMesh.Place(node) is { } mesh) bounds = bounds.Encapsulate(mesh.Box.Transform(mesh.World));
             if (node.Runtime.Sprite is { } sprite) bounds = bounds.Encapsulate(sprite.LocalBox.Transform(node.WorldMatrix).Moved(camera?.ParallaxShift(sprite.Settings) ?? default));
+            if (node.Runtime.SpriteRig is { Bounds.IsEmpty: false } rig) bounds = bounds.Encapsulate(rig.Bounds.Moved(camera?.ParallaxShift(rig.Look) ?? default));
             if (node.Runtime.WorldCanvas?.Quad is { } canvas) bounds = bounds.Encapsulate(canvas.LocalBox.Transform(node.WorldMatrix));
             if (node.Runtime.Tilemap?.LocalBox is { } tiles) bounds = bounds.Encapsulate(tiles.Transform(node.WorldMatrix));
             foreach (var child in node.Children) Visit(child);

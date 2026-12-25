@@ -81,6 +81,7 @@ public sealed class FootPlacement : AnimatorConstraint
 
     private protected override void BindBones(AnimationRig rig)
     {
+        if (rig.Flat) throw new ArgumentException("Foot placement stands on the ground of the 3D physics. Use two-bone IK for the legs of a sprite rig.");
         var pelvis = Pelvis is null ? rig.RootBone : Require(rig, Pelvis);
         if (pelvis < 0) throw new ArgumentException("The model has no skin, so name the pelvis bone.");
         var feet = new Foot[_names.Length];

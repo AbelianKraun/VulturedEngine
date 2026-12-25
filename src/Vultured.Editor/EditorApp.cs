@@ -220,6 +220,7 @@ internal sealed partial class EditorApp : Application
         if (Editing) Try(DrawGuiLayout);
         if (Editing) Try(DrawTilePalette);
         Try(DrawSlicer);
+        Try(DrawRigWindow);
         if (ImGui.IsMouseReleased(ImGuiMouseButton.Left))
         {
             EndAssetDrag();

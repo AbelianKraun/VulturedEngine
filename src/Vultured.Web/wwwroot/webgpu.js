@@ -360,6 +360,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
         { binding: 151, visibility: fragment, buffer: { type: "read-only-storage" } },
         { binding: 152, visibility: fragment, texture: { sampleType: "depth" } },
     ]);
+    // The parts and bones of the frame's sprite rigs (SpriteSkinBuffers).
+    const spriteSkinLayout = makeLayout([{ binding: 153, visibility: vertex, buffer: { type: "read-only-storage" } }]);
     // One water surface: its values and ripple grid, flow and normal maps, the opaque snapshot it refracts, the wave tables.
     const waterLayout = makeLayout([
         { binding: 40, visibility: vertex | fragment, buffer: { type: "uniform" } },
@@ -509,7 +511,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
         environmentSky, environmentDownsample, prefilter, irradiance, brdf, prepass, waterPrepass,
         gtao, trace, aoFilter, reflectionFilter, aoUpsample, reflectionUpsample, hizBase, hizReduce, hdrCopy, hdrReduce,
         worldTextDepthTested, worldTextOnTop, particleAlpha, particleAdditive, trailAlpha, trailAdditive,
-        light2DShadows, [spriteUnlit, spriteLit], [spriteUnlitAdded, spriteLitAdded], ...backdropBlurs] = await Promise.all([
+        light2DShadows, [spriteUnlit, spriteLit], [spriteUnlitAdded, spriteLitAdded],
+        spriteSkinAlpha, spriteSkinAdded, ...backdropBlurs] = await Promise.all([
         // Water writes depth over the opaque scene it refracts, unculled as on desktop.
         pipeline({
             label: "Vultured Web water", layout: pipelineLayout(frameLayout, waterLayout),
@@ -690,6 +693,20 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
                     arrayStride: slot ? 0 : 112, stepMode: "instance",
                     attributes: Array.from({ length: fields }, (_, i) => ({ format: "float32x4", offset: i * 16, shaderLocation: slot * 7 + i })),
                 })),
+            },
+            fragment: { module: shader, entryPoint, targets: [{ format: hdrFormat, blend: blending }] },
+            primitive: { cullMode: "none" },
+            depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare: "less-equal" },
+        })))),
+        // The parts of the sprite rigs: indexed triangles of 32-byte SpriteSkinVertex, in the same order as the sprites.
+        ...[blend, additive].map(blending => Promise.all(["sprite_fragment", "sprite_lit_fragment"].map(entryPoint => pipeline({
+            label: `Vultured Web sprite rigs (${entryPoint})`,
+            layout: pipelineLayout(frameLayout, spriteLayout, light2DLayout, spriteSkinLayout),
+            vertex: {
+                module: shader, entryPoint: "sprite_skin_vertex", buffers: [{
+                    arrayStride: 32, attributes: [["float32x2", 0], ["float32x2", 8], ["uint8x4", 16], ["unorm16x4", 20], ["uint32", 28]]
+                        .map(([format, offset], shaderLocation) => ({ format, offset, shaderLocation })),
+                }],
             },
             fragment: { module: shader, entryPoint, targets: [{ format: hdrFormat, blend: blending }] },
             primitive: { cullMode: "none" },
@@ -1146,6 +1163,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
     let spriteBuffer;
     let spriteSpaces;
     let spriteDraw;
+    let spriteSkinVertices, spriteSkinIndices, spriteSkinData, spriteSkinGroup;
 
     function addTexture(width, height, srgb, rgba, mipmaps = true, id = nextResource++) {
         const mipLevelCount = mipmaps ? Math.floor(Math.log2(Math.max(width, height))) + 1 : 1;
@@ -2125,7 +2143,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
     // The frame's sprites after the transparent meshes, as Renderer records them, in the order SpriteBatcher sorted them.
     function drawSprites(pass) {
         if (!spriteDraw) return;
-        const { instances, batches, spaces } = spriteDraw;
+        const { instances, batches, spaces, skinVertices, skinIndices, skinData } = spriteDraw;
         spriteDraw = undefined;
         if (!spriteBuffer || spriteBuffer.size < instances.byteLength) {
             spriteBuffer?.destroy();
@@ -2137,11 +2155,22 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
         }
         if (instances.byteLength) device.queue.writeBuffer(spriteBuffer, 0, instances);
         device.queue.writeBuffer(spriteSpaces, 0, spaces);
+        if (skinIndices.byteLength) uploadSpriteSkins(skinVertices, skinIndices, skinData);
         pass.setBindGroup(0, frameGroup);
         pass.setBindGroup(2, light2DGroup);
         let bound, boundChunk, boundSpace;
-        for (let i = 0; i < batches.length; i += 9) {
-            const [texture, normal, lit, first, count, chunk, space, emission, added] = batches.subarray(i, i + 9);
+        for (let i = 0; i < batches.length; i += 10) {
+            const [texture, normal, lit, first, count, chunk, space, emission, added, skin] = batches.subarray(i, i + 10);
+            if (skin) {
+                pass.setPipeline(bound = (added ? spriteSkinAdded : spriteSkinAlpha)[lit]);
+                pass.setVertexBuffer(0, spriteSkinVertices);
+                pass.setIndexBuffer(spriteSkinIndices, "uint32");
+                pass.setBindGroup(1, spriteGroups.get(`${texture},${normal},${emission}`) ?? spriteGroup(texture, normal, emission));
+                pass.setBindGroup(3, spriteSkinGroup);
+                pass.drawIndexed(count, 1, first);
+                boundChunk = undefined;
+                continue;
+            }
             if (chunk !== boundChunk) pass.setVertexBuffer(0, chunk ? spriteChunks.get(chunk) : spriteBuffer);
             if (space !== boundSpace) pass.setVertexBuffer(1, spriteSpaces, space * 96);
             [boundChunk, boundSpace] = [chunk, space];
@@ -2150,6 +2179,22 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
             pass.setBindGroup(1, spriteGroups.get(`${texture},${normal},${emission}`) ?? spriteGroup(texture, normal, emission));
             pass.draw(6, count, 0, first);
         }
+    }
+
+    function uploadSpriteSkins(vertices, indices, data) {
+        const { VERTEX, INDEX, STORAGE } = GPUBufferUsage;
+        const room = (old, bytes, label, usage) => {
+            if (old && old.size >= bytes.byteLength) return old;
+            old?.destroy();
+            return buffer(label, Math.max(16384, bytes.byteLength * 2), usage);
+        };
+        spriteSkinVertices = room(spriteSkinVertices, vertices, "Vultured Web sprite rig vertices", VERTEX);
+        spriteSkinIndices = room(spriteSkinIndices, indices, "Vultured Web sprite rig indices", INDEX);
+        const bones = room(spriteSkinData, data, "Vultured Web sprite rig bones", STORAGE);
+        if (bones !== spriteSkinData) spriteSkinGroup = group(spriteSkinLayout, [{ binding: 153, resource: { buffer: spriteSkinData = bones } }]);
+        device.queue.writeBuffer(spriteSkinVertices, 0, vertices);
+        device.queue.writeBuffer(spriteSkinIndices, 0, indices);
+        device.queue.writeBuffer(spriteSkinData, 0, data);
     }
 
     function spriteGroup(texture, normal, emission) {
@@ -2845,8 +2890,9 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
             drawParticles(instances, batches, axes) {
                 particleDraw = { instances, batches: new Int32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4), axes };
             },
-            drawSprites(instances, batches, spaces, lights, outlines, edges) {
-                spriteDraw = { instances, batches: new Int32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4), spaces, lights, outlines, edges };
+            drawSprites(instances, batches, spaces, lights, outlines, edges, skinVertices, skinIndices, skinData) {
+                spriteDraw = { instances, batches: new Int32Array(batches.buffer, batches.byteOffset, batches.byteLength / 4), spaces, lights, outlines, edges,
+                    skinVertices, skinIndices, skinData };
             },
             addSpriteChunk(instances) {
                 spriteChunks.set(nextSpriteChunk, upload(instances, GPUBufferUsage.VERTEX, "Vultured Web tilemap chunk"));

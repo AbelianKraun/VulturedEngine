@@ -45,6 +45,8 @@ internal enum VertexInput
     WorldTextInstance,
     /// <summary>One quad per sprite piece (<see cref="Vultured.SpriteInstance"/>), no vertices of its own.</summary>
     SpriteInstance,
+    /// <summary>Vertex of a sprite rig (<see cref="Vultured.SpriteSkinVertex"/>): position, texture coordinate, four bones and weights, and its part.</summary>
+    SpriteSkin,
     /// <summary>One edge of a 2D shadow caster (<see cref="Vultured.ShadowEdge2D"/>) per instance.</summary>
     ShadowEdge2D,
     /// <summary>Per-instance grass blade (base position, packed variation bits) at binding 0.</summary>
@@ -300,6 +302,19 @@ internal static unsafe class PipelineFactory
                 vertexInput.PVertexBindingDescriptions = &glyphBinding;
                 vertexInput.VertexAttributeDescriptionCount = fields;
                 vertexInput.PVertexAttributeDescriptions = glyphAttributes;
+            }
+            else if (options.VertexInput == VertexInput.SpriteSkin)
+            {
+                var skinBinding = new VertexInputBindingDescription(0, (uint)sizeof(SpriteSkinVertex), VertexInputRate.Vertex);
+                var skinAttributes = stackalloc VertexInputAttributeDescription[]
+                {
+                    new(0, 0, Format.R32G32Sfloat, 0), new(1, 0, Format.R32G32Sfloat, 8), new(2, 0, Format.R8G8B8A8Uint, 16),
+                    new(3, 0, Format.R16G16B16A16Unorm, 20), new(4, 0, Format.R32Uint, 28),
+                };
+                vertexInput.VertexBindingDescriptionCount = 1;
+                vertexInput.PVertexBindingDescriptions = &skinBinding;
+                vertexInput.VertexAttributeDescriptionCount = 5;
+                vertexInput.PVertexAttributeDescriptions = skinAttributes;
             }
             else if (options.VertexInput == VertexInput.GrassInstance)
             {

@@ -41,7 +41,8 @@ public sealed partial class SceneRuntime
             if (components.Tween is { } tween) AddTween(node, tween);
             if (components.Ragdoll is { } ragdoll) AddRagdoll(node, ragdoll);
             if (components.Vehicle is { } vehicle) AddVehicle(node, vehicle);
-            if (components.Animator is { Asset: { } modelKey } animator) AddAnimator(node, modelKey, animator);
+            if (components.SpriteRig is not null) _scene.PrepareSpriteRig(node);
+            if (components.Animator is { } animator) AddAnimator(node, animator);
         }
         SyncTilemaps();
         AddMainViewForOffscreenCameras();
@@ -63,9 +64,12 @@ public sealed partial class SceneRuntime
         agent.TurnSpeed = settings.TurnSpeed;
     }
 
-    private void AddAnimator(Node node, string model, AnimatorSettings settings)
+    /// <summary>An animator for the model of its settings, or for the Sprite rig of the node. One with neither plays nothing.</summary>
+    private void AddAnimator(Node node, AnimatorSettings settings)
     {
-        var player = _animators[node] = _scene.CreateAnimator(settings, ModelInstance.Bind(ReadModel(model, _assets), node));
+        var model = settings.Asset is { } key ? ModelInstance.Bind(ReadModel(key, _assets), node) : _scene.BindSpriteRig(node);
+        if (model is null) return;
+        var player = _animators[node] = _scene.CreateAnimator(settings, model);
         node.CountEdit();
         // This frame's animators have advanced already, so a model added now would be drawn once in its rest pose.
         if (_scripts is not null) player.Evaluate();

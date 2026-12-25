@@ -238,8 +238,8 @@ internal sealed partial class EditorApp
     /// <summary>The node whose sorting popup is open in the hierarchy.</summary>
     private Guid? _sortingNode;
 
-    private static string SortingLabel(SpriteSettings sprite) => sprite.SortingLayer == SortingLayers.Default
-        ? $"{sprite.OrderInLayer}" : $"{sprite.SortingLayer} · {sprite.OrderInLayer}";
+    private static string SortingLabel((string Layer, short Order) sorting) => sorting.Layer == SortingLayers.Default
+        ? $"{sorting.Order}" : $"{sorting.Layer} · {sorting.Order}";
 
     /// <summary>The sorting layer and order of a sprite at the end of its hierarchy row. Returns whether the pointer is on it.</summary>
     private bool DrawSortingLabel(string label, float width)
@@ -268,15 +268,15 @@ internal sealed partial class EditorApp
         if (nodes.Length == 0) ImGui.CloseCurrentPopup();
         else
         {
-            var sprite = nodes[^1].Components!.Sprite!;
-            if (EditorWidgets.BeginCombo("Sorting layer", sprite.SortingLayer))
+            var (sorting, place) = SpriteOrder.Of(nodes[^1]);
+            if (EditorWidgets.BeginCombo("Sorting layer", sorting))
             {
                 foreach (var layer in SpriteLayers.Names)
-                    if (EditorWidgets.SelectionRow($"{layer}##layer", layer == sprite.SortingLayer))
+                    if (EditorWidgets.SelectionRow($"{layer}##layer", layer == sorting))
                         OrderSprites("Change sorting layer", nodes, all => { foreach (var node in all) SpriteOrder.Set(node, layer, null); });
                 ImGui.EndCombo();
             }
-            var order = (int)sprite.OrderInLayer;
+            var order = (int)place;
             DragEdit("Order in layer", EditorWidgets.DragInt("Order in layer", ref order, 0.2f, short.MinValue, short.MaxValue),
                 () => { foreach (var node in nodes) SpriteOrder.Set(node, null, (short)order); }, nodes);
             ImGui.Separator();

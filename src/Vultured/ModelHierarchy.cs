@@ -61,6 +61,9 @@ public static class ModelHierarchy
         void Visit(int id, Node parent, int position)
         {
             var source = data.Nodes[id];
+            // The bones of a sprite rig have names of their own, so what else hangs beside them does not matter.
+            if (data.SpriteRig is not null)
+                for (position = 0; position < parent.Children.Count && parent.Children[position].Name != source.Name; position++) { }
             if (position >= parent.Children.Count || parent.Children[position] is not { } node || node.Name != source.Name) return;
             nodes[id] = node;
             var firstChild = PartCount(data, id) is var parts && parts > 1 ? parts : 0;

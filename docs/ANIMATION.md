@@ -92,6 +92,7 @@ Clips know nothing of the scene: a walk made for a flat floor cuts through steps
 | Constraint | What it does |
 |---|---|
 | `TwoBoneIk` | bends an arm or a leg so that its last bone reaches `Target` |
+| `ChainIk` | bends a tail, a tentacle or a rope of bones so that its last bone reaches `Target` |
 | `LookAtConstraint` | turns a head, or a chain of bones up from it, to face `Target` |
 | `FootPlacement` | stands the feet on the ground under them, with the hips and soles to match |
 
@@ -118,6 +119,8 @@ public override void Stop() => App.GetAnimator(Node)?.RemoveConstraint(_reach);
 **Order.** Constraints run in the order of `Constraints`, each on the result of those before it, once a frame: after `Update`, tweens and physics, and before `LateUpdate`. So a target moved in `Update` is reached in the same frame, and `LateUpdate` reads the final pose. If `LateUpdate` moves a target, call `animator.SolveConstraints()` to apply them again.
 
 **Two-bone IK.** Name the last bone: the hand or the foot. The two bones above it bend, and joints between them, such as twist bones, are not supported. The elbow or knee keeps the direction it has in the clip unless `Pole`, a node, says where to point it. `Bend` is the direction for a limb that the clip leaves straight. `MatchRotation` goes from 0 to 1 and gives the hand the target's rotation. A target out of reach straightens the limb towards it.
+
+**Chain.** `ChainIk("Tail", "Tail.5", bones: 4)` turns the four bones above `Tail.5`, starting from the animated pose. `Bend` is the side a straight chain gives way to when the target comes near. A target out of reach straightens the chain towards it.
 
 **Look-at.** `Bones` is how many bones share the turn, counting up from the named one: 2 is head and neck. `Forward` is the way the bone faces with the model at rest, +Z by default. `MaxYaw` and `MaxPitch` limit the turn in degrees, and `Smoothing` is the time in seconds to follow a target. When the target leaves the scene or becomes null, the gaze returns to the animation.
 

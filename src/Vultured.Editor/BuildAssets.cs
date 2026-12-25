@@ -49,6 +49,8 @@ internal static class BuildDependencies
             Add(c?.Sprite?.Texture, BuildAssetKind.Color);
             Add(c?.Sprite?.NormalMap, BuildAssetKind.Normal);
             Add(c?.Sprite?.EmissionMap, BuildAssetKind.Color);
+            if (c?.SpriteRig?.Rig is { Length: > 0 } rig) assets.UnionWith(ForSpriteRig(rig, source));
+            Add(c?.SpriteRig?.Texture, BuildAssetKind.Color);
             Add(c?.Light2D?.Cookie, BuildAssetKind.Color);
             if (c?.Tilemap?.Tileset is { Length: > 0 } tileset) assets.UnionWith(ForTileset(tileset, source));
             Add(c?.Decal?.AlbedoTexture, BuildAssetKind.Color);
@@ -110,6 +112,16 @@ internal static class BuildDependencies
         if (source?.ReadTileset(key) is not { } tiles) yield break;
         if (tiles.Texture is { Length: > 0 } texture) yield return Reference(texture, BuildAssetKind.Color, source);
         if (tiles.NormalMap is { Length: > 0 } normal) yield return Reference(normal, BuildAssetKind.Normal, source);
+    }
+
+    /// <summary>A sprite rig and the images of its parts.</summary>
+    public static IEnumerable<BuildAsset> ForSpriteRig(string key, ProjectAssets? source)
+    {
+        yield return Reference(key, BuildAssetKind.Raw, source);
+        if (source?.ReadSpriteRig(key) is not { } rig) yield break;
+        if (rig.Texture is { Length: > 0 } texture) yield return Reference(texture, BuildAssetKind.Color, source);
+        if (rig.NormalMap is { Length: > 0 } normal) yield return Reference(normal, BuildAssetKind.Normal, source);
+        if (rig.EmissionMap is { Length: > 0 } emission) yield return Reference(emission, BuildAssetKind.Color, source);
     }
 
     /// <summary>A surface type, its sounds and its decal. The build finds its prefabs with the ones scripts spawn.</summary>

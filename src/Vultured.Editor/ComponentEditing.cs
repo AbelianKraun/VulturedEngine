@@ -192,6 +192,9 @@ internal static class ComponentEditing
         new("spriteAnimator", "Sprite animator", typeof(SpriteAnimatorSettings), config => config.SpriteAnimator,
             (config, value) => config with { SpriteAnimator = (SpriteAnimatorSettings?)value },
             (_, value, _) => ((SpriteAnimatorSettings)value).Validate()),
+        new("spriteRig", "Sprite rig", typeof(SpriteRigSettings), config => config.SpriteRig,
+            (config, value) => config with { SpriteRig = (SpriteRigSettings?)value },
+            (_, value, assets) => RigEditing.Check((SpriteRigSettings)value, assets)),
         new("tilemap", "Tilemap", typeof(TilemapSettings), config => config.Tilemap,
             (config, value) => config with { Tilemap = (TilemapSettings?)value },
             (_, value, assets) => TilemapEditing.Check((TilemapSettings)value, assets)),
@@ -327,7 +330,7 @@ internal static class ComponentEditing
             (_, value, _) => ((HitboxesSettings)value).Validate()),
         new("animator", "Animator", typeof(AnimatorSettings), config => config.Animator,
             (config, value) => config with { Animator = (AnimatorSettings?)value },
-            (_, value, assets) => CheckAnimator((AnimatorSettings)value, assets)),
+            (node, value, assets) => CheckAnimator(node, (AnimatorSettings)value, assets)),
         new("breakable", "Breakable", typeof(BreakableSettings), config => config.Breakable,
             (config, value) => config with { Breakable = (BreakableSettings?)value },
             (_, value, assets) => CheckBreakable((BreakableSettings)value, assets)),
@@ -841,7 +844,7 @@ internal static class ComponentEditing
         assets.ValidateMaterial(settings);
     }
 
-    private static void CheckAnimator(AnimatorSettings settings, ProjectAssets assets)
+    private static void CheckAnimator(Node node, AnimatorSettings settings, ProjectAssets assets)
     {
         Range(settings.StartTime, "startTime", 0);
         Range(settings.Speed, "speed", 0);
@@ -849,15 +852,13 @@ internal static class ComponentEditing
         Animator.Validate(settings.UpdateRates);
         if (settings.Controller is { Length: > 0 } controller) assets.ReadAnimatorController(controller);
         if (settings.ClipIndex < -1) throw new ArgumentException("clipIndex must be -1 for the rest pose or a zero-based clip index.");
-        if (settings.Asset is { } asset)
-        {
-            var model = assets.Read(asset);
-            if (settings.ClipIndex >= model.Animations.Count)
-                throw new ArgumentException($"Asset '{asset}' has {model.Animations.Count} animations.");
-        }
-        else if (settings.ClipIndex != -1 || settings.Clip is not null) throw new ArgumentException("Select a model before selecting a clip.");
-        CheckAnimatorBlending(settings, settings.Asset is null ? null : assets.Read(settings.Asset), assets);
-        AnimatorConstraintEditing.Check(settings, settings.Asset is null ? null : assets.Read(settings.Asset));
+        var source = settings.Asset ?? node.Components?.SpriteRig?.Rig;
+        var model = settings.Asset is { } asset ? assets.Read(asset) : RigEditing.ModelOf(node, assets);
+        if (model is not null && settings.ClipIndex >= model.Animations.Count)
+            throw new ArgumentException($"Asset '{source}' has {model.Animations.Count} animations.");
+        if (model is null && node.Components?.SpriteRig is null && (settings.ClipIndex != -1 || settings.Clip is not null)) throw new ArgumentException("Select a model before selecting a clip.");
+        CheckAnimatorBlending(settings, model, assets);
+        AnimatorConstraintEditing.Check(settings, model);
     }
 
     private static void CheckAnimatorBlending(AnimatorSettings settings, ImportedModel? model, ProjectAssets assets)
@@ -1117,7 +1118,7 @@ internal static class ComponentEditing
 
     public static string Category(ComponentType type) => type.Name switch
     {
-        "meshRenderer" or "sprite" or "tilemap" or "material" or "decal" or "projector" or "mirror" or "camera" or "camera2D" or "virtualCamera" or "cameraShakeSource" or "worldText" or "paint" or "dynamicLayers" or "postVolume" or "reflectionProbe" => "Rendering",
+        "meshRenderer" or "sprite" or "spriteRig" or "tilemap" or "material" or "decal" or "projector" or "mirror" or "camera" or "camera2D" or "virtualCamera" or "cameraShakeSource" or "worldText" or "paint" or "dynamicLayers" or "postVolume" or "reflectionProbe" => "Rendering",
         "directionalLight" or "pointLight" or "spotLight" or "areaLight" or "light2D" or "shadowCaster2D" => "Lighting",
         "particles" or "trail" or "flame" or "electricArc" or "water" or "ripple" or "weatherRegion" => "Effects",
         "body" or "colliders" or "breakable" or "joint" or "character" or "ragdoll" or "characterRagdoll" or "vehicle" or "cloth" or "softBody" or "fluid" or "forceZone" or "cable" or "windZone" or "rigidBody2D" or "joint2D" or "character2D" => "Physics",
@@ -1231,6 +1232,7 @@ internal static class ComponentEditing
             "springBones.ground" => "Stay above ground",
             "springBones.windInfluence" => "Scene wind",
             "spriteAnimator.clip" => "Start clip",
+            "spriteRig.rig" => "Rig",
             "camera2D.targetNode" => "Follow",
             "camera2D.pixelPerfect" => "Pixel perfect",
             "camera2D.upscale" => "Draw at art resolution",

@@ -60,6 +60,7 @@ internal sealed partial class EditorTools(Workspace project)
         .. WebTools(),
         .. SpriteTools(),
         .. SpriteTools2D(),
+        .. RigTools(),
         .. TilemapTools(),
         Change("node_labels_set", "Set the render layer mask or tag. Use an empty string to clear a tag.", (scene, a) =>
         {
