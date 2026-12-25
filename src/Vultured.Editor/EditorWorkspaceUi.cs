@@ -366,10 +366,10 @@ internal sealed partial class EditorApp
             if (gpu is > 0) ImGui.TextUnformatted(FormattableString.Invariant($"GPU frame: {gpu:F2} ms"));
             ImGui.TextUnformatted($"Objects: {stats.Drawn} / {stats.Submitted}   Draw calls: {stats.DrawCalls}");
             ImGui.TextUnformatted($"Particles: {stats.LiveParticles}   Shadow casters: {stats.ShadowCasters}");
-            ImGui.TextUnformatted($"Managed: {_managedBytesPerFrame / 1024d:N1} KiB/frame (editor thread)");
-            ImGui.TextUnformatted($"Managed heap: {GC.GetTotalMemory(false) / (1024d * 1024):N1} MiB");
-            ImGui.TextUnformatted($"GPU allocations: {allocator.LiveAllocations:N0} live / {allocator.AllocationCount:N0} total");
-            ImGui.TextUnformatted($"GPU memory blocks: {allocator.BlockCount:N0} live");
+            ImGui.TextUnformatted(FormattableString.Invariant($"Managed: {_managedBytesPerFrame / 1024d:N1} KiB/frame (editor thread)"));
+            ImGui.TextUnformatted(FormattableString.Invariant($"Managed heap: {GC.GetTotalMemory(false) / (1024d * 1024):N1} MiB"));
+            ImGui.TextUnformatted(FormattableString.Invariant($"GPU allocations: {allocator.LiveAllocations:N0} live / {allocator.AllocationCount:N0} total"));
+            ImGui.TextUnformatted(FormattableString.Invariant($"GPU memory blocks: {allocator.BlockCount:N0} live"));
             foreach (var line in Device.Streaming.Describe()) ImGui.TextUnformatted(line);
             EditorWidgets.Section(EditorIcon.Clock, "Timings (ms)");
             if (ImGui.BeginTabBar("Profiler timings"))
