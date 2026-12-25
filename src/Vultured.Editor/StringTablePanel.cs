@@ -23,6 +23,8 @@ internal sealed partial class EditorApp
     /// <summary>Texts of cells that could not be written, since something else holds the file. They are tried again.</summary>
     private readonly List<StringCell> _waitingCells = [];
     private double _nextCellSave;
+    /// <summary>What the grid shows of a table. An edit in the window changes the table in place, so it clears this.</summary>
+    private (StringTable Table, string? Search, bool OnlyMissing, Dictionary<string, HashSet<(string, PluralForm?)>> Missing, StringRow[] Rows, int Keys)? _stringGrid;
 
     /// <summary>The language the scene view, the GUI layout and Play show, or null for the one the game starts in.</summary>
     private string? _previewLanguage;
@@ -187,9 +189,14 @@ internal sealed partial class EditorApp
 
     private void DrawStringGrid(StringTable table, float height)
     {
-        var missing = table.Languages.ToDictionary(language => language, language => table.Missing(language).ToHashSet());
-        var rows = table.Rows.Where(row => EditorTools.MatchesText(table, row, _stringSearch)
-            && (!_onlyMissing || missing.Values.Any(entries => entries.Contains((row.Key, row.Plural))))).ToArray();
+        if (_stringGrid is not { } grid || grid.Table != table || grid.Search != _stringSearch || grid.OnlyMissing != _onlyMissing)
+        {
+            var lacks = table.Languages.ToDictionary(language => language, language => table.Missing(language).ToHashSet());
+            var shown = table.Rows.Where(row => EditorTools.MatchesText(table, row, _stringSearch)
+                && (!_onlyMissing || lacks.Values.Any(entries => entries.Contains((row.Key, row.Plural))))).ToArray();
+            _stringGrid = grid = (table, _stringSearch, _onlyMissing, lacks, shown, shown.Select(row => row.Key).Distinct().Count());
+        }
+        var (missing, rows) = (grid.Missing, grid.Rows);
         const ImGuiTableFlags flags = ImGuiTableFlags.RowBg | ImGuiTableFlags.Resizable | ImGuiTableFlags.ScrollX | ImGuiTableFlags.ScrollY | ImGuiTableFlags.BordersInnerV;
         // The key identifies the widths of the columns, which change with the languages.
         if (!ImGui.BeginTable($"##strings{table.Languages.Count}", table.Languages.Count + 1, flags, new(0, height))) return;
@@ -198,7 +205,7 @@ internal sealed partial class EditorApp
         foreach (var language in table.Languages) ImGui.TableSetupColumn(language, ImGuiTableColumnFlags.WidthFixed, 230 * Scale);
         ImGui.TableNextRow(ImGuiTableRowFlags.Headers);
         ImGui.TableNextColumn();
-        ImGui.TableHeader($"Key ({rows.Select(row => row.Key).Distinct().Count()})");
+        ImGui.TableHeader($"Key ({grid.Keys})");
         foreach (var language in table.Languages)
         {
             ImGui.TableNextColumn();
@@ -401,6 +408,7 @@ internal sealed partial class EditorApp
     /// <summary>Changes the table shown and writes it. When that fails, the file's content is read again.</summary>
     private void EditStrings(Action edit)
     {
+        _stringGrid = null;
         try
         {
             edit();
@@ -453,7 +461,7 @@ internal sealed partial class EditorApp
             for (var index = 0; index < items.Length; index++)
             {
                 ImGui.PushID($"{id}{index}");
-                var up = EditorWidgets.IconButton(EditorIcon.ArrowUp, "Move up", index > 0);
+                var up = EditorWidgets.IconButton(EditorIcon.ChevronUp, "Move up", index > 0);
                 ImGui.SameLine();
                 var remove = EditorWidgets.IconButton(EditorIcon.Trash2, "Remove");
                 ImGui.SameLine();
