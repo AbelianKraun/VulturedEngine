@@ -21,8 +21,8 @@ internal sealed partial class EditorApp
         Slider("Text scale", options.TextScale, PlayerOptionSettings.MinTextScale, PlayerOptionSettings.MaxTextScale, value => options with { TextScale = value });
         Check("High-contrast interface", options.HighContrast, value => options with { HighContrast = value });
         var filter = options.ColorFilter;
-        if (EnumCombo("Colour filter", ref filter)) options = options with { ColorFilter = filter };
-        Slider("Colour filter strength", options.ColorFilterStrength, 0, 1, value => options with { ColorFilterStrength = value });
+        if (EnumCombo("Color filter", ref filter)) options = options with { ColorFilter = filter };
+        Slider("Color filter strength", options.ColorFilterStrength, 0, 1, value => options with { ColorFilterStrength = value });
         Slider("Camera shake", options.CameraShake, 0, 1, value => options with { CameraShake = value });
         Slider("Motion blur", options.MotionBlur, 0, 1, value => options with { MotionBlur = value });
         Slider("Mouse sensitivity", options.MouseSensitivity, PlayerOptionSettings.MinSensitivity, PlayerOptionSettings.MaxSensitivity, value => options with { MouseSensitivity = value });

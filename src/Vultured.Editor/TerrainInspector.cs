@@ -209,9 +209,9 @@ internal sealed partial class EditorApp
             var brush = current.Scatter ?? new ScatterBrush();
             var (scatterSeed, spacing, density, slope, minScale, maxScale, align) = brush;
             EditorWidgets.InputInt("Scatter seed", ref scatterSeed);
-            EditorWidgets.DragFloat("Plant spacing", ref spacing, 0.1f, 0.1f, 1000);
+            EditorWidgets.DragFloat("Plant spacing (m)", ref spacing, 0.1f, 0.1f, 1000);
             EditorWidgets.DragFloat("Scatter density", ref density, 0.01f, 0, 1);
-            EditorWidgets.DragFloat("Maximum slope", ref slope, 0.5f, 0, 90);
+            EditorWidgets.DragFloat("Maximum slope (°)", ref slope, 0.5f, 0, 90);
             EditorWidgets.DragFloat("Minimum scale", ref minScale, 0.01f, 0.01f, 100);
             EditorWidgets.DragFloat("Maximum scale", ref maxScale, 0.01f, minScale, 100);
             EditorWidgets.CheckProperty("Align to terrain normal", ref align);
@@ -246,7 +246,7 @@ internal sealed partial class EditorApp
         EditorWidgets.CheckProperty("Generate on GPU", ref gpu);
         if (!gpu) return grass with { GpuDriven = false, MaxInstances = Math.Min(grass.MaxInstances, 600_000) };
         EditorWidgets.CheckProperty("Hi-Z occlusion", ref hiZ);
-        EditorWidgets.CheckProperty("Show LOD colours", ref debug);
+        EditorWidgets.CheckProperty("Show LOD colors", ref debug);
         var (near, far, transition, full) = (grass.NearLodDistance, grass.FarLodDistance, grass.LodTransition, grass.FullDensityDistance);
         var (wind, gust, recovery) = (grass.WindStrength, grass.GustStrength, grass.RecoveryHalfLife);
         var (width, minHeight, maxHeight) = (grass.BladeWidth, grass.MinBladeHeight, grass.MaxBladeHeight);
@@ -284,7 +284,7 @@ internal sealed partial class EditorApp
         var (weight, height, color) = species;
         EditorWidgets.DragFloat("Relative weight", ref weight, 0.01f, 0, 10);
         EditorWidgets.DragFloat("Height multiplier", ref height, 0.02f, 0, 4);
-        EditorWidgets.ColorEdit3("Linear tip colour", ref color);
+        EditorWidgets.ColorEdit3("Linear tip color", ref color);
         ImGui.TreePop();
         return new GrassSpecies(weight, height, color);
     }

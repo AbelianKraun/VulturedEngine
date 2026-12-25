@@ -9,7 +9,7 @@ Open **Scene → Terrain**. The list shows a thumbnail, the name and the share o
 | Setting | `LandscapeLayer` | Meaning |
 | --- | --- | --- |
 | Name | `Name` | What scripts find the layer by |
-| Colour and height | `Texture` | The colour. The alpha channel is the height, unless there is a height map |
+| Color and height | `Texture` | The colour. The alpha channel is the height, unless there is a height map |
 | Normal map, Roughness map, Occlusion map, Height map | `NormalMap`, `RoughnessMap`, `OcclusionMap`, `HeightMap` | Optional images |
 | Tint, Roughness, Normal strength | `Tint`, `Roughness`, `NormalScale` | Factors on the images |
 | Tiling per metre | `Tiling` | Repeats of the image in a metre |

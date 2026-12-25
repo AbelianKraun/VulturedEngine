@@ -7,8 +7,6 @@ namespace Vultured.Editor;
 
 internal sealed partial class EditorApp
 {
-    private static readonly string[] SurfaceOperators = Enum.GetNames<SurfaceOperator>();
-
     private static void DrawSurfaceGraph(JsonObject material)
     {
         if (!EditorWidgets.TreeSection(EditorIcon.Layers, "Surface graph")) return;
@@ -25,9 +23,7 @@ internal sealed partial class EditorApp
             {
                 ImGui.PushID(index);
                 var (operation, value, a, b, factor) = nodes[index];
-                var type = (int)operation;
-                ImGui.Combo($"Node {index + 1}", ref type, SurfaceOperators, SurfaceOperators.Length);
-                operation = (SurfaceOperator)type;
+                EnumCombo($"Node {index + 1}", ref operation);
                 if (operation == SurfaceOperator.Constant) EditorWidgets.ColorEdit3("Value", ref value);
                 if (operation is SurfaceOperator.Multiply or SurfaceOperator.Blend)
                 {
@@ -59,9 +55,12 @@ internal sealed partial class EditorApp
 
         static void EditInput(string label, ref int selected, int count)
         {
-            var names = Enumerable.Range(1, count).Select(i => $"Node {i}").Prepend("None").ToArray();
-            var choice = selected + 1;
-            if (ImGui.Combo(label, ref choice, names, names.Length)) selected = choice - 1;
+            if (!EditorWidgets.BeginCombo(label, Name(selected))) return;
+            for (var index = -1; index < count; index++)
+                if (EditorWidgets.SelectionRow(Name(index), index == selected)) selected = index;
+            ImGui.EndCombo();
+
+            static string Name(int index) => index < 0 ? "None" : $"Node {index + 1}";
         }
     }
 }

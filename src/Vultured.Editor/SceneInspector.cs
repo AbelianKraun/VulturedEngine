@@ -295,13 +295,9 @@ internal sealed partial class EditorApp
         DragEdit("Spot shadow budget", EditorWidgets.DragInt("Spot and area shadow budget", ref spotBudget, 1, 0, Renderer.MaxShadowedSpotLights, flags: ImGuiSliderFlags.AlwaysClamp),
             () => Apply(r => r.SpotShadowBudget = spotBudget));
         Number("Spot and area shadow distance (m)", rendering.SpotShadowDistance, (r, value) => r.SpotShadowDistance = value, 0, 1000);
-        if (EditorWidgets.BeginCombo("Soft shadow quality", rendering.SoftShadowQuality.ToString()))
-        {
-            foreach (var quality in Enum.GetValues<SoftShadowQuality>())
-                if (EditorWidgets.SelectionRow(quality.ToString(), quality == rendering.SoftShadowQuality))
-                    Try(() => MutateSettings("Change soft shadow quality", () => Apply(r => r.SoftShadowQuality = quality)));
-            ImGui.EndCombo();
-        }
+        var softShadows = rendering.SoftShadowQuality;
+        if (EnumCombo("Soft shadow quality", ref softShadows))
+            Try(() => MutateSettings("Change soft shadow quality", () => Apply(r => r.SoftShadowQuality = softShadows)));
         EditorWidgets.Section(EditorIcon.Settings, "Levels of detail");
         Number("Level of detail bias", rendering.LodBias, (r, value) => r.LodBias = value, 0, 16);
         ImGui.SetItemTooltip("How large meshes count when their level is chosen: 2 keeps each level up to twice the distance. Multiplies the quality tier's and each mesh's own.");
@@ -327,7 +323,7 @@ internal sealed partial class EditorApp
         Toggle("Depth of field", post.DepthOfField, (r, value) => r.PostProcessing.DepthOfField = value);
         if (post.DepthOfField)
         {
-            Toggle("Centre autofocus", post.Autofocus, (r, value) => r.PostProcessing.Autofocus = value);
+            Toggle("Center autofocus", post.Autofocus, (r, value) => r.PostProcessing.Autofocus = value);
             Number("Focus distance (m)", post.FocusDistance, (r, value) => r.PostProcessing.FocusDistance = value, 0.1f, 100000);
             Number("Aperture (f-stop)", post.Aperture, (r, value) => r.PostProcessing.Aperture = value, 0.7f, 64);
             Number("Focal length (mm)", post.FocalLength, (r, value) => r.PostProcessing.FocalLength = value, 1, 300);
@@ -365,13 +361,9 @@ internal sealed partial class EditorApp
             Try(() => MutateSettings("Change fog light channels", () => _editScene.Rendering.Fog.LightChannels = fogChannels));
         ImGui.SetItemTooltip("The lights with one of these layers in their channels shine into the fog.");
 
-        if (EditorWidgets.BeginCombo("Fog light beams", fog.BeamQuality.ToString()))
-        {
-            foreach (var quality in Enum.GetValues<FogBeamQuality>())
-                if (EditorWidgets.SelectionRow(quality.ToString(), quality == fog.BeamQuality))
-                    Try(() => MutateSettings("Change fog light beams", () => Apply(r => r.Fog.BeamQuality = quality)));
-            ImGui.EndCombo();
-        }
+        var beams = fog.BeamQuality;
+        if (EnumCombo("Fog light beams", ref beams))
+            Try(() => MutateSettings("Change fog light beams", () => Apply(r => r.Fog.BeamQuality = beams)));
         ImGui.SetItemTooltip("How finely point and spot lights that cast shadows also cast them in the fog. Off lets them shine through walls.");
 
         DrawFogVolumes(fog);
@@ -424,7 +416,7 @@ internal sealed partial class EditorApp
             if (EditorWidgets.CheckProperty("Clears fog", ref clear))
                 Try(() => MutateSettings("Change fog volume blend",
                     () => Replace(volume.With(clear ? FogVolumeBlend.Clear : FogVolumeBlend.Add))));
-            DragEdit($"Fog volume {i} centre", EditorWidgets.DragFloat3("Center", ref center, 0.1f),
+            DragEdit($"Fog volume {i} center", EditorWidgets.DragFloat3("Center", ref center, 0.1f),
                 () => Replace(volume.With(center, extent, amount)));
             var resized = volume.IsSphere ? EditorWidgets.DragFloat("Radius", ref extent.X, 0.1f, 0.01f, 100000)
                 : EditorWidgets.DragFloat3("Half extents", ref extent, 0.1f, 0.01f, 100000);

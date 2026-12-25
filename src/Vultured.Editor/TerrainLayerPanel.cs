@@ -91,13 +91,13 @@ internal sealed partial class EditorApp
         if (CommitText("Name", ref name)) layer = layer with { Name = string.IsNullOrWhiteSpace(name) ? null : name.Trim() };
         var (texture, tiling, roughness) = layer;
         var role = layer.RoleAt(index);
-        AssetCombo("Colour and height", role == TerrainLayerRole.None ? "Plain" : "Procedural", ref texture, hdr: false);
+        AssetCombo("Color and height", role == TerrainLayerRole.None ? "Plain" : "Procedural", ref texture, hdr: false);
         ImGui.SetItemTooltip("A square image. Its alpha is the height that decides which layer shows through where two mix.");
         var (normal, rough, occlusion, height) = (layer.NormalMap, layer.RoughnessMap, layer.OcclusionMap, layer.HeightMap);
         AssetCombo("Normal map", "None", ref normal, hdr: false);
         AssetCombo("Roughness map", "None", ref rough, hdr: false);
         AssetCombo("Occlusion map", "None", ref occlusion, hdr: false);
-        AssetCombo("Height map", "Alpha of the colour", ref height, hdr: false);
+        AssetCombo("Height map", "Alpha of the color", ref height, hdr: false);
         var tint = layer.Tint ?? Vector3.One;
         EditorWidgets.ColorEdit3("Tint", ref tint);
         EditorWidgets.DragFloat("Tiling per metre", ref tiling, 0.01f, 0.001f, 100);
