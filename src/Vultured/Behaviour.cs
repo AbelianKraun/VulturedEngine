@@ -84,6 +84,9 @@ public abstract class Behaviour
     /// <summary>A <c>do</c> step of this node's dialogue ran, or a Call step of a cutscene that names this node.</summary>
     public virtual void OnStoryEvent(StoryEvent raised) { }
 
+    /// <summary>A Send event task of a state machine or a behaviour tree sent an event to this node.</summary>
+    public virtual void OnLogicEvent(Logic.LogicEvent raised) { }
+
     /// <summary>Whether the script overrides a collision or trigger callback. Physics reports contacts only for nodes that listen.</summary>
     internal bool ListensToContacts => ListensToCollisions || Overrides(nameof(OnTriggerEnter)) || Overrides(nameof(OnTriggerExit));
 

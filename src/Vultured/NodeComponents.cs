@@ -105,6 +105,12 @@ public sealed record NodeComponents
     public SubtitlesSettings? Subtitles { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CutsceneSettings? Cutscene { get; init; }
+    /// <summary>Runs a state machine on the node. App.GetStateMachine drives it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Logic.StateMachineSettings? StateMachine { get; init; }
+    /// <summary>Runs a behaviour tree on the node. App.GetBehaviourTree drives it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Logic.BehaviourTreeSettings? BehaviourTree { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Camera2DSettings? Camera2D { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

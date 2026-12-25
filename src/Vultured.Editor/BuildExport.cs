@@ -137,7 +137,7 @@ internal static partial class BuildExport
                 {
                     webRegistry = Path.Combine(snapshot.PathOnDisk, "WebBehaviourRegistry.g.cs");
                     // All of them: a node that a script builds names its behaviours only at runtime.
-                    WriteWebBehaviourRegistry(webRegistry, assembly.Types);
+                    WriteWebBehaviourRegistry(webRegistry, assembly.Types, assembly.LogicNames);
                 }
             }
             finally { assembly.Unload(); }
@@ -234,7 +234,7 @@ internal static partial class BuildExport
         }
     }
 
-    private static void WriteWebBehaviourRegistry(string file, IEnumerable<string> types)
+    private static void WriteWebBehaviourRegistry(string file, IEnumerable<string> types, IEnumerable<string> logic)
     {
         using var writer = File.CreateText(file);
         writer.WriteLine("""
@@ -243,25 +243,33 @@ internal static partial class BuildExport
 
             internal static partial class BehaviourRegistry
             {
-                static partial void CreatePublished(string name, ref Vultured.Behaviour? script)
-                {
-                    switch (name)
-                    {
             """);
-        foreach (var type in types)
+        Write("CreatePublished", "Vultured.Behaviour", types);
+        Write("CreatePublishedLogic", "Vultured.Logic.LogicPart", logic);
+        writer.WriteLine("}");
+
+        void Write(string method, string result, IEnumerable<string> names)
         {
-            // The linker recognizes constant assembly-qualified names, including private nested types.
-            var name = JsonSerializer.Serialize(type);
-            var qualified = JsonSerializer.Serialize(type + ", Vultured.Web");
-            writer.WriteLine($"            case {name}:");
-            writer.WriteLine($"                script = (Vultured.Behaviour)System.Activator.CreateInstance(System.Type.GetType({qualified}, throwOnError: true)!)!;");
-            writer.WriteLine("                break;");
-        }
-        writer.WriteLine("""
-                    }
-                }
+            writer.WriteLine($$"""
+                    static partial void {{method}}(string name, ref {{result}}? made)
+                    {
+                        switch (name)
+                        {
+                """);
+            foreach (var type in names)
+            {
+                // The linker recognizes constant assembly-qualified names, including private nested types.
+                var name = JsonSerializer.Serialize(type);
+                var qualified = JsonSerializer.Serialize(type + ", Vultured.Web");
+                writer.WriteLine($"            case {name}:");
+                writer.WriteLine($"                made = ({result})System.Activator.CreateInstance(System.Type.GetType({qualified}, throwOnError: true)!)!;");
+                writer.WriteLine("                break;");
             }
-            """);
+            writer.WriteLine("""
+                        }
+                    }
+                """);
+        }
     }
 
     private static string? AssetKey(string? value) =>
@@ -303,14 +311,17 @@ internal static partial class BuildExport
         var weathers = source.ListWeatherProfiles().SelectMany(key => BuildDependencies.ForWeatherProfile(key, source));
         // A script can give any of them to an Animator.
         var controllers = source.ListAnimatorControllers().Select(key => new BuildAsset(key, BuildAssetKind.Raw));
+        // A script can give any of them to a node.
+        var graphs = source.ListGraphs().SelectMany(key => BuildDependencies.ForGraph(key, source));
         // The player can choose any language of the game.
         var localization = project.ReadLocalization(project.Settings);
         var languages = (localization?.Tables ?? []).SelectMany(key => BuildDependencies.ForStringTable(key, source))
             .Concat((localization?.Fonts ?? []).Select(key => new BuildAsset(key, BuildAssetKind.Raw)));
-        return graph.Concat(extra).Concat(materials).Concat(surfaces).Concat(weathers).Concat(languages).Concat(controllers).Concat(branding.Select(key => new BuildAsset(key, BuildAssetKind.Pixels)))
+        return graph.Concat(extra).Concat(materials).Concat(surfaces).Concat(weathers).Concat(languages).Concat(controllers).Concat(graphs).Concat(branding.Select(key => new BuildAsset(key, BuildAssetKind.Pixels)))
             .SelectMany(asset => ProjectAssets.IsTileset(asset.Key) ? BuildDependencies.ForTileset(asset.Key, source)
                 : ProjectAssets.IsShaderAsset(asset.Key) ? BuildDependencies.ForShader(asset.Key, source)
-                : ProjectAssets.IsDialogue(asset.Key) ? BuildDependencies.ForDialogue(asset.Key, source) : [asset])
+                : ProjectAssets.IsDialogue(asset.Key) ? BuildDependencies.ForDialogue(asset.Key, source)
+                : ProjectAssets.IsGraph(asset.Key) ? [asset with { Kind = BuildAssetKind.Raw }] : [asset])
             .SelectMany(asset => ProjectAssets.IsAudio(asset.Key) ? BuildDependencies.ForSound(asset, source) : [asset]).Distinct();
     }
 
@@ -341,6 +352,7 @@ internal static partial class BuildExport
             .Concat(assets.ListSurfaceTypes().Select(assets.ReadSurfaceType).SelectMany(type => new[] { type.ImpactPrefab, type.BreakPrefab, type.FootstepPrefab })
                 .Concat(scenes.SelectMany(file => file.Scene.SurfaceEffects.Responses).Select(response => response.Prefab))
                 .Where(key => !string.IsNullOrEmpty(key)).Select(key => PrefabService.Key(key!)))
+            .Concat(assets.ListGraphs().SelectMany(key => BuildDependencies.AssetsOf(assets.ReadGraph(key))).Where(ProjectAssets.IsPrefab).Select(PrefabService.Key))
             .Concat(scenes.SelectMany(file => PrefabFields(file.Scene))));
         while (pending.TryDequeue(out var key))
         {

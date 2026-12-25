@@ -10,6 +10,7 @@ namespace Vultured;
 internal sealed class ScriptAssembly : AssemblyLoadContext
 {
     private readonly Dictionary<string, Type> _behaviours;
+    private readonly Dictionary<string, Type> _logic = new(StringComparer.Ordinal);
 
     public ScriptAssembly(byte[]? bytes) : base(isCollectible: true)
     {
@@ -20,9 +21,11 @@ internal sealed class ScriptAssembly : AssemblyLoadContext
             using var stream = new MemoryStream(bytes, writable: false);
             Defined = LoadFromStream(stream).GetTypes();
             foreach (var type in Defined)
-                if (typeof(Behaviour).IsAssignableFrom(type) && type is { IsAbstract: false, ContainsGenericParameters: false }
-                    && type.GetConstructor(Type.EmptyTypes) is not null)
-                    _behaviours.Add(type.FullName!, type);
+            {
+                if (type is not { IsAbstract: false, ContainsGenericParameters: false } || type.GetConstructor(Type.EmptyTypes) is null) continue;
+                if (typeof(Behaviour).IsAssignableFrom(type)) _behaviours.Add(type.FullName!, type);
+                else if (typeof(Logic.LogicPart).IsAssignableFrom(type) && type.IsDefined(typeof(Logic.LogicNodeAttribute))) _logic.Add(type.FullName!, type);
+            }
         }
         catch
         {
@@ -39,6 +42,15 @@ internal sealed class ScriptAssembly : AssemblyLoadContext
     internal Type[] Defined { get; } = [];
 
     public string[] Types => _behaviours.Keys.Order(StringComparer.Ordinal).ToArray();
+
+    /// <summary>The names of the tasks and conditions for state machines and behaviour trees.</summary>
+    internal string[] LogicNames => [.. _logic.Keys.Order(StringComparer.Ordinal)];
+
+    internal Logic.LogicPart? CreateLogic(string type) =>
+        _logic.TryGetValue(type, out var known) ? (Logic.LogicPart)Activator.CreateInstance(known)! : null;
+
+    /// <summary>What the editor knows of the tasks and conditions. The result stays valid after this assembly unloads.</summary>
+    internal Logic.LogicType[] DescribeLogic() => [.. _logic.Values.Select(Logic.LogicType.Describe)];
 
     /// <summary>The editable fields of every behaviour. The result stays valid after this assembly unloads.</summary>
     public Dictionary<string, ScriptField[]> DescribeFields()
@@ -72,6 +84,7 @@ internal sealed class ScriptSession : IDisposable
     private readonly ScriptAssembly? _assembly;
 #endif
     private readonly Func<string, Behaviour>? _compiled;
+    private Func<string, Logic.LogicPart?>? _compiledLogic;
 #if !VULTURED_BROWSER
     private readonly bool _ownsAssembly;
 #endif
@@ -107,8 +120,8 @@ internal sealed class ScriptSession : IDisposable
         _compiled = compiled;
     }
 
-    internal static ScriptSession FromCompiled(Scene scene, IInputContext input, AppServices services, Func<string, Behaviour> compiled) =>
-        new(compiled, scene, input, services);
+    internal static ScriptSession FromCompiled(Scene scene, IInputContext input, AppServices services, Func<string, Behaviour> compiled,
+        Func<string, Logic.LogicPart?>? logic = null) => new(compiled, scene, input, services) { _compiledLogic = logic };
 
     public void Start() => Start(Scene.AuthoredNodes(_scene.Root));
 
@@ -244,6 +257,7 @@ internal sealed class ScriptSession : IDisposable
         _fixedTime ??= new Time(_services?.Time);
         _fixedTime.Step(seconds);
         Run(static (script, time) => script.FixedUpdate(time), _fixedTime);
+        _services?.StepLogic(seconds);
     }
 
     public void LateUpdate(Time time) => Run(static (script, time) => script.LateUpdate(time), time);
@@ -334,6 +348,27 @@ internal sealed class ScriptSession : IDisposable
         }
     }
 
+    /// <summary>Tells the scripts of a node about an event that a graph sent.</summary>
+    internal void Dispatch(Node node, Logic.LogicEvent raised)
+    {
+        if (_disposed) return;
+        foreach (var script in On(node).ToArray())
+        {
+            if (script.Context.Ending) continue;
+            using var _ = ScriptContext.Enter(script.Context);
+            script.OnLogicEvent(raised);
+        }
+    }
+
+    /// <summary>A task or condition class of the project's scripts, or null when there is none of this name.</summary>
+    internal Logic.LogicPart? CreateLogic(string type)
+    {
+#if !VULTURED_BROWSER
+        if (_assembly?.CreateLogic(type) is { } part) return part;
+#endif
+        return _compiledLogic?.Invoke(type);
+    }
+
     private void Report(Touch touch, Node? node, Node? other, bool flipped)
     {
         if (node is null || node == other || (touch.IsTrigger && other is null)
@@ -363,6 +398,7 @@ internal sealed class ScriptSession : IDisposable
         _disposed = true;
         for (var index = _running.Count - 1; index >= 0; index--)
             if (_running[index] is { } script) Stop(script);
+        _services?.EndLogic();
         _services?.EndStory();
         _running.Clear();
         _contactScripts.Clear();

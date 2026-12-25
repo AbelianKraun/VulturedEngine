@@ -73,6 +73,7 @@
                       ../Vultured/Physics/FixedTimestep.cs;
                       ../Vultured/Fluids/*.cs;
                       ../Vultured/Story/*.cs;
+                      ../Vultured/Logic/*.cs;
                       ../Vultured/DynamicLayers/*.cs;
                       ../Vultured/DynamicTexture.cs;
                       ../Vultured/Video/WebVideoClock.cs;

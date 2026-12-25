@@ -280,6 +280,7 @@ internal sealed partial class ProjectAssets
                 else if (IsSurfaceType(key)) _ = ReadSurfaceType(key);
                 else if (IsWeatherProfile(key)) _ = ReadWeatherProfile(key);
                 else if (IsAnimatorController(key)) _ = ReadAnimatorController(key);
+                else if (IsGraph(key)) _ = ReadGraph(key);
                 else if (IsFracture(key)) _ = ReadFracture(key);
                 else if (IsRagdoll(key)) _ = ReadRagdoll(key);
                 else if (IsSubtitleTrack(key)) _ = ReadSubtitles(key);

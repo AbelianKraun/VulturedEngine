@@ -55,7 +55,7 @@ internal sealed partial class ProjectAssets
         if (Directory.Exists(scenes))
             foreach (var file in Directory.EnumerateFiles(scenes, "*.scene.json")) yield return file;
         foreach (var file in Directory.EnumerateFiles(root, "*" + Workspace.ProjectExtension)) yield return file;
-        foreach (var key in ListFiles().Where(key => IsMaterial(key) || IsPrefab(key) || IsPreset(key) || IsTileset(key) || IsSurfaceType(key) || IsWeatherProfile(key) || IsDialogue(key) || IsAnimatorController(key))) yield return CheckedPath(key);
+        foreach (var key in ListFiles().Where(key => IsMaterial(key) || IsPrefab(key) || IsPreset(key) || IsTileset(key) || IsSurfaceType(key) || IsWeatherProfile(key) || IsDialogue(key) || IsAnimatorController(key) || IsGraph(key))) yield return CheckedPath(key);
         // A model names the project materials that replace its own in its import settings.
         foreach (var key in ListModels())
             if (File.Exists(CheckedPath(key + MetaExtension)) && Workspace.Read(CheckedPath(key + MetaExtension)) is var meta && meta.Contains(MaterialRemapField, StringComparison.Ordinal))
@@ -174,6 +174,8 @@ internal sealed partial class ProjectAssets
             foreach (var (field, child) in obj.ToArray())
             {
                 if (field == "behaviourFields") { WalkScriptFields(child as JsonObject); continue; }
+                // The fields of a task or a condition of a graph.
+                if (field == "fields" && child is JsonObject values) { WalkFields(values); continue; }
                 if (child is JsonObject or JsonArray) { Walk(child, field); continue; }
                 if (child is not JsonValue value || !value.TryGetValue<string>(out var key) || key.Length == 0) continue;
                 var updated = (parent, field) switch
@@ -211,6 +213,7 @@ internal sealed partial class ProjectAssets
                     // Anything else here is a name that a script registers.
                     ("breakable", "fracture") when IsFracture(key) || key.StartsWith(GuidPrefix, StringComparison.Ordinal) => visit(key),
                     ("characterRagdoll", "profile") when IsRagdoll(key) || key.StartsWith(GuidPrefix, StringComparison.Ordinal) => visit(key),
+                    ("stateMachine" or "behaviourTree", "graph") when IsGraph(key) || key.StartsWith(GuidPrefix, StringComparison.Ordinal) => visit(key),
                     ("", "impactPrefab" or "breakPrefab" or "footstepPrefab") or ("responses", "prefab") => visit(key),
                     // Anything else here is a name that a script registers.
                     ("body" or "colliders" or "tiles" or "layers" or "breakable", "surface") or ("responses", "a" or "b")
@@ -224,13 +227,17 @@ internal sealed partial class ProjectAssets
 
         void WalkScriptFields(JsonObject? behaviours)
         {
-            foreach (var fields in behaviours?.Select(entry => entry.Value).OfType<JsonObject>() ?? [])
-                foreach (var reference in fields.Select(entry => entry.Value).OfType<JsonObject>())
-                {
-                    if (reference[ScriptValue.AssetKey] is not JsonValue value || !value.TryGetValue<string>(out var key) || key.Length == 0) continue;
-                    var updated = visit(key);
-                    if (updated != key) { reference[ScriptValue.AssetKey] = updated; changed = true; }
-                }
+            foreach (var fields in behaviours?.Select(entry => entry.Value).OfType<JsonObject>() ?? []) WalkFields(fields);
+        }
+
+        void WalkFields(JsonObject fields)
+        {
+            foreach (var reference in fields.Select(entry => entry.Value).OfType<JsonObject>())
+            {
+                if (reference[ScriptValue.AssetKey] is not JsonValue value || !value.TryGetValue<string>(out var key) || key.Length == 0) continue;
+                var updated = visit(key);
+                if (updated != key) { reference[ScriptValue.AssetKey] = updated; changed = true; }
+            }
         }
     }
 }

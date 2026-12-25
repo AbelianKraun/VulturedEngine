@@ -387,7 +387,7 @@ internal sealed partial class BrowserSession : IDisposable
             scene.Cables.ConnectToNodes(item.App);
             if (mode == SceneLoadMode.Replace) _photo.Attach(item.App);
             AddNodes(item, Scene.AuthoredNodes(scene.Root).ToArray());
-            item.Scripts = ScriptSession.FromCompiled(scene, Input, item.App, BehaviourRegistry.Create);
+            item.Scripts = ScriptSession.FromCompiled(scene, Input, item.App, BehaviourRegistry.Create, BehaviourRegistry.CreateLogic);
             scene.Breakables.Notify = item.Scripts.Dispatch;
             scene.Breakables.Connect(item.App, new LooseFragments(_physics));
             // No rigid bodies here, so characters keep to their clips.

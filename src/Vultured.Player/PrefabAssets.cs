@@ -193,6 +193,9 @@ internal sealed partial class PrefabAssets(ProjectAssets assets)
                 Rewrite(constraint, "targetNode");
                 Rewrite(constraint, "poleNode");
             }
+            foreach (var graph in new[] { "stateMachine", "behaviourTree" })
+                foreach (var (_, value) in components[graph]?["values"] as JsonObject ?? [])
+                    if (value is JsonObject reference) Rewrite(reference, ScriptValue.NodeKey);
         }
         return copy;
 

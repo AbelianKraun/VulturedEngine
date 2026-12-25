@@ -25,6 +25,9 @@ internal static class BuildDependencies
             Add(c?.Water?.NormalMap, BuildAssetKind.Linear);
             Add(c?.Animator?.Asset, BuildAssetKind.Native);
             Add(c?.Animator?.Controller, BuildAssetKind.Raw);
+            // A name that a script registers is no file.
+            foreach (var graph in new[] { c?.StateMachine?.Graph, c?.BehaviourTree?.Graph })
+                if (graph is not null && ProjectAssets.IsGraph(graph)) assets.UnionWith(ForGraph(graph, source));
             Add(c?.Path?.Module, BuildAssetKind.Native);
             Add(c?.Audio?.Clip);
             Add(c?.Video?.File);
@@ -137,6 +140,28 @@ internal static class BuildDependencies
         if (source?.Has(key) != true) yield break;
         foreach (var voice in source.ReadDialogue(key, out _).Voices) yield return Reference(voice, BuildAssetKind.Native, source);
     }
+
+    /// <summary>A state machine or a behaviour tree with the assets that the fields of its tasks and conditions name, the graphs it runs among them.</summary>
+    public static IEnumerable<BuildAsset> ForGraph(string key, ProjectAssets? source)
+    {
+        var found = new HashSet<string>(StringComparer.Ordinal);
+        var pending = new Queue<string>([key]);
+        while (pending.TryDequeue(out var graph))
+        {
+            if (!found.Add(graph)) continue;
+            yield return Reference(graph, BuildAssetKind.Raw, source);
+            if (source?.Has(graph) != true) continue;
+            foreach (var asset in AssetsOf(source.ReadGraph(graph)))
+                if (ProjectAssets.IsGraph(asset)) pending.Enqueue(asset);
+                // The build finds prefabs with those of the scripts, and cooks them like scenes.
+                else if (!ProjectAssets.IsPrefab(asset)) yield return Reference(asset, BuildAssetKind.Native, source);
+        }
+    }
+
+    /// <summary>The assets that the fields of a graph's parts name.</summary>
+    public static IEnumerable<string> AssetsOf(Logic.LogicGraph graph) => graph.Parts
+        .SelectMany(part => part.Fields?.Select(entry => entry.Value) ?? []).OfType<JsonObject>().Where(value => value.ContainsKey(ScriptValue.AssetKey))
+        .Select(value => (string)ScriptValue.Read(ScriptFieldKind.Asset, value)).Where(asset => asset.Length > 0);
 
     /// <summary>A sound and the track of subtitles beside it, which <see cref="Subtitles.PlayClip"/> looks for.</summary>
     public static IEnumerable<BuildAsset> ForSound(BuildAsset sound, ProjectAssets source)

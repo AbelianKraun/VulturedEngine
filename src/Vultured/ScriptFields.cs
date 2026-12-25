@@ -20,6 +20,8 @@ public enum AssetKind
     Audio,
     /// <summary>A <c>.prefab.json</c> file, for <c>App.Prefabs</c>.</summary>
     Prefab,
+    /// <summary>A <c>.statemachine</c> or <c>.behaviourtree</c> file.</summary>
+    Graph,
 }
 
 /// <summary>Limits a number in the inspector and draws it as a slider.</summary>
@@ -121,7 +123,7 @@ public static class BehaviourFields
     /// </summary>
     internal static void Apply(Behaviour script)
     {
-        if (script.Node.BehaviourFields?.GetValueOrDefault(script.GetType().FullName!) is { } fields) Write(script, fields, clear: false);
+        if (script.Node.BehaviourFields?.GetValueOrDefault(script.GetType().FullName!) is { } fields) Write(script, script.GetType(), script.Node, fields, clear: false);
     }
 
     /// <summary>The values the fields of a running instance hold now. One without a saved form, such as an infinite number, is left out.</summary>
@@ -144,12 +146,11 @@ public static class BehaviourFields
     }
 
     /// <summary>Gives a running instance the values <see cref="Capture"/> read, including the empty ones.</summary>
-    internal static void Restore(Behaviour script, JsonObject fields) => Write(script, fields, clear: true);
+    internal static void Restore(Behaviour script, JsonObject fields) => Write(script, script.GetType(), script.Node, fields, clear: true);
 
-    private static void Write(Behaviour script, JsonObject fields, bool clear)
+    /// <summary>Sets fields of a behaviour of <paramref name="node"/>, or of a part of a graph that runs on it.</summary>
+    internal static void Write(object script, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type type, Node node, JsonObject fields, bool clear)
     {
-        var node = script.Node;
-        var type = script.GetType();
         var members = ScriptMember.Of(type);
         foreach (var (name, value) in fields)
         {
@@ -184,7 +185,7 @@ internal sealed record ScriptMember(MemberInfo Info, Type Type, ScriptFieldKind 
     public static List<ScriptMember> Of([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type type)
     {
         var members = new List<ScriptMember>();
-        for (var level = type; level is not null && level != typeof(Behaviour); level = level.BaseType)
+        for (var level = type; level is not null && level != typeof(Behaviour) && level != typeof(Logic.LogicPart); level = level.BaseType)
         {
             var declared = new List<(int Order, ScriptMember Member)>();
             foreach (var field in level.GetFields(Declared))
@@ -219,9 +220,9 @@ internal sealed record ScriptMember(MemberInfo Info, Type Type, ScriptFieldKind 
         : type == typeof(Node) ? ScriptFieldKind.Node
         : null;
 
-    public object? Get(Behaviour script) => Info is FieldInfo field ? field.GetValue(script) : ((PropertyInfo)Info).GetValue(script);
+    public object? Get(object script) => Info is FieldInfo field ? field.GetValue(script) : ((PropertyInfo)Info).GetValue(script);
 
-    public void Set(Behaviour script, object? value)
+    public void Set(object script, object? value)
     {
         if (Info is FieldInfo field) field.SetValue(script, value);
         else ((PropertyInfo)Info).SetValue(script, value);
@@ -375,6 +376,8 @@ internal sealed record ScriptField(string Name, ScriptFieldKind Kind)
     public string[]? Values { get; init; }
     public bool Flags { get; init; }
     public AssetKind? Asset { get; init; }
+    /// <summary>The types of blackboard values the field may name, for a task or condition of a graph; empty for all.</summary>
+    public Logic.BlackboardType[]? BlackboardKey { get; init; }
 
     /// <summary>Whether an edit on several nodes writes only the axes the user changed. A colour or a rotation only makes sense whole.</summary>
     public bool PerMember => Kind is ScriptFieldKind.Vector2 or ScriptFieldKind.Vector3 or ScriptFieldKind.Vector4;
@@ -386,13 +389,13 @@ internal sealed record ScriptField(string Name, ScriptFieldKind Kind)
     public static ScriptField[] Describe([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type type, out string? problem)
     {
         problem = null;
-        Behaviour? instance = null;
-        try { instance = (Behaviour)Activator.CreateInstance(type)!; }
+        object? instance = null;
+        try { instance = Activator.CreateInstance(type)!; }
         catch (TargetInvocationException error) { problem = error.InnerException!.Message; }
         return [.. ScriptMember.Of(type).Select(member => Describe(member, instance))];
     }
 
-    private static ScriptField Describe(ScriptMember member, Behaviour? instance)
+    private static ScriptField Describe(ScriptMember member, object? instance)
     {
         var info = member.Info;
         var range = info.GetCustomAttribute<RangeAttribute>();
@@ -407,10 +410,11 @@ internal sealed record ScriptField(string Name, ScriptFieldKind Kind)
             Values = member.Type.IsEnum ? Enum.GetNames(member.Type) : null,
             Flags = member.Type.IsDefined(typeof(FlagsAttribute)),
             Asset = info.GetCustomAttribute<AssetAttribute>()?.Kind,
+            BlackboardKey = info.GetCustomAttribute<Logic.BlackboardKeyAttribute>()?.Types,
         };
     }
 
-    private static JsonNode? DefaultOf(ScriptMember member, Behaviour instance)
+    private static JsonNode? DefaultOf(ScriptMember member, object instance)
     {
         try
         {

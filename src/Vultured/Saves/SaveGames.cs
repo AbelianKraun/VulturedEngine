@@ -16,6 +16,8 @@ public sealed record SaveableSettings
     public bool Breakage { get; init; } = true;
     /// <summary>How a character with a Ragdoll lies. One that stands comes back animated.</summary>
     public bool Ragdoll { get; init; } = true;
+    /// <summary>Where the node's state machine and behaviour tree are, and their blackboards.</summary>
+    public bool Logic { get; init; } = true;
     /// <summary>The fields of the node's behaviours, and what the ones that are <see cref="ISaveable"/> write.</summary>
     public bool Scripts { get; init; } = true;
 }
@@ -387,6 +389,7 @@ public sealed class SaveGames
                 Motion = settings.Velocity ? running.App.ReadMotion(node) : null,
                 Breakage = settings.Breakage && node.Components.Breakable is not null ? running.App.GetBreakable(node)?.WriteState() ?? [] : null,
                 Ragdoll = settings.Ragdoll && node.Components.CharacterRagdoll is not null ? running.App.GetCharacterRagdoll(node)?.WriteState() ?? [] : null,
+                Logic = settings.Logic ? running.App.WriteLogic(node) : null,
                 Scripts = settings.Scripts ? [.. running.Scripts.On(node).Select(script =>
                 {
                     var state = script is ISaveable ? new SaveSection([]) : null;
@@ -492,6 +495,9 @@ public sealed class SaveGames
             if (item.Fields is { } fields) BehaviourFields.Restore(script, fields);
         foreach (var (script, item) in scripts)
             if (item.State is { } state && script is ISaveable saveable) saveable.ReadState(new(state));
+        // Last, because a task that goes on may ask the scripts.
+        foreach (var (node, item) in found)
+            if (item.Logic is { } logic) running.App.ReadLogic(node, logic);
     }
 
     /// <summary>Reads a slot and brings it to the current version.</summary>
