@@ -258,7 +258,7 @@ Median time of one touch of a sculpting brush for each part that follows, in mil
 
 Collision costs more now and then, when the ground leaves the range of heights that the collider can hold and all of it is written again. Navigation is baked again once a frame, whatever the number of touches, and most of its time in the table goes into copying the list of a very large mesh. Undo of a stroke of 30 touches on the largest terrain, every tile of it sculpted before, takes about 10 ms.
 
-A change composes only the ground that it reaches: for a moved point of a spline that is the ground beside the four segments around it, whatever the size of the terrain and the length of the road. On a terrain of 1025 samples with a road of 12 points and a river, a point between segments of 80 m composes 53,000 of 1,050,000 samples in 10 ms (median, Release, heights and layers of material). In the `terrain` scene, with its sixteen layers, plants and collision, it is 13,000 samples and about 15 ms. `App.Terrain.LastComposition` has both numbers.
+A change composes only the ground that it reaches: for a moved point of a spline that is the ground beside the four segments around it, whatever the size of the terrain and the length of the road. On a terrain of 1025 samples with a road of 12 points and a river, a point between segments of 80 m composes 53,000 of 1,050,000 samples in 10 ms (median, Release, heights and layers of material). In the `terrain` scene, with its sixteen layers, plants and collision, it is 13,000 samples and about 15 ms. `App.Terrain.LastComposition` has both numbers. They leave out GPU-driven grass: where a road or a river that clears plants moves, the grass uploads the heights of the whole terrain again.
 
 ## In the browser
 

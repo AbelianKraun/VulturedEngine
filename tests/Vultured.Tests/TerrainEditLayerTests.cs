@@ -21,7 +21,8 @@ public sealed class TerrainEditLayerTests(ITestOutputHelper output)
             Splat = new SplatMap(samples - 1, Field.Origin, Field.WorldSize, 5);
             Field.CoverChanged += area => Splat.Follow(Field, area, cover: true);
             Field.HeightsChanged += change => Splat.Follow(Field, change.Rect);
-            Terrain = new(Scene, () => new TerrainLayerTests.FakeGround(Field, Splat), null);
+            var ground = new TerrainLayerTests.FakeGround(Field, Splat);
+            Terrain = new(Scene, () => ground, null);
         }
 
         public Scene Scene { get; } = new();
@@ -334,6 +335,90 @@ public sealed class TerrainEditLayerTests(ITestOutputHelper output)
     }
 
     [PhysXFact]
+    public void The_collision_of_a_road_follows_its_node_and_a_road_that_comes_back_has_a_new_mesh()
+    {
+        using var stage = new ForceStage();
+        var worker = stage.App.AddBehaviour<RoadWorker>(stage.Add("Worker", new()));
+        stage.Run(0.1f);
+        worker.Path.Transform.Position = new(0, 2, 50);
+        stage.Run(0.1f);
+        Assert.Null(Hit(0));
+        Assert.Equal(3, Hit(50)!.Value, 0.02f);
+        worker.Path.Transform.Scale = new(1, 3, 1);
+        stage.Run(0.1f);
+        Assert.Equal(5, Hit(50)!.Value, 0.02f);
+        var mesh = worker.Path.MeshRenderer!.Mesh!;
+        stage.App.Destroy(worker.Path);
+        stage.Run(0.1f);
+        Assert.Null(Hit(50));
+        Assert.NotSame(mesh, worker.Path.MeshRenderer.Mesh);
+
+        float? Hit(float z) => stage.App.Physics.Raycast(new(5, 30, z), -Vector3.UnitY, 60, out var hit) ? hit.Point.Y : null;
+    }
+
+    [Fact]
+    public void A_rail_without_a_mesh_leaves_the_model_of_its_node_alone()
+    {
+        var scene = new Scene();
+        var (model, made) = (new Mesh(null, SomeMesh(), MeshUsage.Dynamic), 0);
+        var rail = scene.Root.Add(new Node("Rail", model, null) { Components = new() { MeshRenderer = new(), Path = new() { Points = [new(Vector3.Zero), new(new(10, 0, 0))] } } });
+        using var splines = new SceneSplines(scene, data => { made++; return new Mesh(null, data, MeshUsage.Dynamic); }, null, _ => { }, _ => { }, _ => { });
+        splines.Update();
+        new SceneSpline(rail).MovePoint(1, new(12, 0, 0));
+        splines.Update();
+        Assert.Same(model, rail.MeshRenderer!.Mesh);
+
+        // With a mesh of its own, one that a tool puts in its place is followed too, and nothing drawn is a mesh that is gone.
+        rail.Components = rail.Components! with { Path = rail.Components.Path! with { Geometry = PathGeometry.Strip } };
+        splines.Update();
+        var own = rail.MeshRenderer.Mesh;
+        Assert.NotSame(model, own);
+        rail.Components = rail.Components with { Path = rail.Components.Path with { Width = 9 } };
+        rail.MeshRenderer.Mesh = new Mesh(null, SomeMesh(), MeshUsage.Dynamic);
+        splines.Adopt(rail);
+        new SceneSpline(rail).MovePoint(1, new(20, 0, 0));
+        splines.Update();
+        Assert.Equal(20, rail.MeshRenderer.Mesh!.Source!.Vertices.Max(vertex => vertex.Position.X), 0.1f);
+        rail.Components = rail.Components with { Path = null };
+        splines.Update();
+        Assert.Null(rail.MeshRenderer.Mesh);
+        Assert.Equal(2, made);
+
+        static MeshData SomeMesh() => PathMesh.Build(new() { Geometry = PathGeometry.Strip, Points = [new(Vector3.Zero), new(Vector3.UnitZ)] }, null)!;
+    }
+
+    [Fact]
+    public void A_road_that_is_refused_leaves_no_node_and_roads_that_stand_cost_no_garbage()
+    {
+        var stage = new Stage(65, 0);
+        Assert.ThrowsAny<ArgumentException>(() => stage.Terrain.CreateRoad("Lane", [new(-20, 1, 0), new(20, 1, 0)], layer: 99));
+        Assert.ThrowsAny<ArgumentException>(() => stage.Terrain.CreateRiver("Brook", [new(-20, 1, 0), new(20, 1, 0)], layer: -1));
+        Assert.Empty(stage.Scene.Root.Children);
+        stage.Terrain.CreateRoad("Lane", [new(-20, 1, 0), new(20, 1, 0)]);
+        for (var i = 0; i < 5; i++) stage.Terrain.Update();
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 100; i++) stage.Terrain.Update();
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    [Fact]
+    public void In_the_browser_what_a_road_clears_is_solid_again_when_the_road_is_turned_off()
+    {
+        var stage = new Stage(65, 0);
+        var rock = stage.Scene.Root.Add(new Node("Rock") { ScatterGroup = "Rocks", Components = new() { Body = new() { Motion = BodyMotion.Static, Shape = BodyShape.Box } } });
+        var physics = new WebPhysics(() => [stage.Scene]);
+        Assert.True(Hit());
+        var road = stage.Terrain.CreateRoad("Lane", [new(-20, 0, 0), new(20, 0, 0)]);
+        stage.Terrain.Update();
+        Assert.False(rock.Visible || Hit());
+        stage.Terrain.SetEditLayer(stage.Terrain.EditLayers[0] with { Enabled = false });
+        stage.Terrain.Update();
+        Assert.True(rock.Visible && Hit());
+
+        bool Hit() => physics.Raycast(new(new(0, 10, 0), -Vector3.UnitY), 30) is not null;
+    }
+
+    [PhysXFact]
     public void A_script_moves_the_points_of_a_spline_and_its_mesh_and_collision_follow_in_the_same_frame()
     {
         using var stage = new ForceStage();
@@ -356,6 +441,9 @@ public sealed class TerrainEditLayerTests(ITestOutputHelper output)
         worker.Path.Components = worker.Path.Components! with { Path = null };
         Assert.Null(stage.App.GetSpline(worker.Path));
         stage.Run(0.1f);
+        // Neither the strip nor the mesh made for it stay behind.
+        Assert.Null(Hit(15));
+        Assert.Null(worker.Path.MeshRenderer.Mesh);
 
         Vector3? Hit(float x) => stage.App.Physics.Raycast(new(x, 30, 0.3f), -Vector3.UnitY, 60, out var hit) ? hit.Point : null;
         float Height(float x) => Hit(x)!.Value.Y;

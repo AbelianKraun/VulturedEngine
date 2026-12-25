@@ -236,7 +236,11 @@ public sealed partial class SceneTerrain
             ClearPlaced(ground);
         }
         else ShowPlaced();
-        if (_moved.IsEmpty && _replaced is null) return;
+        if (!_moved.IsEmpty || _replaced is not null) FollowNavigation();
+    }
+
+    private void FollowNavigation()
+    {
         var (field, moved, replaced) = (_watched!, _moved.Take(), _replaced);
         _replaced = null;
         if (_scene.Navigation.Mesh is not { } mesh || !_scene.Baking.Navigation.Terrain) return;

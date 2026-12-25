@@ -353,6 +353,7 @@ internal sealed class TerrainEditStack
     private readonly Dictionary<Guid, Entry> _entries = [];
     private readonly HashSet<string> _warned = [];
     private TerrainLayerEdit[] _edits = [];
+    private readonly List<TerrainLayerEdit> _next = [];
 
     public TerrainLayerEdit[] Resolve(IReadOnlyList<TerrainEditLayer>? layers, Scene? scene, Heightfield field, Func<string, TerrainStamp>? readStamp)
     {
@@ -361,9 +362,11 @@ internal sealed class TerrainEditStack
             _entries.Clear();
             return _edits.Length == 0 ? _edits : _edits = [];
         }
-        var edits = new List<TerrainLayerEdit>(layers.Count);
-        foreach (var layer in layers)
+        var edits = _next;
+        edits.Clear();
+        for (var index = 0; index < layers.Count; index++)
         {
+            var layer = layers[index];
             _entries.TryGetValue(layer.Id, out var entry);
             var known = ReferenceEquals(entry?.Layer, layer);
             if (!known) _entries[layer.Id] = entry = new() { Layer = layer, Node = entry?.Node };
@@ -397,7 +400,7 @@ internal sealed class TerrainEditStack
         if (entry.Node is not { } node || node.Id != spline.Node || !IsIn(scene, node))
         {
             if (entry.MissedAt == Node.Edits && entry.Node is null) return;
-            entry.Node = node = scene is null ? null : Scene.AuthoredNodes(scene.Root).FirstOrDefault(other => other.Id == spline.Node);
+            entry.Node = node = Find(scene, spline.Node);
             entry.MissedAt = node is null ? Node.Edits : null;
         }
         if (node?.Components?.Path is not { Points.Length: >= 2 } path)
@@ -409,6 +412,9 @@ internal sealed class TerrainEditStack
         if (entry.Edit is not null && ReferenceEquals(entry.Path, path) && entry.World == world) return;
         (entry.Path, entry.World, entry.Edit) = (path, world, new SplineEdit(entry.Layer, path, world, cellSize));
     }
+
+    // Apart, so that a frame in which nothing moved makes no closure.
+    private static Node? Find(Scene? scene, Guid id) => scene is null ? null : Scene.AuthoredNodes(scene.Root).FirstOrDefault(node => node.Id == id);
 
     private static bool IsIn(Scene? scene, Node node)
     {

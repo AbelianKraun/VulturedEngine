@@ -417,20 +417,25 @@ internal sealed partial class EditorApp : Application
         var start = Stopwatch.GetTimestamp();
         var before = SceneEditState.Capture(_editScene, nodes, settingsOnly);
         var prefab = EditingPrefab ? _editScene.Root.Children.First(node => !node.Transient).Id : (Guid?)null;
+        using var carry = new ScatterCarry(_editScene, ScatterCarry.Has(_editScene) ? Renderer.Terrain?.Heightfield : null);
         try
         {
             action();
+            if (ScatterCarry.Has(_editScene) && _editScene.Landscape!.EditLayers is not null) _graphics.ApplyTerrain(_editScene);
             if (prefab is { } root)
             {
                 PrefabDocument.Adopt(_editScene, root);
                 AddPreviewLight();
             }
             var after = SceneEditState.Capture(_editScene, nodes, settingsOnly);
+            foreach (var (key, fields) in carry.Before) before.TryAdd(key, fields);
+            foreach (var (key, fields) in carry.After) after.TryAdd(key, fields);
             if (!mergeUndo) _history.EndGesture();
             _history.Record(name, before, after, name);
         }
         catch
         {
+            foreach (var (key, fields) in carry.Before) before.TryAdd(key, fields);
             if (nodes is not null || settingsOnly) before.Complete(_editScene, hasSettings: settingsOnly);
             Restore(before.ToSceneJson());
             throw;

@@ -83,8 +83,7 @@ public sealed partial class SceneTerrain
         _ = Ground;
         var node = TerrainPaths.Create(_scene, name, points, width, TerrainSplineKind.Road, material);
         if (node.Components!.Surface is { } asphalt) node.MeshRenderer!.Material ??= RoadMaterial?.Invoke(asphalt);
-        AddEditLayer(TerrainEditLayer.Road(node, layer));
-        return node;
+        return AddPath(node, TerrainEditLayer.Road(node, layer));
     }
 
     /// <summary>
@@ -97,7 +96,17 @@ public sealed partial class SceneTerrain
     {
         _ = Ground;
         var node = TerrainPaths.Create(_scene, name, points, width, TerrainSplineKind.River);
-        AddEditLayer(TerrainEditLayer.River(node, depth, layer));
+        return AddPath(node, TerrainEditLayer.River(node, depth, layer));
+    }
+
+    private Node AddPath(Node node, TerrainEditLayer layer)
+    {
+        try { AddEditLayer(layer); }
+        catch
+        {
+            node.Parent?.Remove(node);
+            throw;
+        }
         return node;
     }
 
@@ -137,8 +146,8 @@ public sealed partial class SceneTerrain
     private void ClearPlaced(Heightfield field)
     {
         if (_clearedFor == field.BareVersion && (!field.HasBare || _clearedAt == Node.Edits)) return;
-        (_clearedFor, _clearedAt) = (field.BareVersion, Node.Edits);
         ClearPlaced(_scene, field, _cleared, NodeCleared);
+        (_clearedFor, _clearedAt) = (field.BareVersion, Node.Edits);
     }
 
     /// <summary>Gives back what a terrain that is gone had cleared.</summary>

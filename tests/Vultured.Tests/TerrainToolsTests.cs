@@ -198,6 +198,40 @@ public sealed class TerrainToolsTests : IDisposable
     }
 
     [Fact]
+    public async Task Scattered_objects_stay_on_the_ground_when_layers_and_roads_change_and_a_stamp_follows_its_image()
+    {
+        await Create();
+        var project = new Workspace(_path);
+        project.Edit("Hill", null, scene =>
+        {
+            foreach (var x in new[] { -10, 0, 10 }) scene.Root.Add(new Node($"Bush {x}") { ScatterGroup = "Bushes", Transform = { Position = new(x, 0.5f, 0) } });
+            return 0;
+        });
+        var layer = (await Call("terrain_edit_layer_add", new { scene = "Hill", settings = new { name = "Hill" } })).GetProperty("changed").GetProperty("editLayer").GetString();
+        await Call("terrain_sculpt", new { scene = "Hill", mode = "Raise", center = new[] { 0, 0 }, radius = 6, amount = 5, falloff = 0, editLayer = layer });
+        Assert.Equal([0.5f, 5.5f, 0.5f], Heights());
+        await Call("terrain_edit_layer_set", new { scene = "Hill", editLayer = layer, settings = new { enabled = false } });
+        Assert.Equal([0.5f, 0.5f, 0.5f], Heights());
+        await Call("terrain_edit_layer_set", new { scene = "Hill", editLayer = layer, settings = new { enabled = true } });
+        Assert.Equal([0.5f, 5.5f, 0.5f], Heights());
+        await Call("terrain_edit_layer_remove", new { scene = "Hill", editLayer = layer });
+
+        var road = (await Call("terrain_road_create", new { scene = "Hill", points = new[] { new[] { -30, 3, 0 }, new[] { 30, 3, 0 } } })).GetProperty("changed").GetProperty("nodeId").GetString();
+        // The flat ground of this terrain is a metre below zero.
+        Assert.All(Heights(), height => Assert.Equal(0.5f + 1 + 2.94f, height, 0.01f));
+        await Call("node_update", new { scene = "Hill", nodeId = road, position = new[] { 0, 0, 100 } });
+        Assert.All(Heights(), height => Assert.Equal(0.5f, height, 0.01f));
+
+        File.WriteAllBytes(Path.Combine(project.Assets, "Rel.raw"), new byte[33 * 33 * 2]);
+        await Call("terrain_edit_layer_add", new { scene = "Hill", settings = new { stamp = new { image = "Rel.raw", size = 20, height = 2 } } });
+        Assert.NotEmpty((await Call("asset_references", new { asset = "Rel.raw" })).GetProperty("references").EnumerateArray());
+        await Call("asset_move", new { asset = "Rel.raw", destination = "Other.raw" });
+        Assert.Contains(project.Load("Hill").Scene.Landscape!.EditLayers!, edit => edit.Stamp?.Image == "Other.raw");
+
+        float[] Heights() => [.. project.Load("Hill").Scene.Root.Children.Where(node => node.ScatterGroup is not null).Select(node => node.Transform.Position.Y)];
+    }
+
+    [Fact]
     public async Task An_export_takes_every_image_of_a_layer()
     {
         await Create();

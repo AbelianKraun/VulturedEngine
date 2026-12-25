@@ -78,6 +78,21 @@ internal sealed partial class EditorTools
         "Partial settings: name, enabled, opacity, blend (Add, Max, Min or Replace), and one of noise {amount, scale, seed, level, center, radius, falloff}, "
         + "stamp {image, center, size, height, rotationDegrees, falloff, level} or spline {node, kind (Road or River), shoulder, falloff, depth, bank, layer, strength, paintMargin, clearFoliage, clearMargin}.", required);
 
+    /// <summary>Whether a command changes the edit layers, or a node that the spline of one of them stands on.</summary>
+    private static bool MovesGround(string command, Scene scene, JsonElement args)
+    {
+        if (scene.Landscape is not { } terrain) return false;
+        if (command.StartsWith("terrain_edit_layer_", StringComparison.Ordinal) || command is "terrain_road_create" or "terrain_river_create") return true;
+        if (terrain.EditLayers is not { } layers) return false;
+        var ids = new HashSet<Guid>();
+        if (args.TryGetProperty("nodeId", out var one)) Take(one);
+        if (args.TryGetProperty("nodeIds", out var several) && several.ValueKind == JsonValueKind.Array) foreach (var each in several.EnumerateArray()) Take(each);
+        return Vultured.Scene.AuthoredNodes(scene.Root).Where(node => layers.Any(layer => layer.Spline?.Node == node.Id)).Any(IsNamed);
+
+        void Take(JsonElement text) { if (Guid.TryParse(text.ToString(), out var id)) ids.Add(id); }
+        bool IsNamed(Node node) => ids.Contains(node.Id) || node.Parent is { } parent && IsNamed(parent);
+    }
+
     private static Guid EditLayerId(JsonElement args) => args.Id("editLayer");
 
     /// <summary>The edit layer that a brush works on, or null for the base.</summary>

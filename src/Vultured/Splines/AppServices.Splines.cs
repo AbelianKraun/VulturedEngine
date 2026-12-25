@@ -13,11 +13,13 @@ public sealed partial class AppServices
 
     /// <summary>Told of a spline that changed, once its mesh has.</summary>
     internal Action<Node>? SplineChanged { get; set; }
+    internal Action<Node>? SplineMoved { get; set; }
+    internal Action<Node>? SplineRemoved { get; set; }
     internal Func<string, MeshData?>? ModuleReader { get; set; }
 
     /// <summary>What follows the splines of the scene; the host updates it after the scripts and before the terrain.</summary>
     internal SceneSplines Splines => field ??= Own(new SceneSplines(_scene, data => new Mesh(SplineDevice, data, MeshUsage.Dynamic),
-        key => ModuleReader?.Invoke(key), node => SplineChanged?.Invoke(node)));
+        key => ModuleReader?.Invoke(key), node => SplineChanged?.Invoke(node), node => SplineMoved?.Invoke(node), node => SplineRemoved?.Invoke(node)));
 
 #if VULTURED_BROWSER
     private static GraphicsDevice SplineDevice => GraphicsDevice.Browser;

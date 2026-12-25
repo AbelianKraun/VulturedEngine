@@ -236,7 +236,8 @@ public sealed partial class SceneRuntime
     private void RefreshPath(Node node, PathSettings? before, PathSettings? after)
     {
         if (before == after) return;
-        _pathBodies.RemoveAll(entry => Take(entry.Node == node, entry.Body.Destroy));
+        DropPathCollision(node);
+        _services.Splines.Adopt(node);
         if (after is { Collision: true }) AddPathCollision(node);
         if (after is null) return;
         foreach (var (_, path, follower, _, _) in _followers)

@@ -212,7 +212,17 @@ public sealed class Node
     internal bool ShownByAuthor { get; private set; } = true;
 
     /// <summary>An edit layer of the terrain keeps the ground clear here. Never saved: it follows from the layers.</summary>
-    internal bool Cleared { get; set; }
+    internal bool Cleared
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            // The browser keeps lists of what is solid until a node changes.
+            CountEdit();
+        }
+    }
 
     /// <summary>Whether this node and every ancestor are <see cref="Visible"/>.</summary>
     internal bool VisibleInHierarchy

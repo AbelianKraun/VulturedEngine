@@ -105,11 +105,16 @@ public sealed class SceneSpline
 
 /// <summary>Keeps what is made from the Spline path components of a running scene up to date with them.</summary>
 /// <param name="readModule">Reads the first mesh of a model, for deformed modules.</param>
-internal sealed class SceneSplines(Scene scene, Func<MeshData, Mesh> createMesh, Func<string, MeshData?>? readModule, Action<Node> changed) : IDisposable
+/// <param name="changed">The spline or the size of its node is another.</param>
+/// <param name="moved">A node with collision stands elsewhere, or is turned.</param>
+/// <param name="removed">The node has no spline any more, or is gone.</param>
+internal sealed class SceneSplines(Scene scene, Func<MeshData, Mesh> createMesh, Func<string, MeshData?>? readModule, Action<Node> changed, Action<Node> moved, Action<Node> removed) : IDisposable
 {
-    private sealed class State(PathSettings settings, Mesh? shown)
+    private sealed class State(PathSettings settings, Mesh? shown, Matrix4x4 world)
     {
         public PathSettings Settings = settings;
+        /// <summary>Where the node was when its collision was made.</summary>
+        public Matrix4x4 World = world;
         /// <summary>The mesh the renderer had when it last followed the spline. A script that shows another one keeps it.</summary>
         public Mesh? Shown = shown;
         /// <summary>The mesh made here.</summary>
@@ -122,17 +127,26 @@ internal sealed class SceneSplines(Scene scene, Func<MeshData, Mesh> createMesh,
     private long _edits = -1;
     private int _visit;
 
-    /// <summary>The host calls it after the scripts and before what uses the splines. It costs nothing while no node changes.</summary>
+    /// <summary>The host calls it after the scripts and before what uses the splines. It costs next to nothing while no node changes.</summary>
     public void Update()
     {
+        // Moving a node is no edit, so the few that have collision are looked at.
+        foreach (var (node, state) in _states)
+            if (state.Settings.Collision && node.WorldMatrix is var world && world != state.World && node.Components?.Path is not null)
+            {
+                var same = Matrix4x4.Decompose(world, out var scale, out _, out _) && Matrix4x4.Decompose(state.World, out var before, out _, out _) && Vector3.Distance(scale, before) < 1e-4f;
+                state.World = world;
+                (same ? moved : changed)(node);
+            }
         if (_edits == Node.Edits) return;
         _visit++;
         Follow(scene.Root);
         foreach (var (node, state) in _states)
         {
             if (state.Visit == _visit) continue;
-            state.Own?.Dispose();
+            Drop(node, state);
             _states.Remove(node);
+            removed(node);
         }
         _edits = Node.Edits;
     }
@@ -149,8 +163,9 @@ internal sealed class SceneSplines(Scene scene, Func<MeshData, Mesh> createMesh,
             }
             else if (!ReferenceEquals(state.Settings, path))
             {
-                state.Settings = path;
-                Build(node, state);
+                var before = state.Settings;
+                (state.Settings, state.World) = (path, node.WorldMatrix);
+                Build(node, state, before);
                 changed(node);
             }
             state.Visit = _visit;
@@ -164,11 +179,28 @@ internal sealed class SceneSplines(Scene scene, Func<MeshData, Mesh> createMesh,
     public void Show(Node node)
     {
         if (node.Components?.Path is not { } path || _states.ContainsKey(node)) return;
-        var state = _states[node] = new(path, node.MeshRenderer?.Mesh);
-        if (state.Shown is null) Build(node, state);
+        var state = _states[node] = new(path, node.MeshRenderer?.Mesh, node.WorldMatrix);
+        if (state.Shown is null) Build(node, state, path);
     }
 
-    private void Build(Node node, State state)
+    /// <summary>Takes the mesh that a tool made from the changed settings, and follows the spline from there.</summary>
+    public void Adopt(Node node)
+    {
+        if (!_states.TryGetValue(node, out var state) || node.Components?.Path is not { } path || node.MeshRenderer?.Mesh is not { } mesh || ReferenceEquals(mesh, state.Shown)) return;
+        Drop(node, state);
+        _states[node] = new(path, mesh, node.WorldMatrix) { Visit = state.Visit };
+    }
+
+    /// <summary>Lets go of the mesh made here, which must not be drawn once it is gone.</summary>
+    private static void Drop(Node node, State state)
+    {
+        if (state.Own is not { } own) return;
+        if (node.MeshRenderer is { } renderer && ReferenceEquals(renderer.Mesh, own)) renderer.Mesh = null;
+        own.Dispose();
+        state.Own = null;
+    }
+
+    private void Build(Node node, State state, PathSettings before)
     {
         if (node.MeshRenderer is not { } renderer || !ReferenceEquals(renderer.Mesh, state.Shown)) return;
         MeshData? data;
@@ -181,7 +213,11 @@ internal sealed class SceneSplines(Scene scene, Func<MeshData, Mesh> createMesh,
             Log.Write(LogLevel.Warning, $"The spline of '{node.Name}' cannot make its mesh: {error.Message}", new(LogTopic.Game, node));
             return;
         }
-        if (data is null) renderer.Mesh = state.Shown = null;
+        if (data is null)
+        {
+            // A rail without a mesh of its own can be on a node with a model.
+            if (before.Geometry != PathGeometry.None) renderer.Mesh = state.Shown = null;
+        }
         else if (state.Own is { } own)
         {
             own.SetGeometry(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(data.Vertices), System.Runtime.InteropServices.CollectionsMarshal.AsSpan(data.Indices));
@@ -192,7 +228,7 @@ internal sealed class SceneSplines(Scene scene, Func<MeshData, Mesh> createMesh,
 
     public void Dispose()
     {
-        foreach (var state in _states.Values) state.Own?.Dispose();
+        foreach (var (node, state) in _states) Drop(node, state);
         _states.Clear();
     }
 }

@@ -512,7 +512,7 @@ internal sealed partial class EditorTools(Workspace project)
 
     private Operation Change(string name, string description, Func<Scene, JsonElement, object> edit,
         Parameter[] parameters, bool destructive = false) =>
-        Sync(name, description, false, a => project.Edit(a.Text("scene"), a.TextOrNull("expectedRevision"), scene => edit(scene, a)),
+        Sync(name, description, false, a => project.Edit(a.Text("scene"), a.TextOrNull("expectedRevision"), scene => MovesGround(name, scene, a) ? ScatterCarry.Around(scene, Assets, () => edit(scene, a)) : edit(scene, a)),
             [Scene(), .. parameters, Value("expectedRevision", "Apply only to this revision from scene_inspect.", false)], destructive) with { Edit = edit };
 
     private static Operation Sync(string name, string description, bool readOnly, Func<JsonElement, object> run,
