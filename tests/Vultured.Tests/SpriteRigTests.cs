@@ -409,6 +409,59 @@ public sealed class SpriteRigTests
     }
 
     [Fact]
+    public void A_behaviour_gives_a_running_character_another_rig_with_its_bones_and_clips()
+    {
+        using var stage = new ForceStage();
+        using var atlas = Atlas();
+        var node = stage.Scene.CreateSpriteRig("Arm", default, new(), Weighted(), atlas);
+        stage.App.GetAnimator(node)!.Play("Wave");
+        stage.Run(0.8f);
+        var arm = Weighted();
+        var other = arm with
+        {
+            Bones = [arm.Bones[0], arm.Bones[1] with { Position = new(2, 0) }, arm.Bones[2], new() { Name = "Thumb", Parent = "Hand" }],
+            Clips = [new() { Name = "Point", Bones = [new() { Bone = "Thumb", Rotation = [new(0, 0), new(0.1f, 45)] }] }],
+        };
+        stage.App.AddBehaviour<Script>(node, each => each.Begin = script => script.Services.GetSpriteRig(node)!.Rig = other);
+        stage.Run(0.05f);
+
+        var animator = stage.App.GetAnimator(node)!;
+        Assert.Equal(["Point"], animator.Model.Clips.Select(clip => clip.Name));
+        var rig = stage.App.GetSpriteRig(node)!;
+        Assert.Equal("open", rig.GetSprite("Fist"));
+        Assert.Equal((new Vector3(2, 0, 0), 0f), (rig.FindBone("Lower")!.Transform.Position, SpriteRigModel.Angle(rig.FindBone("Lower")!.Transform.Rotation)));
+        animator.Loop = false;
+        animator.Play("Point");
+        stage.Run(0.3f);
+        Assert.Equal(45, SpriteRigModel.Angle(rig.FindBone("Thumb")!.Transform.Rotation), 0.01f);
+
+        // The same through the settings, by the name of an asset.
+        stage.Scene.ResolveSpriteRig = _ => Weighted();
+        rig.Rig = null;
+        rig.Settings = rig.Settings with { Rig = "arm.rig2d" };
+        Assert.Contains("Wave", stage.App.GetAnimator(node)!.Model.Clips.Select(clip => clip.Name));
+    }
+
+    [Fact]
+    public void A_rig_that_moves_costs_no_garbage()
+    {
+        using var stage = new ForceStage();
+        using var atlas = Atlas();
+        var node = stage.Scene.CreateSpriteRig("Arm", default, new() { Parts = [new() { Part = "Fist", Order = 3 }] }, Weighted(), atlas);
+        var rig = stage.App.GetSpriteRig(node)!;
+        for (var frame = 0; frame < 5; frame++) rig.Refresh(stage.Scene);
+        stage.Scene.ResolveSceneTexture = null;
+        rig.Refresh(stage.Scene);
+        var mark = Garbage.Mark();
+        for (var frame = 0; frame < 100; frame++)
+        {
+            node.Transform.Position = new(frame, 0, 0);
+            Assert.True(rig.Refresh(stage.Scene));
+        }
+        Assert.Equal(0, Garbage.Since(mark));
+    }
+
+    [Fact]
     public void Rigs_of_one_atlas_and_their_neighbours_share_draws()
     {
         using var stage = new ForceStage();

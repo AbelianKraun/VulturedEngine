@@ -39,12 +39,21 @@ public sealed class SpriteRig
     public SpriteRigSettings Settings
     {
         get => _node.Components?.SpriteRig ?? throw new InvalidOperationException($"Node '{_node.Name}' has no Sprite rig component.");
-        set => _node.Components = (_node.Components ?? new()) with { SpriteRig = value ?? throw new ArgumentNullException(nameof(value)) };
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            var other = Assigned is null && _node.Components?.SpriteRig?.Rig != value.Rig;
+            _node.Components = (_node.Components ?? new()) with { SpriteRig = value };
+            if (!other) return;
+            _clip = [];
+            Swapped?.Invoke();
+        }
     }
 
     /// <summary>
-    /// The bones, parts and clips. A script may assign a rig of its own, which wins over the settings' asset while set: do it
-    /// before the node joins a running scene, or call <see cref="CreateBones"/>, so that the Animator finds its bones.
+    /// The bones, parts and clips. A script may assign a rig of its own, which wins over the settings' asset while set. In a
+    /// running scene the bones go to the rest of the new rig, missing ones are added, and the Animator component starts over with
+    /// its clips: get it again with <c>App.GetAnimator</c>.
     /// </summary>
     public SpriteRigAsset? Rig
     {
@@ -52,11 +61,17 @@ public sealed class SpriteRig
         set
         {
             value?.Validate();
+            if (ReferenceEquals(value, Assigned)) return;
             Assigned = value;
+            _clip = [];
+            Swapped?.Invoke();
         }
     }
 
     internal SpriteRigAsset? Assigned { get; private set; }
+
+    /// <summary>The running scene gives the new rig its bones and its animator.</summary>
+    internal Action? Swapped { get; set; }
 
     /// <summary>A texture the script owns, with the regions the rig names. It overrides the assets while set.</summary>
     public Texture? Texture { get; set; }
@@ -132,6 +147,32 @@ public sealed class SpriteRig
         }
     }
 
+    /// <summary>
+    /// Puts every bone where the rig has it at rest. The nodes keep their places when the rest pose of the asset changes, because a
+    /// scene may have moved them on purpose. Returns how many moved.
+    /// </summary>
+    public int ResetBones() => ResetBones(move: true);
+
+    /// <summary>How many bones are elsewhere than at rest.</summary>
+    internal int MovedBones => ResetBones(move: false);
+
+    private int ResetBones(bool move)
+    {
+        if (Rig is not { } rig) return 0;
+        var model = SpriteRigModel.Of(rig);
+        var nodes = ModelHierarchy.Match(model, _node);
+        var moved = 0;
+        for (var bone = 0; bone < nodes.Length; bone++)
+        {
+            if (nodes[bone]?.Transform is not { } place) continue;
+            var rest = model.Nodes[bone];
+            if ((place.Position, place.Rotation, place.Scale) == (rest.Translation, rest.Rotation, rest.Scale)) continue;
+            if (move) (place.Position, place.Rotation, place.Scale) = (rest.Translation, rest.Rotation, rest.Scale);
+            moved++;
+        }
+        return moved;
+    }
+
     private void Change(string part, Func<SpriteRigPartSettings, SpriteRigPartSettings> change)
     {
         Require(part);
@@ -157,7 +198,9 @@ public sealed class SpriteRig
     private (string? Sprite, int Order, Vector4 Tint) State(int part)
     {
         var source = Rig!.Parts[part];
-        var own = _node.Components?.SpriteRig?.Parts.FirstOrDefault(each => each.Part == source.Name);
+        SpriteRigPartSettings? own = null;
+        foreach (var each in _node.Components?.SpriteRig?.Parts ?? [])
+            if (each.Part == source.Name) own = each;
         var clip = part < _clip.Length ? _clip[part] : default;
         var sprite = own?.Sprite ?? (clip.Swapped ? clip.Sprite : source.Sprite);
         return (sprite is { Length: > 0 } ? sprite : null, own?.Order ?? (clip.Ordered ? clip.Order : source.Order ?? part), own?.Tint ?? Vector4.One);
@@ -202,7 +245,7 @@ public sealed class SpriteRig
     internal Texture? DrawnNormal => _images?.DrawnNormal;
     internal Texture? DrawnEmission => _images?.DrawnEmission;
     /// <summary>The visible parts from back to front.</summary>
-    internal IReadOnlyList<RigPartItem> Shown => _shown;
+    internal List<RigPartItem> Shown => _shown;
     /// <summary>For each bone, what takes a point of the rig at rest to the world.</summary>
     internal ReadOnlySpan<Matrix4x4> Matrices => _matrices;
     /// <summary>Changes when a bone moves or a part shows something else.</summary>
@@ -299,12 +342,13 @@ public sealed class SpriteRig
 
     private static Matrix4x4 Lift(in Matrix3x2 flat) => new(flat.M11, flat.M12, 0, 0, flat.M21, flat.M22, 0, 0, 0, 0, 1, 0, flat.M31, flat.M32, 0, 1);
 
-    private RigPartMesh? Mesh(int part, string sprite)
+    private RigPartMesh? Mesh(int part, string sprite) => _meshes.TryGetValue((part, sprite), out var mesh) ? mesh : CreateMesh(part, sprite);
+
+    private RigPartMesh? CreateMesh(int part, string sprite)
     {
-        if (_meshes.TryGetValue((part, sprite), out var mesh)) return mesh;
         var source = _rig!.Parts[part].Sprites.FirstOrDefault(each => each.Key == sprite) ?? new RigSprite2D { Region = sprite };
         var found = true;
-        mesh = RigPartMesh.Create(_rig, part, source, _rest, _sheet, (_texture?.Width ?? 1, _texture?.Height ?? 1), region =>
+        var mesh = RigPartMesh.Create(_rig, part, source, _rest, _sheet, (_texture?.Width ?? 1, _texture?.Height ?? 1), region =>
         {
             // A solid square stands for the image while there is none at all; a wrong name in an image shows nothing.
             found = _texture is null;
@@ -415,6 +459,20 @@ public sealed partial class Scene
     internal void PrepareSpriteRig(Node node)
     {
         if (node.Runtime.SpriteRig is { } rig && rig.Load(ResolveSpriteRig)) rig.CreateBones();
+    }
+
+    /// <summary><see cref="PrepareSpriteRig"/> in a running scene, where a script can give the node another rig.</summary>
+    /// <param name="animate">Starts the Animator component of the node over.</param>
+    internal void RunSpriteRig(Node node, Action<Node, AnimatorSettings> animate)
+    {
+        PrepareSpriteRig(node);
+        if (node.Runtime.SpriteRig is not { } rig) return;
+        rig.Swapped = () =>
+        {
+            PrepareSpriteRig(node);
+            rig.ResetBones();
+            if (node.Components?.Animator is { Asset: null } settings) animate(node, settings);
+        };
     }
 
     /// <summary>The bones and clips that an Animator on <paramref name="node"/> plays from its Sprite rig, or null without one.</summary>

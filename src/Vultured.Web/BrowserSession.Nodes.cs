@@ -27,17 +27,21 @@ internal sealed partial class BrowserSession
         {
             node.Runtime.Light?.Refresh(item.Scene);
             // Each Animator component poses its model through the desktop's Animator, as SceneRuntime creates it.
-            if (node.Components?.SpriteRig is not null) item.Scene.PrepareSpriteRig(node);
-            if (node.Components?.Animator is not { } animator
-                || (animator.Asset is { } modelKey ? ModelInstance.Bind(item.Renderer.Model(modelKey), node) : item.Scene.BindSpriteRig(node)) is not { } animated) continue;
-            var player = item.App.Animators[node] = item.Scene.CreateAnimator(animator, animated);
-            node.CountEdit();
-            // This frame's animators have advanced already, so a model added now would be drawn once in its rest pose.
-            if (item.Scripts is not null) player.Evaluate();
+            if (node.Components?.SpriteRig is not null) item.Scene.RunSpriteRig(node, (changed, settings) => AddAnimator(item, changed, settings));
+            if (node.Components?.Animator is { } animator) AddAnimator(item, node, animator);
         }
         AddWidgets(item, nodes);
         AddVideos(item, nodes);
         AddCameras(item, nodes);
+    }
+
+    private void AddAnimator(RunningScene item, Node node, AnimatorSettings animator)
+    {
+        if ((animator.Asset is { } modelKey ? ModelInstance.Bind(item.Renderer.Model(modelKey), node) : item.Scene.BindSpriteRig(node)) is not { } animated) return;
+        var player = item.App.Animators[node] = item.Scene.CreateAnimator(animator, animated);
+        node.CountEdit();
+        // This frame's animators have advanced already, so a model added now would be drawn once in its rest pose.
+        if (item.Scripts is not null) player.Evaluate();
     }
 
     /// <summary>Releases what <see cref="AddNodes"/> and scripts attached to the nodes. Nodes that hold nothing are skipped.</summary>
@@ -63,6 +67,7 @@ internal sealed partial class BrowserSession
         foreach (var node in list)
         {
             item.App.Animators.Remove(node);
+            if (node.Runtime.SpriteRig is { } rig) rig.Swapped = null;
             if (item.App.ComponentWidgets.Remove(node, out var widget) && widget.Parent is Container container) container.Remove(widget);
             if (item.App.ComponentVideos.Remove(node, out var video)) item.Videos.Remove(video);
             if (item.CameraViews.Remove(node, out var view))

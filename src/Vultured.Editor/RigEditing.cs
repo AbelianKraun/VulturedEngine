@@ -328,6 +328,11 @@ internal static class RigEditing
         return rig with { Parts = [.. parts] };
     }
 
+    /// <summary>Makes the picture show the sprite of the selected part that the tools change, whatever the clip shows there.</summary>
+    /// <param name="sprite">Null for the one the part shows at rest.</param>
+    public static SpriteRigPartSettings[] ShownParts(SpriteRigAsset rig, string? part, string? sprite) =>
+        part is not null && rig.FindPart(part) is { } found ? [new() { Part = part, Sprite = sprite ?? found.Sprite ?? "" }] : [];
+
     /// <summary>The sprite whose mesh and place the tools change: the named one, or what the part shows at rest.</summary>
     public static RigSprite2D SpriteOf(SpriteRigAsset rig, string part, string? sprite = null)
     {

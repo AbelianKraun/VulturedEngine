@@ -163,14 +163,14 @@ internal sealed partial class EditorTools
             var node = RigEditing.Create(scene, Assets, parent, a.Text("asset"), RigPoint(a, "position") ?? Vector2.Zero, a.TextOrNull("name"));
             return SceneEditing.Describe(node);
         }, [AssetPath(), Vector("position", "x and y in the scene. Default 0, 0.", false, 2), Value("name", "Name of the node.", false), Parent()]),
-        Change("sprite_rig_bones", "Add the bone nodes that a Sprite rig in a scene lacks, after its asset got new ones.", (scene, a) =>
+        Change("sprite_rig_bones", "Add the bone nodes that a Sprite rig in a scene lacks, after its asset got new ones. With rest, also put all of them where the asset has them now.", (scene, a) =>
         {
             var node = SceneEditing.Find(scene, a.Id("nodeId"));
             var key = node.Components?.SpriteRig?.Rig ?? throw new ArgumentException($"'{node.Name}' has no Sprite rig with an asset.");
             var rig = node.Runtime.SpriteRig!;
             rig.Load(_ => Assets.ReadSpriteRig(key));
-            return new { nodeId = node.Id, added = rig.CreateBones() };
-        }, [NodeId()]),
+            return new { nodeId = node.Id, added = rig.CreateBones(), moved = a.Flag("rest") == true ? rig.ResetBones() : 0 };
+        }, [NodeId(), Flag("rest", "Put every bone at rest, after the rest pose of the asset changed.", false)]),
     ];
 
     private object EditRigAsset(JsonElement a, Func<SpriteRigAsset, SpriteRigAsset> edit)

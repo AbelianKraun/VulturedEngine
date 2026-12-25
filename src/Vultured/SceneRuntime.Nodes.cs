@@ -41,7 +41,7 @@ public sealed partial class SceneRuntime
             if (components.Tween is { } tween) AddTween(node, tween);
             if (components.Ragdoll is { } ragdoll) AddRagdoll(node, ragdoll);
             if (components.Vehicle is { } vehicle) AddVehicle(node, vehicle);
-            if (components.SpriteRig is not null) _scene.PrepareSpriteRig(node);
+            if (components.SpriteRig is not null) RunSpriteRig(node);
             if (components.Animator is { } animator) AddAnimator(node, animator);
         }
         SyncTilemaps();
@@ -74,6 +74,8 @@ public sealed partial class SceneRuntime
         // This frame's animators have advanced already, so a model added now would be drawn once in its rest pose.
         if (_scripts is not null) player.Evaluate();
     }
+
+    private void RunSpriteRig(Node node) => _scene.RunSpriteRig(node, (changed, settings) => RefreshAnimator(changed, null, settings));
 
     private void AddVideo(Node node, string file, VideoSettings settings)
     {
@@ -111,6 +113,7 @@ public sealed partial class SceneRuntime
             _scene.Navigation.RemoveAgent(node);
             _scene.GrassInteractions.Remove(node);
             _animators.Remove(node);
+            if (node.Runtime.SpriteRig is { } rig) rig.Swapped = null;
             _nextRipple.Remove(node);
             RemoveDeformable(node);
             if (node.Components?.WorldCanvas is not null) node.Runtime.WorldCanvas!.Disconnect();

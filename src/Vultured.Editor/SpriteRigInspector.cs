@@ -25,6 +25,11 @@ internal sealed partial class EditorApp
                     if (EditorWidgets.Action(missing == 1 ? "Add 1 bone" : $"Add {missing} bones")) Mutate("Add bones of " + node.Name, () => node.Runtime.SpriteRig!.CreateBones());
                     ImGui.SetItemTooltip("Makes nodes of the bones, to pose the character in the scene and to hang other objects from it. The game makes those that are not there.");
                 }
+                if (nodes.Count == 1 && node.Runtime.SpriteRig is { MovedBones: > 0 } posed)
+                {
+                    if (EditorWidgets.Action("Bones to rest")) Mutate("Bones to rest of " + node.Name, () => posed.ResetBones());
+                    ImGui.SetItemTooltip("Puts the bones where the rig has them. Bones in a scene keep their places when the rest pose of the rig changes.");
+                }
                 return true;
             case "texture":
                 var image = settings[name]?.GetValue<string>();

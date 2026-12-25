@@ -218,6 +218,33 @@ public sealed class SpriteRigEditorTests : IDisposable
     }
 
     [Fact]
+    public void The_window_shows_the_sprite_its_tools_change()
+    {
+        var rig = Arm();
+        Assert.Equal([new() { Part = "Fist", Sprite = "fist" }], RigEditing.ShownParts(rig, "Fist", "fist"));
+        // The clip of the pose may hide the hand.
+        Assert.Equal([new() { Part = "Fist", Sprite = "hand" }], RigEditing.ShownParts(rig, "Fist", null));
+        Assert.Empty(RigEditing.ShownParts(rig, null, null));
+        Assert.Empty(RigEditing.ShownParts(rig, "Gone", "fist"));
+    }
+
+    [Fact]
+    public async Task Bones_in_a_scene_go_to_a_changed_rest_pose_when_asked()
+    {
+        _assets.WriteSpriteRig("arm.rig2d", Arm(), overwrite: false);
+        var id = (await Call("sprite_rig_create", new { scene = "Main", asset = "arm.rig2d", name = "Hero", position = new[] { 0, 0 } })).GetProperty("changed").GetProperty("id").GetString();
+        await Call("sprite_rig_bones", new { scene = "Main", nodeId = id });
+        var arm = Arm();
+        _assets.WriteSpriteRig("arm.rig2d", arm with { Bones = [arm.Bones[0], arm.Bones[1] with { Position = new(5, 0) }, arm.Bones[2]] }, overwrite: true);
+        await Call("sprite_rig_bones", new { scene = "Main", nodeId = id });
+        Assert.Equal(2, Lower());
+        var answer = (await Call("sprite_rig_bones", new { scene = "Main", nodeId = id, rest = true })).GetProperty("changed");
+        Assert.Equal((0, 1, 5f), (answer.GetProperty("added").GetInt32(), answer.GetProperty("moved").GetInt32(), Lower()));
+
+        float Lower() => _project.Load("Main").Scene.Root.Find("Lower")!.Transform.Position.X;
+    }
+
+    [Fact]
     public void Choosing_another_rig_while_the_game_runs_brings_its_bones_and_clips()
     {
         var other = RigEditing.AddBone(Arm(), "Thumb", "Hand", new(3, 3), new(3, 4));

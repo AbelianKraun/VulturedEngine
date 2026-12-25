@@ -159,6 +159,8 @@ internal sealed partial class EditorApp
         if (_rigUnsaved && _rigDrag is null && !ImGui.IsAnyItemActive() && Time.UnscaledTotal >= _nextRigSave) Try(SaveRig);
         Try(SyncRig);
         _rigFocused = false;
+        // One drag of a field is one step, and the next drag is another even when it is the same field of another bone.
+        if (!ImGui.IsAnyItemActive()) _rigField = null;
         if (!_rigOpen) return;
         ImGui.SetNextWindowSize(new Vector2(1080, 680) * Scale, ImGuiCond.FirstUseEver);
         ImGui.SetNextWindowPos(ImGui.GetIO().DisplaySize * .5f, ImGuiCond.FirstUseEver, new(.5f));
@@ -245,6 +247,7 @@ internal sealed partial class EditorApp
         _rigNode ??= _rigStage.Root.Add(new Node("Rig editor") { Components = new() { SpriteRig = new() } });
         var shown = _rigNode.Runtime.SpriteRig!;
         if (!ReferenceEquals(shown.Assigned, rig)) shown.Rig = rig;
+        shown.Settings = shown.Settings with { Parts = RigEditing.ShownParts(rig, _rigMode == RigMode.Animate ? null : _rigPart, _rigSprite) };
         shown.Texture = RigImage.Texture;
         shown.Preview(pose);
         return shown.Refresh(_rigStage) ? shown : null;

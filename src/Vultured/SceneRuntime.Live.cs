@@ -44,7 +44,7 @@ public sealed partial class SceneRuntime
         if (before?.Vehicle != after?.Vehicle) RefreshVehicle(node, after?.Vehicle);
         // Another rig has other bones and clips, so its animator starts again.
         var rigged = before?.SpriteRig?.Rig != after?.SpriteRig?.Rig || before?.SpriteRig is null != after?.SpriteRig is null;
-        if (rigged) _scene.PrepareSpriteRig(node);
+        if (rigged) RunSpriteRig(node);
         if (rigged || before?.Animator != after?.Animator) RefreshAnimator(node, rigged ? null : before?.Animator, after?.Animator);
         if (before?.Cloth != after?.Cloth || before?.SoftBody != after?.SoftBody) RefreshDeformable(node);
         if (before?.Joint != after?.Joint) RefreshJoint(node, after?.Joint);
