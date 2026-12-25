@@ -152,7 +152,7 @@ internal static class FrameCaptureCommand
     public static async Task<object> Run(Workspace workspace, FrameCaptureSpec spec, CancellationToken token)
     {
         if (spec.Frames is < 1 or > 600) throw new ArgumentException("Capture requires 1–600 frames.");
-        foreach (var name in spec.Additive) Workspace.CheckName(name);
+        foreach (var name in spec.Additive.Prepend(spec.Scene)) workspace.CheckScene(name);
         var output = spec.Output is { } asked ? Path.GetFullPath(asked, workspace.PathOnDisk) : null;
         if (output is null && (spec.Draw, spec.Target, spec.Texture) != (null, null, null)) throw new ArgumentException("Give output, a .png file for the image.");
         if (output is not null)

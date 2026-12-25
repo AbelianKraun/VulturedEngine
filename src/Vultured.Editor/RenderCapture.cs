@@ -32,6 +32,8 @@ internal static class RenderCapture
         if (!Path.GetExtension(target).Equals(".png", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Capture output must end with .png.");
         scene ??= workspace.Settings.StartupScene;
+        workspace.CheckScene(scene, orPrefab: true);
+        foreach (var name in additive ?? []) workspace.CheckScene(name);
         if (options is { IsPlain: false })
         {
             if (editor) throw new ArgumentException("The editor window always shows its own view. Leave out editor to choose the camera.");
@@ -50,7 +52,6 @@ internal static class RenderCapture
             arguments.AddRange(DebugViewArguments(debugView));
             if (additive is { Length: > 0 })
             {
-                foreach (var name in additive) Workspace.CheckName(name);
                 arguments.Add("--additive");
                 arguments.Add(string.Join(',', additive));
             }
@@ -66,7 +67,6 @@ internal static class RenderCapture
     {
         var options = spec.Options;
         options.Check();
-        foreach (var name in spec.Additive) Workspace.CheckName(name);
         var views = options.Views();
         var outputs = views.Length == 1 || options.ContactSheet ? [target]
             : views.Select(view => Path.Combine(Path.GetDirectoryName(target)!, $"{Path.GetFileNameWithoutExtension(target)}-{view.Replace(',', '_')}.png")).ToArray();

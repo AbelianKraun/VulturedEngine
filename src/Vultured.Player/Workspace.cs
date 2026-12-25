@@ -119,9 +119,22 @@ internal sealed partial class Workspace(string path)
     /// <param name="name">A scene, or the Assets path of a prefab to open as a <see cref="PrefabDocument"/>.</param>
     public SceneFile Load(string name)
     {
-        var source = Read(ScenePath(name));
+        var path = ScenePath(name);
+        if (!File.Exists(path)) throw Missing(name);
+        var source = Read(path);
         return new(name, ReadScene(name, source), Revision(source));
     }
+
+    /// <summary>Refuses a name that the player cannot load, before the work or the process that needs it starts.</summary>
+    /// <param name="orPrefab">Whether the Assets path of a prefab will do.</param>
+    /// <exception cref="FileNotFoundException">There is no such scene.</exception>
+    internal void CheckScene(string name, bool orPrefab = false)
+    {
+        if (!(orPrefab && ProjectAssets.IsPrefab(name) ? File.Exists(ScenePath(name)) : ListScenes().Contains(name, StringComparer.Ordinal))) throw Missing(name);
+    }
+
+    private FileNotFoundException Missing(string name) =>
+        new(ProjectAssets.IsPrefab(name) ? $"There is no prefab '{name}'." : $"There is no scene '{name}'. Scenes: {string.Join(", ", ListScenes())}.");
 
     /// <summary>The scene in <paramref name="source"/>, written as a scene file or by <see cref="SceneSerializer.Save"/>.</summary>
     internal Scene ReadScene(string name, string source)
