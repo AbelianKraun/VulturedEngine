@@ -43,7 +43,7 @@ internal sealed partial class EditorApp
         Mutate($"Apply preset {preset.Name} to {MixedValues.Subject(nodes)}", () =>
         {
             ComponentEditing.Apply(nodes, preset.Type, preset.Values, _assets);
-            _graphics.Bind(_editScene);
+            BindEdited();
         }, nodes: nodes);
         Report($"Applied {preset.Name} to {MixedValues.Subject(nodes)}");
     });

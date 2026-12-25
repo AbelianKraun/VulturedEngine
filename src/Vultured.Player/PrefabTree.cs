@@ -150,6 +150,9 @@ internal sealed class PrefabTree
             }
     }
 
+    /// <summary>Gives a node the <paramref name="value"/> at <paramref name="path"/>; null takes it away.</summary>
+    public void Put(Guid id, string path, JsonNode? value) => Assign(_nodes[id], path.Split('/'), value);
+
     private void Add(PrefabTree from, Guid id)
     {
         foreach (var node in from.Subtree(id).Where(node => !Contains(node)))
@@ -196,7 +199,7 @@ internal sealed class PrefabTree
         else Assign(node, path.Split('/'), from.Value(id, path));
     }
 
-    private static void Assign(JsonObject target, ReadOnlySpan<string> path, JsonNode? value)
+    internal static void Assign(JsonObject target, ReadOnlySpan<string> path, JsonNode? value)
     {
         if (path.Length > 1)
         {

@@ -310,7 +310,7 @@ internal sealed partial class EditorApp
                 Try(() => Mutate($"Set the variant of {node.Name}", () =>
                 {
                     ModelVariants.Set(node, variant, VariantsOf);
-                    _graphics.Bind(_editScene);
+                    BindEdited();
                 }, nodes: [.. SceneEditing.Traverse(node)]));
         ImGui.EndCombo();
 

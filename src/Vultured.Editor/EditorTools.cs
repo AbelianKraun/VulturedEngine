@@ -14,7 +14,11 @@ internal sealed partial class EditorTools(Workspace project)
     private sealed record Parameter(string Name, string Type, string Description, bool Required = true, int? Length = null,
         string? ElementType = null);
 
-    private sealed record Operation(Tool Schema, Func<JsonElement, CancellationToken, Task<object>> Run);
+    private sealed record Operation(Tool Schema, Func<JsonElement, CancellationToken, Task<object>> Run)
+    {
+        /// <summary>What the operation does to a scene, for one that edits a scene file.</summary>
+        public Func<Scene, JsonElement, object>? Edit { get; init; }
+    }
 
     private Operation[]? _catalog;
 
@@ -23,6 +27,7 @@ internal sealed partial class EditorTools(Workspace project)
         Sync("project_info", "Read project metadata and list scenes.", true, _ =>
             new { project = project.Settings, directory = project.PathOnDisk, scenes = project.ListScenes() }),
         .. ProjectTemplateTools(),
+        .. PlayTools(),
         Sync("project_configure", "Save the launch window size, MSAA and VSync of the editor and exported player, and the window mode, frame-rate cap and minimum size of the player. sceneView2D makes the editor's scene view start in its 2D mode.", false, a =>
         {
             if (a.Flag("sceneView2D") is { } flat) project.UpdateSceneView2D(flat);
@@ -424,15 +429,21 @@ internal sealed partial class EditorTools(Workspace project)
     {
         var operation = Catalog.FirstOrDefault(entry => entry.Schema.Name == name)
             ?? throw new ArgumentException($"Unknown operation '{name}'. Use 'tools' to list operations.");
+        CheckArguments(operation, arguments);
+        return operation.Run(arguments, token);
+    }
+
+    private static void CheckArguments(Operation operation, JsonElement arguments, string? implied = null)
+    {
+        var name = operation.Schema.Name;
         if (arguments.ValueKind != JsonValueKind.Object) throw new ArgumentException("Expected a JSON object.");
         var properties = operation.Schema.InputSchema.GetProperty("properties");
         foreach (var argument in arguments.EnumerateObject())
             if (!properties.TryGetProperty(argument.Name, out _))
                 throw new ArgumentException($"Unknown argument '{argument.Name}' for '{name}'.");
         foreach (var required in operation.Schema.InputSchema.GetProperty("required").EnumerateArray())
-            if (!arguments.TryGetProperty(required.GetString()!, out var value) || value.ValueKind == JsonValueKind.Null)
+            if (required.GetString() != implied && (!arguments.TryGetProperty(required.GetString()!, out var value) || value.ValueKind == JsonValueKind.Null))
                 throw new ArgumentException($"Missing argument '{required.GetString()}'.");
-        return operation.Run(arguments, token);
     }
 
     public async Task Serve()
@@ -473,7 +484,7 @@ internal sealed partial class EditorTools(Workspace project)
     private Operation Change(string name, string description, Func<Scene, JsonElement, object> edit,
         Parameter[] parameters, bool destructive = false) =>
         Sync(name, description, false, a => project.Edit(a.Text("scene"), a.TextOrNull("expectedRevision"), scene => edit(scene, a)),
-            [Scene(), .. parameters, Value("expectedRevision", "Apply only to this revision from scene_inspect.", false)], destructive);
+            [Scene(), .. parameters, Value("expectedRevision", "Apply only to this revision from scene_inspect.", false)], destructive) with { Edit = edit };
 
     private static Operation Sync(string name, string description, bool readOnly, Func<JsonElement, object> run,
         Parameter[]? parameters = null, bool destructive = false) =>

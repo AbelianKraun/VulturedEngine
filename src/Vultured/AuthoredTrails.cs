@@ -17,21 +17,27 @@ internal sealed class AuthoredTrails
     /// <summary>Creates the trail of <paramref name="node"/>'s component, with <paramref name="texture"/> resolved from its key, and adds it to the scene.</summary>
     public TrailEmitter Add(Scene scene, Node node, TrailSettings settings, Texture? texture)
     {
-        var trail = new TrailEmitter
-        {
-            MinDistance = settings.MinDistance, MaxAge = settings.MaxAge, MaxPoints = settings.MaxPoints,
-            MaxLength = settings.MaxLength, Width = settings.Width,
-            WidthCurve = settings.WidthKeys is { Length: > 0 } keys ? new AnimationCurve(keys) : null,
-            Color = new ColorGradient(settings.StartColor, settings.EndColor),
-            Orientation = settings.Orientation, Up = settings.Up, MetersPerV = settings.MetersPerV,
-            CornerSubdivisions = settings.CornerSubdivisions, CornerAngle = settings.CornerAngle,
-            Blend = settings.Blend, SoftnessDistance = settings.SoftnessDistance, Texture = texture,
-        };
+        var trail = Create(settings, texture);
         if (node.VisibleInHierarchy) trail.Update(0, node.WorldMatrix.Translation);
         scene.Trails.Add(trail);
         _items.Add((node, trail));
         return trail;
     }
+
+    /// <summary>The trail that runs for the node's component, or null.</summary>
+    public TrailEmitter? Find(Node node) => _items.Find(item => item.Node == node).Trail;
+
+    /// <summary>A trail with <paramref name="settings"/>, in no scene yet.</summary>
+    internal static TrailEmitter Create(TrailSettings settings, Texture? texture) => new()
+    {
+        MinDistance = settings.MinDistance, MaxAge = settings.MaxAge, MaxPoints = settings.MaxPoints,
+        MaxLength = settings.MaxLength, Width = settings.Width,
+        WidthCurve = settings.WidthKeys is { Length: > 0 } keys ? new AnimationCurve(keys) : null,
+        Color = new ColorGradient(settings.StartColor, settings.EndColor),
+        Orientation = settings.Orientation, Up = settings.Up, MetersPerV = settings.MetersPerV,
+        CornerSubdivisions = settings.CornerSubdivisions, CornerAngle = settings.CornerAngle,
+        Blend = settings.Blend, SoftnessDistance = settings.SoftnessDistance, Texture = texture,
+    };
 
     /// <summary>Ages each trail by <paramref name="deltaSeconds"/> and moves its live end to its node. Call once a frame, after the scripts.</summary>
     public void Follow(float deltaSeconds)

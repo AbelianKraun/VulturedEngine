@@ -122,7 +122,7 @@ internal sealed partial class EditorApp
         var playLabel = starting ? "Starting…" : play ? "Play" : "Stop";
         var playIcon = starting ? EditorIcon.Clock : play ? EditorIcon.Play : EditorIcon.Square;
         var playWidth = EditorWidgets.ToolbarWidth(playIcon, playLabel);
-        var group = playWidth + (compact ? 2 : 4) * (button + gap);
+        var group = playWidth + (compact ? 2 : 5) * (button + gap);
 
         if (!compact)
         {
@@ -157,6 +157,9 @@ internal sealed partial class EditorApp
         if (EditorWidgets.IconButton(EditorIcon.SkipForward, $"Step ({ShortcutLabel(EditorCommand.Step)})", paused)) clock?.Step();
         if (!compact)
         {
+            ImGui.SameLine();
+            if (EditorWidgets.IconButton(EditorIcon.ArrowRightToLine, $"Fixed step: one step of physics and FixedUpdate ({ShortcutLabel(EditorCommand.StepFixed)})",
+                CommandUnavailable(EditorCommand.StepFixed) is null)) RunCommand(EditorCommand.StepFixed);
             ImGui.SameLine();
             DrawRecordButton();
             ImGui.SameLine();
@@ -251,12 +254,13 @@ internal sealed partial class EditorApp
         }
         _hierarchyVisible = true;
         _hierarchyFocused = ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows);
-        ImGui.BeginDisabled(!Editing || _transformDrag is not null);
+        ImGui.BeginDisabled(!CanInspect || _transformDrag is not null);
         var compact = ImGui.GetContentRegionAvail().X < 200 * Scale;
         var addWidth = compact ? EditorWidgets.RowHeight * Scale : EditorWidgets.ToolbarWidth(EditorIcon.Plus, "Add");
         ImGui.SetNextItemWidth(-addWidth - ImGui.GetStyle().ItemSpacing.X);
         ImGui.SetNextWindowSizeConstraints(new(228 * Scale, 0), new(float.MaxValue, 350 * Scale));
-        if (EditorWidgets.BeginCombo("##scene", EditorWidgets.Label(EditingPrefab ? EditorIcon.Package : EditorIcon.Layers, DocumentTitle(_sceneName) + (_dirty ? " *" : ""))))
+        if (_play is not null) DrawRunningScenes();
+        else if (EditorWidgets.BeginCombo("##scene", EditorWidgets.Label(EditingPrefab ? EditorIcon.Package : EditorIcon.Layers, DocumentTitle(_sceneName) + (_dirty ? " *" : ""))))
         {
             DrawOpenScenes();
             ImGui.Separator();
@@ -273,7 +277,7 @@ internal sealed partial class EditorApp
         else if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort))
             EditorWidgets.SetTooltip($"Switch scene · {_sceneName}\nRight-click a scene for more actions.");
         ImGui.SameLine();
-        if (compact ? EditorWidgets.IconButton(EditorIcon.Plus, "Add object") : EditorWidgets.Toolbar(EditorIcon.Plus, "Add"))
+        if (compact ? EditorWidgets.IconButton(EditorIcon.Plus, "Add object", _play is null) : EditorWidgets.Toolbar(EditorIcon.Plus, "Add", enabled: _play is null))
             ImGui.OpenPopup("Add object");
         if (EditorWidgets.BeginPopup("Add object"))
         {
@@ -401,7 +405,7 @@ internal sealed partial class EditorApp
             FrameNodes([node]);
         }
         DrawNodeMenu(node);
-        if (node.Parent is not null && ImGui.BeginDragDropSource())
+        if (_play is null && node.Parent is not null && ImGui.BeginDragDropSource())
         {
             _draggedNode = node.Id;
             ImGui.SetDragDropPayload("VULTURED_NODE", IntPtr.Zero, 0);
@@ -457,7 +461,7 @@ internal sealed partial class EditorApp
             EditorWidgets.EndPanel();
             return;
         }
-        ImGui.BeginDisabled(!Editing || _transformDrag is not null);
+        ImGui.BeginDisabled(!CanInspect || _transformDrag is not null);
         var compact = ImGui.GetContentRegionAvail().X < 250 * Scale;
         if (ImGui.BeginTabBar("##inspectorTabs"))
         {
@@ -476,6 +480,9 @@ internal sealed partial class EditorApp
                 if (requested || searching && filtered) ImGui.SetNextWindowScroll(Vector2.Zero);
                 if (ImGui.BeginChild(filtered ? "##filtered" : "##contents", Vector2.Zero))
                 {
+                    var locked = _play is not null && (page == InspectorPage.Project || page == InspectorPage.Asset && _materialDraft is null);
+                    if (locked) EditorWidgets.EmptyState("Stop Play to change this.");
+                    ImGui.BeginDisabled(locked);
                     switch (page)
                     {
                         case InspectorPage.Object: DrawObjectInspector(); break;
@@ -483,6 +490,7 @@ internal sealed partial class EditorApp
                         case InspectorPage.Project: DrawProjectInspector(); break;
                         case InspectorPage.Asset: DrawAssetInspector(); break;
                     }
+                    ImGui.EndDisabled();
                 }
                 ImGui.EndChild();
                 ImGui.EndTabItem();
@@ -532,6 +540,7 @@ internal sealed partial class EditorApp
             DrawEmptyInspector();
             return;
         }
+        using var live = _tuned is { } tuned ? _live!.ShowFields(tuned.Runtime, nodes) : null;
         var single = nodes.Length == 1;
         ImGui.PushID(single ? node.Id.ToString() : "group");
         if (single) DrawNodeName(node);
@@ -549,16 +558,16 @@ internal sealed partial class EditorApp
         if (single) DrawAssetLinks(node);
         if (single) DrawModelVariant(node);
         DrawNodeLabels(nodes);
-        if (single && node.Components?.Widget is not null && EditorWidgets.Action("GUI layout")) _guiLayoutOpen = true;
+        if (_play is null && single && node.Components?.Widget is not null && EditorWidgets.Action("GUI layout")) _guiLayoutOpen = true;
         DrawComponents(nodes);
         DrawBakeComponents(nodes);
         if (single)
         {
-            if (node.MeshRenderer?.Material is CustomMaterial custom) DrawCustomMaterial(custom);
-            DrawTexturePaintControls(node);
+            if (node.MeshRenderer?.Material is CustomMaterial custom && (_play is null || custom.Pipelines.Asset is null)) DrawCustomMaterial(custom);
+            if (_play is null) DrawTexturePaintControls(node);
         }
         DrawBehaviours(nodes);
-        if (!single || node.Parent is not null)
+        if (_play is null && (!single || node.Parent is not null))
         {
             ImGui.Spacing();
             if (EditorWidgets.Toolbar(EditorIcon.Trash2, single ? "Delete node" : "Delete selection", EditorTone.Danger)) RequestGroupDelete();
@@ -588,6 +597,12 @@ internal sealed partial class EditorApp
         if (OverridesAt([node], "name").Concat(OverridesAt([node], "visible")).ToArray() is { Length: > 0 } items && BeginFieldMenu(start, width))
         {
             DrawOverrideItems(items);
+            ImGui.EndPopup();
+        }
+        if (_play is not null && BeginFieldMenu(start, width))
+        {
+            DrawKeepItem([node], "name");
+            DrawKeepItem([node], "visible");
             ImGui.EndPopup();
         }
         if (invalid) EditorWidgets.ErrorText("Use 1–120 printable characters.");
@@ -623,6 +638,7 @@ internal sealed partial class EditorApp
         }
         if (shared.Length < attachedTypes.Length)
             EditorWidgets.EmptyState($"Not on every selected object: {string.Join(", ", attachedTypes.Except(shared))}.");
+        if (_play is not null) return;
         if (EditorWidgets.Toolbar(EditorIcon.Plus, "Add behaviour"))
         {
             _behaviourSearch = "";
@@ -685,7 +701,7 @@ internal sealed partial class EditorApp
                 {
                     foreach (var node in nodes) node.ClearBehaviourFields(type);
                 }, nodes: nodes));
-            if (ImGui.MenuItem("Remove behaviour"))
+            if (_play is null && ImGui.MenuItem("Remove behaviour"))
                 Try(() => Mutate($"Remove {type} from {MixedValues.Subject(nodes)}", () =>
                 {
                     foreach (var node in nodes) SceneEditing.Bind(_editScene, node.Id, type, false);
@@ -1032,6 +1048,7 @@ internal sealed partial class EditorApp
 
     private void DrawConfirmations()
     {
+        DrawKeepDialog();
         DrawRecovery();
         if (_reloadTarget is not null) ImGui.OpenPopup("Unsaved scene");
         if (EditorWidgets.BeginDialog("Unsaved scene", 368))

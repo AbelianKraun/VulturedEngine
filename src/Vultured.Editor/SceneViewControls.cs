@@ -53,7 +53,7 @@ internal sealed partial class EditorApp
         ImGui.PopStyleColor(2);
         ImGui.PopStyleVar(4);
         if (ImGui.IsWindowFocused()) _sceneViewFocused = true;
-        ImGui.BeginDisabled(!Editing || _transformDrag is not null || _colliderEdit is not null || _collider2DEdit is not null || _marquee is not null);
+        ImGui.BeginDisabled(!CanInspect || _transformDrag is not null || _colliderEdit is not null || _collider2DEdit is not null || _marquee is not null);
 
         for (var index = 0; index < ToolCommands.Length; index++)
         {

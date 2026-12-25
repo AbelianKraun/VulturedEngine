@@ -11,7 +11,8 @@ internal sealed partial class EditorApp : Application
     private ProjectSettings _projectHeader;
     private readonly ProjectAssets _assets;
     private readonly GraphicsOwner _graphicsOwner;
-    private SceneGraphics _graphics => _graphicsOwner.Current;
+    /// <summary>What draws <see cref="_editScene"/>.</summary>
+    private SceneGraphics _graphics => _tuned?.Graphics ?? _graphicsOwner.Current;
     private readonly ScriptSources _sources;
     private readonly Camera _viewCamera = new() { IgnoresParallax = true };
     private EditHistory _history;
@@ -20,6 +21,7 @@ internal sealed partial class EditorApp : Application
     /// <summary>What <c>--debug-view</c> asked of the scene view, until another is chosen. The App view keeps what the game sets.</summary>
     private DebugView? _startupDebugView;
     private readonly string[] _startupAdditive;
+    /// <summary>The scene the panels show and edit: the open one, or in Play the running one. <see cref="Authored"/> is the open one always.</summary>
     private Scene _editScene;
     private string _sceneName;
     private string _revision;
@@ -80,7 +82,7 @@ internal sealed partial class EditorApp : Application
     }
 
     internal override Silk.NET.Input.IInputContext ScriptInput => _playInput ?? Input;
-    protected override Camera RenderCamera => _play is null ? _viewCamera : Scene.MainCamera;
+    protected override Camera RenderCamera => _play is null ? _viewCamera : PlayCamera;
 
     internal override void UpdateUnderwater(IReadOnlyList<Scene> scenes, Vector3 camera)
     {
@@ -102,7 +104,7 @@ internal sealed partial class EditorApp : Application
     internal override void BeginCanvasFrame() { } // The editor chooses whether to retain the paused HUD after reading controls.
 
     private Node[] SelectedInView() => _selection.Ids.Count == 0 ? []
-        : SceneEditing.Traverse(Scene.Root).Where(node => _selection.Ids.Contains(node.Id)).ToArray();
+        : SceneEditing.Traverse(_editScene.Root).Where(node => _selection.Ids.Contains(node.Id)).ToArray();
     private bool Editing => _job is null && _play is null && _drop is null && !_gitChangesWorktree;
 
     protected override void OnLoad()
@@ -149,6 +151,13 @@ internal sealed partial class EditorApp : Application
             if (!_automated && !_allowClose)
             {
                 CommitTransformDrag();
+                if (_live?.Changes.List().Count > 0 || _offered is not null)
+                {
+                    // What Play changed waits for an answer first.
+                    Window.IsClosing = false;
+                    _stopPlay = _play is not null;
+                    return;
+                }
                 CommitTerrainStroke();
                 if (HasUnsavedScenes)
                 {
@@ -161,6 +170,7 @@ internal sealed partial class EditorApp : Application
         };
         RefreshLists();
         OfferRecovery();
+        OpenPlayLink();
         if (_playOnStart) StartPlayOnLoad();
         else if (_preferences.AutoCompile || _scriptFiles.Length == 0) CheckScripts();
         Try(ImportAssets);
@@ -185,6 +195,7 @@ internal sealed partial class EditorApp : Application
         HideAnimatorPreview();
         FinishBackgroundJob();
         UpdateScriptCompile();
+        UpdatePlayTuning();
         UpdateSourceControl();
         CheckDisk();
         UpdateAutosave();
@@ -217,7 +228,7 @@ internal sealed partial class EditorApp : Application
         if (_cancelEdit)
         {
             _cancelEdit = false;
-            Try(() => _history.CancelGesture(_editScene, Restore));
+            if (_play is null) Try(() => _history.CancelGesture(_editScene, Restore));
         }
         if (_play is not null) DrawPlayShaders();
         var sourceControlStart = Stopwatch.GetTimestamp();
@@ -319,6 +330,7 @@ internal sealed partial class EditorApp : Application
         _assetWatcher?.Dispose();
         CloseProblems();
         CloseTests();
+        _playLink?.Dispose();
 
         Window.FileDrop -= ImportDroppedFiles;
 
@@ -344,7 +356,7 @@ internal sealed partial class EditorApp : Application
             if (View2D) Log.Info(FormattableString.Invariant($"2D mode: zoom {SceneView2D.Zoom(_viewCamera, _sceneViewSize.Y, _pixelsPerUnit):0.###}, snap {_sceneViewState.Snap2D}, {_pixelsPerUnit:0.###} pixels per unit"));
             foreach (var node in SelectedInView())
                 Log.Info(FormattableString.Invariant($"Selected: {node.Name} at {node.WorldMatrix.Translation:F2}, children {node.Children.Count}"));
-            Log.Info($"Nodes: {SceneEditing.Traverse(_editScene.Root).Count()}, undo steps: {_history.Position}");
+            Log.Info($"Nodes: {SceneEditing.Traverse(Authored.Root).Count()}, undo steps: {_history.Position}");
             if (_visibleInspector is { } page) Log.Info($"Inspector: {page}");
             if (_selectedScript is not null) Log.Info($"Asset: {_selectedScript}");
             else if (_selectedAsset is not null) Log.Info($"Asset: {ProjectFolder(_selectedAsset)}");
@@ -387,6 +399,12 @@ internal sealed partial class EditorApp : Application
         IReadOnlyList<Node>? nodes = null, bool settingsOnly = false)
     {
         if (settingsOnly && EditingPrefab) throw new InvalidOperationException("Close the prefab to change the settings of a scene.");
+        if (_play is not null)
+        {
+            Tune(name, action, nodes, settingsOnly);
+            if (!mergeUndo) _activeField = null;
+            return;
+        }
         CommitTerrainStroke();
         var start = Stopwatch.GetTimestamp();
         var before = SceneEditState.Capture(_editScene, nodes, settingsOnly);
@@ -483,8 +501,8 @@ internal sealed partial class EditorApp : Application
         CommitTerrainStroke();
         if (!_dirty) return;
         EndAnimatorPreview();
-        _revision = _project.Save(_sceneName, _editScene, _revision);
-        _history.MarkSaved(_editScene);
+        _revision = _project.Save(_sceneName, Authored, _revision);
+        _history.MarkSaved(Authored);
         _changedOnDisk = false;
         Report($"Saved {_sceneName}");
     }
@@ -579,13 +597,14 @@ internal sealed partial class EditorApp : Application
         _playWindow = new PlayWindow(new() { Title = settings.Name, Resolution = new(window.Width, window.Height), VSync = window.VSync },
             _gameFullscreen, () => new(_gameTexture.Width, _gameTexture.Height), base.WindowBackend, message => Report(message));
         ScenePlayer? session = null;
+        Scene Read(string name) => snapshots.TryGetValue(name, out var saved)
+            ? _project.Prefabs.Resolve(Workspace.Decode(saved)) : _project.Load(name).Scene;
         try
         {
             session = new ScenePlayer(this, _assets, _project.ListScenes(), name =>
             {
-                var scene = snapshots.TryGetValue(name, out var saved)
-                    ? _project.Prefabs.Resolve(Workspace.Decode(saved)) : _project.Load(name).Scene;
-                if (saved is not null) _project.LoadBakes(scene);
+                var scene = Read(name);
+                if (snapshots.ContainsKey(name)) _project.LoadBakes(scene);
                 ComponentEditing.ValidateScene(scene, _assets);
                 return scene;
             }, artifact.Assembly, scene =>
@@ -617,14 +636,16 @@ internal sealed partial class EditorApp : Application
         }
 
         _play = session;
+        BeginTuning(session, Read);
         _viewportOpen = _focusViewport = true;
         _transformDrag = null;
         _colliderEdit = null;
-        Report("Scene edits are locked until Stop");
+        Report("Edits change the running game. Stop asks which to keep.");
     }
 
     private void StopPlay()
     {
+        CommitTransformDrag();
         _playProblems.Collect();
         _play?.Dispose();
         _play = null;
@@ -638,13 +659,14 @@ internal sealed partial class EditorApp : Application
         _playWindow = null;
         Audio.SetPaused(false);
         _advancePlay = false;
+        var changes = EndTuning();
         Scene = _editScene;
         _graphics.ApplyTerrain(Scene);
         Renderer.ResetScreenSpaceHistory();
         // Scripts may have saved assets during Play, such as meshes from App.SaveMeshAsset.
         RefreshLists();
-
         Report("Returned to editing");
+        Try(() => OfferChanges(changes));
     }
 
     private void BeginJob<T>(Func<Task<T>> work, Action<T> completed, string status)

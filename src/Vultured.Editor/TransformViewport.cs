@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json.Nodes;
 using Vultured.Physics;
 using ImGuiNET;
 
@@ -40,6 +41,9 @@ internal sealed partial class EditorApp
         public float Angle { get; set; }
         public float LastAmount { get; set; }
         public Vector3 Current { get; set; } = Start;
+        /// <summary>In Play, the targets as the drag found them and as it last left them; the game may move them in between.</summary>
+        public JsonObject[]? LiveBefore { get; init; }
+        public JsonObject[]? LiveAfter { get; set; }
     }
 
     private TransformDrag? _transformDrag;
@@ -299,6 +303,7 @@ internal sealed partial class EditorApp
             rotation, length, mouse, start, Vector3.Transform(Vector3.UnitY, TransformGesture.WorldRotation(active)),
             roots.SelectMany(Subtree).ToHashSet())
         {
+            LiveBefore = _play is null ? null : [.. targets.Select(LiveEditing.Save)],
             Linear = pick.Handle == GizmoHandle.Axis ? ColliderGizmoDrag.Start(ColliderGizmoHandle.MoveX, pivot, pick.Axis, ray) : null,
             Rect = rect ?? default,
             Sprite = gesture, Side = side, Grab = grab,
@@ -344,6 +349,7 @@ internal sealed partial class EditorApp
         {
             if (drag.Sprite is { } sprite) sprite.Cancel();
             else drag.Gesture.Apply(0);
+            FollowDrag(drag);
             _transformDrag = null;
             return;
         }
@@ -405,6 +411,7 @@ internal sealed partial class EditorApp
                 drag.Gesture.Translate(drag.Current - drag.Start);
                 break;
         }
+        FollowDrag(drag);
         if (!ImGui.IsMouseDown(ImGuiMouseButton.Left)) CommitTransformDrag();
     }
 
@@ -506,6 +513,11 @@ internal sealed partial class EditorApp
         if (_transformDrag is not { } drag) return;
         var start = System.Diagnostics.Stopwatch.GetTimestamp();
         _transformDrag = null;
+        if (_play is not null)
+        {
+            EndLiveDrag(drag);
+            return;
+        }
         var after = SceneEditState.Capture(_editScene, drag.Targets);
         var target = drag.Targets.Length == 1 || drag.Sprite is not null ? drag.Targets[0].Name : $"{drag.Targets.Length} objects";
         var action = drag.Pick switch

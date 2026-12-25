@@ -98,6 +98,21 @@ internal sealed class ScenePlayer : IDisposable
     /// <summary>What the scripts of the active scene have as <see cref="Behaviour.App"/>.</summary>
     internal AppServices Services => _running[Loading.Active!].Runtime.App;
 
+    /// <summary>The scenes that run, by name.</summary>
+    public IEnumerable<string> RunningScenes => _running.Keys;
+
+    public bool IsRunning(string name) => _running.ContainsKey(name);
+
+    /// <summary>A running scene with what draws and simulates it, for a tool that changes it.</summary>
+    public (Scene Scene, SceneGraphics Graphics, SceneRuntime Runtime) Running(string name)
+    {
+        var running = _running[name];
+        return (running.Scene, running.Graphics, running.Runtime);
+    }
+
+    /// <summary>Gives a material asset other values in every running scene, without touching its file. False when no scene has loaded it.</summary>
+    public bool TuneMaterial(string key, SurfaceSettings settings) => _sharedMaterials.TuneMaterial(key, settings);
+
     /// <summary>The running scene that holds <paramref name="node"/>, or null.</summary>
     public string? SceneOf(Node node)
     {

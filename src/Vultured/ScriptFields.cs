@@ -127,7 +127,8 @@ public static class BehaviourFields
     }
 
     /// <summary>The values the fields of a running instance hold now. One without a saved form, such as an infinite number, is left out.</summary>
-    internal static JsonObject Capture(Behaviour script)
+    /// <param name="report">Whether a value that is left out is logged.</param>
+    internal static JsonObject Capture(Behaviour script, bool report = true)
     {
         var fields = new JsonObject();
         foreach (var member in ScriptMember.Of(script.GetType()))
@@ -139,7 +140,7 @@ public static class BehaviourFields
             }
             catch (Exception error) when (error is ArgumentException or TargetInvocationException)
             {
-                Log.Warning($"Node '{script.Node.Name}': {script.GetType().FullName}.{member.Name} is not saved, {error.GetBaseException().Message}.");
+                if (report) Log.Warning($"Node '{script.Node.Name}': {script.GetType().FullName}.{member.Name} is not saved, {error.GetBaseException().Message}.");
             }
         }
         return fields;

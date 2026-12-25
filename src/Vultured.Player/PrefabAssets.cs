@@ -62,6 +62,41 @@ internal sealed partial class PrefabAssets(ProjectAssets assets)
         return root;
     }
 
+    /// <summary>
+    /// The saved form of a subtree the game spawned, ready to be authored: what came from a prefab and still has all its
+    /// nodes is an instance of it again, whose changes are overrides. The rest are plain nodes.
+    /// </summary>
+    public JsonObject Relink(JsonObject spawned)
+    {
+        const string source = "prefabSource";
+        var node = spawned.DeepClone().AsObject();
+        if (node[source]?.GetValue<string>() is { } key && Instance(key) is { } instance)
+        {
+            var (own, linked) = (Walk(node).ToArray(), Walk(instance).ToArray());
+            if (own.Select(Children).SequenceEqual(linked.Select(Children)))
+            {
+                var ids = linked.Zip(own).ToDictionary(pair => Id(pair.First), pair => Id(pair.Second));
+                foreach (var (mine, theirs) in own.Zip(Walk(RenameIds(instance, id => ids.GetValueOrDefault(id, id)))))
+                    if (theirs["prefab"] is { } link) mine["prefab"] = link.DeepClone();
+                foreach (var each in own) each.Remove(source);
+                return node;
+            }
+        }
+        node.Remove(source);
+        if (node["children"] is JsonArray children)
+            node["children"] = new JsonArray([.. children.OfType<JsonObject>().Select(child => (JsonNode)Relink(child))]);
+        return node;
+
+        static int Children(JsonObject item) => (item["children"] as JsonArray)?.Count ?? 0;
+
+        JsonObject? Instance(string asset)
+        {
+            try { return SceneSerializer.SaveSubtree(InstanceFactory(asset)()); }
+            // A prefab registered by a script has no file.
+            catch (Exception error) when (error is IOException or ArgumentException or InvalidDataException) { return null; }
+        }
+    }
+
     public Scene Resolve(Scene scene)
     {
         foreach (var child in scene.Root.Children.ToArray())

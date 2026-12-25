@@ -939,6 +939,12 @@ internal sealed partial class EditorApp
 
     private void RefreshAssetResources()
     {
+        if (_play is not null)
+        {
+            // The game keeps what it loaded; the edited scene follows when Play stops.
+            _refreshAssets = true;
+            return;
+        }
         var clean = !_dirty;
         Mutate("Refresh linked assets", RebindAssets);
         if (clean) _history.MarkSaved(_editScene);

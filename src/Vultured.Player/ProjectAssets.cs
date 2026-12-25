@@ -796,6 +796,54 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
         }
     }
 
+    /// <summary>
+    /// Draws a node of a running scene with what a tool changed on its components. What stayed as it was in
+    /// <paramref name="before"/> keeps the mesh, material or image a script gave it.
+    /// </summary>
+    public void Refresh(Node node, NodeComponents? before)
+    {
+        var after = node.Components;
+        if (node.MeshRenderer is { } renderer)
+        {
+            var surface = before?.Surface != after?.Surface;
+            var added = before?.MeshRenderer is null;
+            if (added || before?.MeshRenderer?.Mesh != after?.MeshRenderer?.Mesh || before?.Path != after?.Path) renderer.Mesh = MeshOf(node);
+            if (added || surface || before?.MeshRenderer?.Material != after?.MeshRenderer?.Material) renderer.Material = MaterialOf(node);
+            if (surface || before?.Paint != after?.Paint) ApplyTexturePaint(node);
+        }
+    }
+
+    /// <summary>
+    /// Gives a loaded material asset the values of <paramref name="settings"/>, so everything that draws it shows them. False when
+    /// no scene has loaded it, or when the change needs the material to be made again: another shader, graph or parent, or
+    /// another map other than the albedo on a material that has no parent.
+    /// </summary>
+    public bool TuneMaterial(string key, SurfaceSettings settings)
+    {
+        key = key.Replace('\\', '/');
+        if (!_sharedMaterials.TryGetValue(key, out var loaded) || loaded.Settings.Parent != settings.Parent) return false;
+        var (before, after) = (ProjectAssets.DescribeMaterial(loaded.Settings), ProjectAssets.DescribeMaterial(settings));
+        var changed = MaterialProperties.None;
+        foreach (var (field, property) in ProjectAssets.MaterialFields)
+            if (!System.Text.Json.Nodes.JsonNode.DeepEquals(before[field], after[field])) changed |= property;
+        var material = loaded.Material;
+        if ((changed & (MaterialProperties.Graph | MaterialProperties.Shader)) != 0
+            || (changed & MaterialProperties.AlphaMode) != 0 && material.Root is CustomMaterial) return false;
+        if (material.Parent is null)
+        {
+            // The textures of a material of its own are bound together when it is made, except for the albedo.
+            const MaterialProperties bound = MaterialProperties.NormalMap | MaterialProperties.MetallicRoughnessMap | MaterialProperties.OcclusionMap
+                | MaterialProperties.EmissiveMap | MaterialProperties.HeightMap | MaterialProperties.ToonRamp | MaterialProperties.ClearCoatNormalMap;
+            if ((changed & bound) != 0 || (changed & MaterialProperties.Albedo) != 0 && material.ReplaceAlbedo is null) return false;
+            if ((changed & MaterialProperties.Albedo) != 0) material.SetAlbedo(AlbedoOf(settings));
+            changed &= ~MaterialProperties.Albedo;
+        }
+        SetValues(material, settings, changed);
+        material.Parameters?.Apply(settings.AllShaderParameters, name => ResolveTexture(name));
+        _sharedMaterials[key] = (settings, material);
+        return true;
+    }
+
     private static bool GeneratesMesh(Node node) => node.Components is { Path.Geometry: not PathGeometry.None } or { Cable: not null };
 
     private Mesh? MeshOf(Node node) => node.Components?.Path is { Geometry: not PathGeometry.None } path ? ResolveSpline(path)
@@ -1011,6 +1059,14 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
         if ((owned & (MaterialProperties.Graph | MaterialProperties.Shader)) != 0 || (owned & MaterialProperties.AlphaMode) != 0 && parent.Root is CustomMaterial)
             return CreateSurface(surface);
         var instance = new Material(parent);
+        SetValues(instance, surface, owned);
+        instance.Parameters?.Apply(surface.ShaderParameters, key => ResolveTexture(key));
+        return instance;
+    }
+
+    /// <summary>Sets the <paramref name="owned"/> properties of a material, maps included.</summary>
+    private void SetValues(Material material, SurfaceSettings surface, MaterialProperties owned)
+    {
         foreach (var (map, key) in new (MaterialProperties, string?)[]
         {
             (MaterialProperties.Albedo, surface.Albedo), (MaterialProperties.EmissiveMap, surface.EmissiveMap),
@@ -1019,17 +1075,15 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
             (MaterialProperties.HeightMap, surface.HeightMap), (MaterialProperties.ToonRamp, surface.ToonRamp),
         })
             if ((owned & map) != 0)
-                instance.SetMap(map, map switch
+                material.SetMap(map, map switch
                 {
                     MaterialProperties.Albedo => AlbedoOf(surface),
                     MaterialProperties.EmissiveMap => key is null ? null : ResolveTexture(key),
                     MaterialProperties.NormalMap or MaterialProperties.ClearCoatNormalMap => NormalTexture(key),
                     _ => LinearTexture(key),
                 });
-        if ((owned & MaterialProperties.BaseColor) != 0) instance.BaseColor = surface.BaseColor;
-        Apply(instance, surface, owned);
-        instance.Parameters?.Apply(surface.ShaderParameters, key => ResolveTexture(key));
-        return instance;
+        if ((owned & MaterialProperties.BaseColor) != 0) material.BaseColor = surface.BaseColor;
+        Apply(material, surface, owned);
     }
 
     private Texture AlbedoOf(SurfaceSettings surface)

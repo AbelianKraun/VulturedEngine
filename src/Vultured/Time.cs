@@ -114,6 +114,24 @@ public sealed class Time
         }
     }
 
+    /// <summary>
+    /// Advances the game by exactly <paramref name="gameSeconds"/> whatever the <see cref="Scale"/>, for a host that steps a
+    /// paused game. A held clock stays held.
+    /// </summary>
+    internal void AdvanceGame(float gameSeconds)
+    {
+        if (_holds > 0)
+        {
+            Advance(gameSeconds);
+            return;
+        }
+        UnscaledDelta = Delta = gameSeconds;
+        UnscaledTotal = FixedStep is { } step ? FrameCount * (double)step : UnscaledTotal + gameSeconds;
+        Total += gameSeconds;
+        // From here the two totals are different numbers.
+        _scaled = true;
+    }
+
     internal void CountFrame() => FrameCount++;
 
     /// <summary>Counts from zero again at normal speed, as in a new process.</summary>

@@ -77,9 +77,9 @@ public sealed class EditorUnityControlsTests : IDisposable
     {
         var preferences = new EditorPreferences();
         Assert.Equal("Ctrl+K", preferences.Shortcut(EditorCommand.FindCommands).ToString());
-        Assert.True(preferences.Bind(EditorCommand.MoveToView, new(ImGuiKey.F8)));
+        Assert.True(preferences.Bind(EditorCommand.MoveToView, new(ImGuiKey.F9)));
         Assert.Equal(EditorCommand.MoveToView, Assert.Single(EditorCommands.Search("VIEW   mov", preferences)).Command);
-        Assert.Equal(EditorCommand.MoveToView, Assert.Single(EditorCommands.Search("f8", preferences)).Command);
+        Assert.Equal(EditorCommand.MoveToView, Assert.Single(EditorCommands.Search("f9", preferences)).Command);
         Assert.Empty(EditorCommands.Search("Ctrl+Alt+F", preferences));
         Assert.DoesNotContain(EditorCommands.Search("", preferences),
             item => item.Command is EditorCommand.FindCommands or EditorCommand.VertexSnap or EditorCommand.ReleaseCursor);

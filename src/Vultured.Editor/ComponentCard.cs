@@ -49,7 +49,7 @@ internal sealed class ComponentCard(IReadOnlyList<Guid> nodes, ComponentType typ
     /// still being dragged or typed. Of a vector, only the members that differ from the first node's are written, unless
     /// <paramref name="whole"/>. A value the validator refuses on any node is written to none and becomes <see cref="Rejected"/>.
     /// </summary>
-    public bool Edit(IReadOnlyList<Node> nodes, string field, JsonNode? value, ProjectAssets assets, EditHistory history, bool whole = false)
+    public bool Edit(IReadOnlyList<Node> nodes, string field, JsonNode? value, ProjectAssets assets, EditHistory? history, bool whole = false)
     {
         var shown = Type.Get(nodes[0]) is { } active ? Type.Comparable(active)[field] : null;
         var perMember = !whole && nodes.Count > 1 && Array.Find(Type.Fields, candidate => candidate.Name == field) is { PerMember: true };
@@ -74,10 +74,10 @@ internal sealed class ComponentCard(IReadOnlyList<Guid> nodes, ComponentType typ
 
         Rejected = null;
         var name = $"Change {Type.Label} {ComponentEditing.FieldLabel(field).ToLowerInvariant()} of {MixedValues.Subject(nodes)}";
-        var before = SceneEditState.Capture(nodes);
+        var before = history is null ? null : SceneEditState.Capture(nodes);
         for (var index = 0; index < settings.Length; index++) Type.Assign(nodes[index], settings[index]);
-        if (_gesture != field) history.EndGesture();
-        history.Record(name, before, SceneEditState.Capture(nodes), mergeKey: name);
+        if (_gesture != field) history?.EndGesture();
+        history?.Record(name, before!, SceneEditState.Capture(nodes), mergeKey: name);
         _gesture = field;
         return true;
     }

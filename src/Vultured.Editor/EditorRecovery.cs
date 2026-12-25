@@ -57,7 +57,7 @@ internal sealed partial class EditorApp
 
     private List<AutosaveDocument> UnsavedDocuments()
     {
-        var documents = new List<AutosaveDocument>(_openScenes.Count + 1) { new(_sceneName, _editScene, _revision, _history) };
+        var documents = new List<AutosaveDocument>(_openScenes.Count + 1) { new(_sceneName, Authored, _revision, _history) };
         foreach (var (name, document) in _openScenes) documents.Add(new(name, document.Scene, document.Revision, document.History));
         return documents;
     }

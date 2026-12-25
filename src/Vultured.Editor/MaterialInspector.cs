@@ -13,7 +13,8 @@ internal sealed partial class EditorApp
     private void DrawMaterialAsset(string key, JsonObject material)
     {
         EditorWidgets.Section(EditorIcon.Settings, "Surface");
-        DrawMaterialParent(key, material);
+        var before = _play is null ? null : material.DeepClone().AsObject();
+        if (_play is null) DrawMaterialParent(key, material);
         material = _materialDraft!;
         var instance = material["parent"] is not null;
         if (instance) ImGui.TextWrapped("Tick a setting to override the parent's.");
@@ -24,6 +25,18 @@ internal sealed partial class EditorApp
             if (field.Type != typeof(SurfaceGraph) && field.Type != typeof(ShaderValues) && field.Name != "shader" && ShowsMaterialField(field.Name, material))
                 DrawInherited(key, material, field.Name, () => DrawComponentField(null, surface, field, material));
         if (material["shader"] is null) DrawInherited(key, material, "graph", () => DrawSurfaceGraph(material));
+        if (before is not null)
+        {
+            if (!JsonNode.DeepEquals(before, material)) Try(() =>
+            {
+                // A value out of range leaves the last one that fits.
+                _materialDraft = before;
+                TuneMaterial(key, before, material);
+                _materialDraft = material;
+            });
+            EditorWidgets.EmptyState("Every object of the game that uses this material shows the change. Stop asks whether to write it to the file.");
+            return;
+        }
         if (EditorWidgets.Action("Save material")) Try(() =>
         {
             var settings = ProjectAssets.ParseMaterial(material);

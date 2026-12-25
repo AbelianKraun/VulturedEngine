@@ -88,7 +88,7 @@ internal sealed partial class EditorApp
             if (ImGui.MenuItem("Remove component")) Try(() => Mutate($"Remove {current.Label} from {MixedValues.Subject(nodes)}", () =>
             {
                 foreach (var each in nodes) current.Remove(each);
-                _graphics.Bind(_editScene);
+                BindEdited();
                 _componentCards.Remove(card);
             }, nodes: nodes));
             ImGui.EndPopup();
@@ -224,6 +224,12 @@ internal sealed partial class EditorApp
         }
         _mixedFields = new HashSet<string>();
         if (single && current.Name == "animator") DrawAnimationPreview(node, settings);
+        if (_play is not null)
+        {
+            if (single && current.Name == "meshRenderer") DrawTuneMaterial(node);
+            ImGui.Spacing();
+            return;
+        }
         if (single && current.Name == "spriteAnimator") DrawSpritePreview(node);
         if (current.Name == "camera2D" && node.Components is { Camera.Projection: ProjectionMode.Perspective })
             ImGui.TextWrapped("Set the Camera's projection to Orthographic: the 2D camera follows in a flat view that looks along -Z.");
@@ -566,7 +572,7 @@ internal sealed partial class EditorApp
         Mutate($"Add {type.Label} to {MixedValues.Subject(targets)}", () =>
         {
             foreach (var node in targets) ComponentEditing.AddDefault(node, type, _assets);
-            _graphics.Bind(_editScene);
+            BindEdited();
         }, nodes: targets);
         _componentAccordions.Set(type, true);
         Report($"{type.Label} added");
@@ -580,10 +586,15 @@ internal sealed partial class EditorApp
             _cancelEdit |= card.Cancel(field);
             return;
         }
+        if (_play is not null)
+        {
+            Try(() => Tune("change a component", () => card.Edit(nodes, field, value, _assets, history: null, whole), nodes));
+            return;
+        }
         var start = Stopwatch.GetTimestamp();
         try
         {
-            if (card.Edit(nodes, field, value, _assets, _history, whole)) Try(() => _graphics.Bind(_editScene));
+            if (card.Edit(nodes, field, value, _assets, _history, whole)) Try(() => BindEdited());
         }
         finally { RecordHistoryTime(start); }
     }

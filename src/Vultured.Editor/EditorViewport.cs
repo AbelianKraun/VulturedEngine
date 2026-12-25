@@ -37,7 +37,7 @@ internal sealed partial class EditorApp
         else if (_grid) DrawGrid();
         DrawPhysics2D(draw, min, size);
         if (Editing) DrawPhysicsProbe();
-        _editScene.SortingLayers = SpriteLayers;
+        if (_play is null) _editScene.SortingLayers = SpriteLayers;
         var canBrush = Editing && overView && _transformDrag is null && _marquee is null;
         var painting = HandlePlacementBrush(canBrush, localMouse, size) || HandleTileBrush(single, canBrush, localMouse, size) || HandleTextureBrush(single, canBrush, localMouse, size, min, draw)
             || HandleTerrainBrush(canBrush, localMouse, size, min, draw);
@@ -60,12 +60,11 @@ internal sealed partial class EditorApp
         foreach (var target in selected)
         {
             DrawSpline(target);
-            DrawElectricArc(target, Editing ? _editScene : Scene);
+            DrawElectricArc(target, _editScene);
             if (target.Components?.Decal is { } decal) DrawDecalBox(target.WorldMatrix, decal.Size);
             if (target.Projector is { } projector)
             {
-                var scene = Editing ? _editScene : Scene;
-                var image = scene.ResolveProjectorImage(target);
+                var image = _editScene.ResolveProjectorImage(target);
                 if (ProjectorProjection.TryCreate(target.WorldMatrix, projector,
                     image is null ? 1 : (float)image.Width / image.Height, out var projection))
                     DebugDraw.Frustum(projection.ViewProjection, new Vector4(1, 0.75f, 0.25f, 1));
@@ -78,7 +77,7 @@ internal sealed partial class EditorApp
         }
 
         // The gizmo also starts with Ctrl or Ctrl+Shift held, which snap; elsewhere those keys change the selection.
-        var canGrab = Editing && overView && !painting && _marquee is null;
+        var canGrab = CanInspect && overView && !painting && _marquee is null;
         var canStart = canGrab && MouseSelectionMode() == SelectionMode.Replace;
         var colliderCaptured = colliderMode && (DrawCollider(single!, localMouse, size, canStart, handles: true)
             | DrawColliders2D(single!, draw, min, localMouse, size, canGrab, handles: true))
@@ -91,7 +90,7 @@ internal sealed partial class EditorApp
         if (active is not null && !cableCaptured && !colliderMode && !hitboxMode && !ragdollMode && !anchorMode && !outlineMode && _transformTool != TransformTool.View)
             DrawTransformGizmo(selected, active, min, size, canGrab, draw);
 
-        if (Editing && !painting && !colliderCaptured && !outlineCaptured && !cableCaptured && _transformDrag is null)
+        if (CanInspect && !painting && !colliderCaptured && !outlineCaptured && !cableCaptured && _transformDrag is null)
             UpdateViewportSelection(draw, min, max, size, mouse, overView, iconHit);
         else _marquee = null;
         draw.PopClipRect();

@@ -26,6 +26,8 @@ internal sealed partial class EditorApp
 
     private PrefabOverride[] OverridesOf(Node instance)
     {
+        // The running game does not follow its prefabs.
+        if (_play is not null) return [];
         // A drag changes the scene every frame; the marks follow when it ends.
         var version = (_editScene, _history.Version);
         if (_overrideVersion != version && (!ReferenceEquals(_overrideVersion.Scene, _editScene) || !ImGui.IsAnyItemActive()))
@@ -45,20 +47,27 @@ internal sealed partial class EditorApp
     /// <summary>Puts a bar beside the row drawn since <paramref name="start"/> when a selected node overrides its prefab there.</summary>
     private void MarkOverride(Vector2 start, IReadOnlyList<Node> nodes, string path)
     {
-        if (OverridesAt(nodes, path).Length == 0) return;
+        var tuned = _play is not null && nodes.Any(node => IsTuned(node, path));
+        if (!tuned && OverridesAt(nodes, path).Length == 0) return;
         var end = ImGui.GetCursorScreenPos().Y - ImGui.GetStyle().ItemSpacing.Y;
         var left = start.X - 5 * Scale;
         var list = ImGui.GetWindowDrawList();
         var (top, bottom) = (list.GetClipRectMin().Y, list.GetClipRectMax().Y);
         // The rows reach the edge of the panel's scrolling area, so the bar lies in the margin beside it.
         list.PushClipRect(new(left, top), new(start.X, bottom), false);
-        list.AddRectFilled(new(left, start.Y), new(left + 2 * Scale, MathF.Max(end, start.Y + 2)), ImGui.GetColorU32(Accent));
+        list.AddRectFilled(new(left, start.Y), new(left + 2 * Scale, MathF.Max(end, start.Y + 2)), ImGui.GetColorU32(tuned && !nodes.Any(node => IsPinned(node, path)) ? Warning : Accent));
         list.PopClipRect();
     }
 
     /// <summary>The revert and apply entries of an open menu, when a selected node overrides its prefab at <paramref name="path"/>.</summary>
     private void DrawOverrideMenu(IReadOnlyList<Node> nodes, string path)
     {
+        if (_play is not null)
+        {
+            ImGui.Separator();
+            DrawKeepItem(nodes, path);
+            return;
+        }
         var items = OverridesAt(nodes, path);
         if (items.Length == 0) return;
         ImGui.Separator();
@@ -107,6 +116,7 @@ internal sealed partial class EditorApp
         if (PrefabAssets.InstanceOf(node) is not { } instance) return;
         var asset = instance.Prefab!.Asset;
         ImGui.TextWrapped($"Prefab  {asset}");
+        if (_play is not null) return;
         if (EditorWidgets.Action("Open prefab")) _prefabAction = () => OpenPrefab(asset, PrefabNode(instance.Prefab, node.Id));
         if (instance != node)
         {

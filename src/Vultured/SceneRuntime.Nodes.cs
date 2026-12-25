@@ -24,13 +24,7 @@ public sealed partial class SceneRuntime
         foreach (var node in nodes)
         {
             if (node.Components is not { } components) continue;
-            if (components.NavAgent is { } nav)
-            {
-                var agent = _scene.Navigation.AddAgent(node);
-                agent.Destination = nav.Destination;
-                agent.Speed = nav.Speed;
-                agent.TurnSpeed = nav.TurnSpeed;
-            }
+            if (components.NavAgent is { } nav) AddNavAgent(node, nav);
             AddPresentation(node);
             if (components.Particles is { } particles) AddParticles(_scene, node, particles, _assets);
             if (components.Trail is { } trail)
@@ -47,13 +41,7 @@ public sealed partial class SceneRuntime
             if (components.Tween is { } tween) AddTween(node, tween);
             if (components.Ragdoll is { } ragdoll) AddRagdoll(node, ragdoll);
             if (components.Vehicle is { } vehicle) AddVehicle(node, vehicle);
-            if (components.Animator is { Asset: { } modelKey } animator)
-            {
-                var player = _animators[node] = _scene.CreateAnimator(animator, ModelInstance.Bind(ReadModel(modelKey, _assets), node));
-                node.CountEdit();
-                // This frame's animators have advanced already, so a model added now would be drawn once in its rest pose.
-                if (_scripts is not null) player.Evaluate();
-            }
+            if (components.Animator is { Asset: { } modelKey } animator) AddAnimator(node, modelKey, animator);
         }
         SyncTilemaps();
         AddMainViewForOffscreenCameras();
@@ -65,6 +53,22 @@ public sealed partial class SceneRuntime
             if (node.Components?.Joint is { } joint) AddJoint(node, joint);
             if (node.Components?.Video is { File: { Length: > 0 } file } video) AddVideo(node, file, video);
         }
+    }
+
+    private void AddNavAgent(Node node, NavAgentSettings settings)
+    {
+        var agent = _scene.Navigation.AddAgent(node);
+        agent.Destination = settings.Destination;
+        agent.Speed = settings.Speed;
+        agent.TurnSpeed = settings.TurnSpeed;
+    }
+
+    private void AddAnimator(Node node, string model, AnimatorSettings settings)
+    {
+        var player = _animators[node] = _scene.CreateAnimator(settings, ModelInstance.Bind(ReadModel(model, _assets), node));
+        node.CountEdit();
+        // This frame's animators have advanced already, so a model added now would be drawn once in its rest pose.
+        if (_scripts is not null) player.Evaluate();
     }
 
     private void AddVideo(Node node, string file, VideoSettings settings)

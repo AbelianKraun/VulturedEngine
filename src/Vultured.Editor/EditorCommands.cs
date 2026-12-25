@@ -7,7 +7,7 @@ namespace Vultured.Editor;
 /// </summary>
 internal enum EditorCommand
 {
-    Save, Undo, Redo, Duplicate, Copy, Paste, Rename, Focus, Grid, PlayStop, PauseResume, Step, Delete, SelectAll, Parent, ReleaseCursor,
+    Save, Undo, Redo, Duplicate, Copy, Paste, Rename, Focus, Grid, PlayStop, PauseResume, Step, StepFixed, FreeCamera, Delete, SelectAll, Parent, ReleaseCursor,
     ViewTool, MoveTool, RotateTool, ScaleTool, RectTool, TransformTool, FollowSelection, TogglePivot, ToggleSpace,
     NewEmpty, ToggleActive, AlignWithView, MoveToView, SnapToGrid, VertexSnap, GameFullscreen, FindCommands, Group,
     View2D, BringForward, SendBackward, BringToFront, SendToBack,
@@ -43,6 +43,8 @@ internal static class EditorCommands
         new(EditorCommand.PlayStop, "Play / Stop", new(ImGuiKey.P, Ctrl: true), CommandScope.Global),
         new(EditorCommand.PauseResume, "Pause / Resume", new(ImGuiKey.P, Ctrl: true, Shift: true), CommandScope.Global),
         new(EditorCommand.Step, "Step", new(ImGuiKey.P, Ctrl: true, Alt: true), CommandScope.Global),
+        new(EditorCommand.StepFixed, "Fixed step", new(ImGuiKey.P, Ctrl: true, Shift: true, Alt: true), CommandScope.Global),
+        new(EditorCommand.FreeCamera, "Free camera in Play", new(ImGuiKey.F8), CommandScope.Global),
         new(EditorCommand.ReleaseCursor, "Release cursor", new(ImGuiKey.F1, Shift: true), CommandScope.Global),
         new(EditorCommand.GameFullscreen, "Game fullscreen", new(ImGuiKey.F11), CommandScope.Global),
         new(EditorCommand.NewEmpty, "New empty node", new(ImGuiKey.N, Ctrl: true, Shift: true), CommandScope.Global),

@@ -19,15 +19,17 @@ internal sealed partial class EditorApp
         {
             EditorCommand.FindCommands or EditorCommand.Preferences or EditorCommand.ShowConsole => null,
             EditorCommand.PlayStop when _play is not null => null,
+            EditorCommand.PlayStop when _offered is not null => "Keep or discard the changes of the last Play first.",
             EditorCommand.PlayStop when EditingPrefab => "Close the prefab to play the scene.",
-            EditorCommand.PauseResume or EditorCommand.GameFullscreen => _play is null ? "Start Play first." : null,
+            EditorCommand.PauseResume or EditorCommand.GameFullscreen or EditorCommand.FreeCamera => _play is null ? "Start Play first." : null,
             EditorCommand.Step => _playClock?.Paused == true ? null : "Pause the game to step one frame.",
+            EditorCommand.StepFixed => _playClock?.Paused != true ? "Pause the game to run one fixed step." : _tuned is null ? "Wait until the game runs." : null,
             EditorCommand.Grid or EditorCommand.TogglePivot or EditorCommand.ToggleSpace or EditorCommand.View2D => null,
             EditorCommand.Focus or EditorCommand.FollowSelection => selected == 0 ? "Select an object first." : null,
             EditorCommand.ViewTool or EditorCommand.MoveTool or EditorCommand.RotateTool or EditorCommand.ScaleTool
                 or EditorCommand.RectTool or EditorCommand.TransformTool => null,
             _ when _drop is not null => "Keep or cancel the objects that are falling first.",
-            _ when !Editing => _play is null ? "Wait for the current task to finish." : "Stop Play to edit the scene.",
+            _ when !Editing && !(Tuning && ChangesNodesOnly(command)) => _play is null ? "Wait for the current task to finish." : "Stop Play to edit the scene.",
             EditorCommand.BringForward or EditorCommand.SendBackward or EditorCommand.BringToFront or EditorCommand.SendToBack
                 when SpriteOrder.Targets(SelectedInEditScene()).Length == 0 => "Select a sprite first.",
             EditorCommand.Undo when !_history.CanUndo => "Nothing to undo.",
@@ -43,6 +45,11 @@ internal sealed partial class EditorApp
             _ => null,
         };
     }
+
+    /// <summary>The commands that work on the running game too: they neither add nor remove objects.</summary>
+    private static bool ChangesNodesOnly(EditorCommand command) => command is EditorCommand.Rename or EditorCommand.SelectAll or EditorCommand.ToggleActive
+        or EditorCommand.AlignWithView or EditorCommand.MoveToView or EditorCommand.SnapToGrid or EditorCommand.SnapToSurface
+        or EditorCommand.FindHierarchy or EditorCommand.ShowInspector;
 
     private void RunCommand(EditorCommand command)
     {
@@ -80,6 +87,8 @@ internal sealed partial class EditorApp
                 break;
             case EditorCommand.PauseResume: _playClock?.TogglePause(); break;
             case EditorCommand.Step: _playClock?.Step(); break;
+            case EditorCommand.StepFixed: StepFixed(); break;
+            case EditorCommand.FreeCamera: ToggleFreeCamera(); break;
             case EditorCommand.GameFullscreen: _gameFullscreen.Toggle(_play is not null); break;
             case EditorCommand.View2D: ToggleView2D(); break;
             case EditorCommand.BringForward: MoveSpriteOrder(SpriteOrderMove.Forward); break;

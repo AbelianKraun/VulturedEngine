@@ -30,8 +30,8 @@ internal sealed partial class EditorApp
         if (Section(EditorIcon.Sparkles, "Ray tracing")) DrawRayPresentation();
         if (Section(EditorIcon.Zap, "Weather and electricity")) DrawWeatherInspector();
         if (Section(EditorIcon.Wind, "Wind")) DrawWindInspector();
-        if (Section(EditorIcon.Layers, "Timeline and streaming")) DrawSequenceInspector();
-        if (Section(EditorIcon.Mountain, "Terrain")) DrawTerrainInspector();
+        if (_play is null && Section(EditorIcon.Layers, "Timeline and streaming")) DrawSequenceInspector();
+        if (_play is null && Section(EditorIcon.Mountain, "Terrain")) DrawTerrainInspector();
         if (Section(EditorIcon.GlassWater, "Fluids")) DrawFluidInspector();
         if (Section(EditorIcon.Sticker, "Decals"))
         {
@@ -84,7 +84,7 @@ internal sealed partial class EditorApp
                 () => _editScene.Rendering.ReflectionProbeFaceBudget = budget);
             ImGui.SetItemTooltip("How many of the six faces of a new picture are drawn per frame. 0 keeps the pictures there are.");
         }
-        if (Section(EditorIcon.Atom, "PhysX queries")) DrawPhysicsQuery();
+        if (_play is null && Section(EditorIcon.Atom, "PhysX queries")) DrawPhysicsQuery();
         if (!any) EditorWidgets.EmptyState("No matching sections. Try sky, weather or terrain.");
 
         bool Section(EditorIcon icon, string label, bool open = false)

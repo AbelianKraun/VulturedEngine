@@ -488,16 +488,18 @@ public sealed partial class SceneRuntime : IDisposable
 
     private void AddFlame(Scene scene, Node node, FlameSettings settings)
     {
-        var flame = new VolumetricFlame
-        {
-            Position = node.WorldMatrix.Translation, Radius = settings.Radius, Height = settings.Height,
-            Intensity = settings.Intensity, SoftnessDistance = settings.SoftnessDistance, Temperature = settings.Temperature,
-            TurbulenceSpeed = settings.TurbulenceSpeed, Seed = settings.Seed,
-            LightIntensity = settings.LightIntensity, LightRange = settings.LightRange,
-        };
+        var flame = CreateFlame(node, settings);
         scene.Flames.Add(flame);
         _flames.Add((node, flame, settings.Intensity, settings.LightIntensity));
     }
+
+    private static VolumetricFlame CreateFlame(Node node, FlameSettings settings) => new()
+    {
+        Position = node.WorldMatrix.Translation, Radius = settings.Radius, Height = settings.Height,
+        Intensity = settings.Intensity, SoftnessDistance = settings.SoftnessDistance, Temperature = settings.Temperature,
+        TurbulenceSpeed = settings.TurbulenceSpeed, Seed = settings.Seed,
+        LightIntensity = settings.LightIntensity, LightRange = settings.LightRange,
+    };
 
     private void AddBody(Node node, BodySettings settings)
     {

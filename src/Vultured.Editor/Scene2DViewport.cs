@@ -44,7 +44,7 @@ internal sealed partial class EditorApp
         // A drag keeps the grid it began with, also when it moves the tilemap that gives it.
         if (_transformDrag is null)
         {
-            var scene = Editing ? _editScene : Scene;
+            var scene = _editScene;
             var selected = _selection.Active is { } id ? SceneEditing.Traverse(scene.Root).FirstOrDefault(node => node.Id == id) : null;
             _pixelsPerUnit = _sceneViewState.PixelsPerUnit ?? SceneView2D.PixelsPerUnit(scene);
             _tiles2D = SceneView2D.Tiles(scene, selected);

@@ -22,7 +22,7 @@ internal sealed partial class EditorApp
     private double _fullscreenSince;
 
     internal override ReadOnlySpan<View> RenderViews => CollectionsMarshal.AsSpan(_views);
-    internal override bool GuiPointerBlocked => !_gameHovered && _playInput?.Captured != true;
+    internal override bool GuiPointerBlocked => _freeCamera is not null || !_gameHovered && _playInput?.Captured != true;
     internal override bool GuiKeyboardBlocked => _playInput?.GameFocused != true || ImGui.GetIO().WantTextInput;
     // Keys reach the game's scripts before a click on the App view, so they reach its actions too, except those typed into a field.
     internal override bool InputKeyboardBlocked => ImGui.GetIO().WantTextInput;
@@ -54,6 +54,7 @@ internal sealed partial class EditorApp
         {
             DrawFullscreenGame();
             UpdateSceneFlyCamera();
+            UpdateFreeCamera();
             return;
         }
         if (!_viewportOpen)
@@ -87,10 +88,13 @@ internal sealed partial class EditorApp
                 var gap = MathF.Max(6, ImGui.GetStyle().ItemSpacing.X);
                 var width = MathF.Floor(available.X - gap);
                 var left = MathF.Round(width * _preferences.SceneFraction);
+                if (_play is not null) ImGui.AlignTextToFramePadding();
                 ImGui.TextUnformatted("Scene");
                 ImGui.SameLine();
                 ImGui.SetCursorScreenPos(min + new Vector2(left + gap, 0));
+                if (_play is not null) ImGui.AlignTextToFramePadding();
                 ImGui.TextUnformatted("App");
+                if (_play is not null) DrawPlayControls(width - left);
                 var top = ImGui.GetCursorScreenPos().Y;
                 var height = MathF.Max(1, MathF.Floor(min.Y + available.Y - top));
                 DrawSceneViewport(new(left, height));
@@ -110,6 +114,7 @@ internal sealed partial class EditorApp
         KeepGameFocus();
         EditorWidgets.EndPanel();
         UpdateSceneFlyCamera();
+        UpdateFreeCamera();
     }
 
     private void DrawGameImage(Vector2 size)
@@ -124,7 +129,8 @@ internal sealed partial class EditorApp
     private void ClickGame()
     {
         if (!ImGui.IsMouseClicked(ImGuiMouseButton.Left)) return;
-        _playInput?.Click(_gameHovered);
+        // The free camera keeps the game from the mouse and the keys.
+        _playInput?.Click(_gameHovered && _freeCamera is null);
         // ImGui focuses a clicked window only at the end of the frame; the game needs it now.
         if (_gameHovered) ImGui.SetWindowFocus();
     }
@@ -231,6 +237,7 @@ internal sealed partial class EditorApp
             if (gameIndex == _gameViews.Count) _gameViews.Add(new View(view.Camera));
             var copy = _gameViews[gameIndex++];
             view.CopyTo(copy, _gameTexture);
+            if (view.Camera == Scene.MainCamera) copy.Camera = PlayCamera;
             copy.ShowDebugLines = false;
             _views.Add(copy);
             if (lastWindowView is null || lastWindowView.Order <= copy.Order) lastWindowView = copy;
@@ -239,7 +246,7 @@ internal sealed partial class EditorApp
         {
             if (lastWindowView is null)
             {
-                _gameView.Camera = Scene.MainCamera;
+                _gameView.Camera = PlayCamera;
                 _gameView.LayerMask = uint.MaxValue;
                 _gameView.CaptureMirrors = true;
                 _views.Add(_gameView);

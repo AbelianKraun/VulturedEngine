@@ -52,7 +52,7 @@ internal sealed partial class EditorApp
         Mutate($"Paste {type.Label} to {MixedValues.Subject(nodes)}", () =>
         {
             ComponentEditing.Apply(nodes, type, clip.Value.AsObject(), _assets);
-            _graphics.Bind(_editScene);
+            BindEdited();
         }, nodes: nodes);
         _componentAccordions.Set(type, true);
         Report($"Pasted {type.Label} to {MixedValues.Subject(nodes)}");

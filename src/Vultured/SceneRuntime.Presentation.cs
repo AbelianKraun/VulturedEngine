@@ -14,22 +14,31 @@ public sealed partial class SceneRuntime
     {
         if (node.Components?.WorldText is { } text)
         {
-            var instance = CreateWorldText(node, text);
-            if (text.TextKey is { } key) instance.Text = _services.Localization.Text(key);
+            var instance = ShownText(node, text);
             _authoredTexts.Add((node, instance));
             _scene.WorldTexts.Add(instance);
         }
         // The main camera is the scene's own view; the other cameras each draw into a view of their own.
-        if (node.Components?.Camera is { Main: false } camera)
-        {
-            var view = camera.CreateView();
-            view.Owner = node;
-            if (camera.OutputWidth > 0)
-                view.Target = OwnBy(node, _services.Renderer.CreateViewTexture(camera.OutputWidth, camera.OutputHeight, node.Name));
-            _cameraViews.Add(node, view);
-            CameraSettings.Follow(view.Camera, node);
-            _scene.Views.Add(view);
-        }
+        if (node.Components?.Camera is { Main: false } camera) AddCamera(node, camera);
+    }
+
+    private void AddCamera(Node node, CameraSettings camera)
+    {
+        var view = camera.CreateView();
+        view.Owner = node;
+        if (camera.OutputWidth > 0)
+            view.Target = OwnBy(node, _services.Renderer.CreateViewTexture(camera.OutputWidth, camera.OutputHeight, node.Name));
+        _cameraViews.Add(node, view);
+        CameraSettings.Follow(view.Camera, node);
+        _scene.Views.Add(view);
+    }
+
+    /// <summary>The text in the language of the game, in no scene yet.</summary>
+    private WorldText ShownText(Node node, WorldTextSettings settings)
+    {
+        var text = CreateWorldText(node, settings);
+        if (settings.TextKey is { } key) text.Text = _services.Localization.Text(key);
+        return text;
     }
 
     private void AddMainViewForOffscreenCameras()
@@ -55,6 +64,11 @@ public sealed partial class SceneRuntime
     private void RemovePresentation(HashSet<Node> nodes)
     {
         _authoredTexts.RemoveAll(item => nodes.Contains(item.Node) && _scene.WorldTexts.Remove(item.Text));
+        RemoveCameras(nodes);
+    }
+
+    private void RemoveCameras(HashSet<Node> nodes)
+    {
         foreach (var (monitor, (camera, original, view)) in _monitorMaterials.ToArray())
         {
             if (!nodes.Contains(monitor) && !nodes.Contains(camera)) continue;

@@ -10,11 +10,15 @@ public sealed partial class SceneRuntime
 
     private void AddWidget(Node node, UiWidgetSettings value, SceneRuntimeResources assets)
     {
+        SceneWidgets.Attach(node, CreateWidget(node, value, assets), _application?.Gui.Root, _widgets);
+    }
+
+    private Widget CreateWidget(Node node, UiWidgetSettings value, SceneRuntimeResources assets)
+    {
         // A canvas in the world opens a menu of its own, on itself.
         var canvas = _services.WorldUi.CanvasOf(node, _scene, _services);
         var menu = canvas is null || value.Kind != WidgetKind.SettingsButton ? _services.SettingsMenu : canvas.SettingsMenu;
-        var widget = SceneWidgets.Create(node, value, key => ResolveTexture(key, assets), menu, _services.Localization);
-        SceneWidgets.Attach(node, widget, _application?.Gui.Root, _widgets);
+        return SceneWidgets.Create(node, value, key => ResolveTexture(key, assets), menu, _services.Localization);
     }
 
     /// <summary>The language of the game changed: the components with keys show their texts in it.</summary>

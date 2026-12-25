@@ -108,6 +108,54 @@ internal static class PhysicsAuthoring
         if (from.Surface != to.Surface) material.Surface = to.Surface;
     }
 
+    /// <summary>
+    /// Changes a running body from one description to another; what both say alike keeps the value a script gave it. Returns
+    /// false, with nothing changed, where the body must be made again: it starts or stops moving at all, gains or loses its
+    /// own shape, or its node has another scale.
+    /// </summary>
+    public static bool Apply(PhysicsBody body, Node node, BodySettings from, BodySettings to)
+    {
+        if ((from.Motion == BodyMotion.Static) != (to.Motion == BodyMotion.Static) || (from.Shape == BodyShape.None) != (to.Shape == BodyShape.None)) return false;
+        var scale = Pose(node).Scale;
+        if (Vector3.Distance(scale, body.ShapeScale) > 1e-4f * body.ShapeScale.Length()) return false;
+        if (to.Shape != BodyShape.None)
+        {
+            if (body.Colliders.FirstOrDefault(item => item.Node == node && item.Part < 0) is not { } collider) return false;
+            var pose = (body.ShapeScale, Quaternion.Identity, Vector3.Zero);
+            Apply(collider, node, ColliderSettings.Of(from), ColliderSettings.Of(to), pose, pose);
+        }
+        if (body.OwnedMaterial is { IsReleased: false } material)
+        {
+            if (from.StaticFriction != to.StaticFriction) material.StaticFriction = to.StaticFriction;
+            if (from.DynamicFriction != to.DynamicFriction) material.DynamicFriction = to.DynamicFriction;
+            if (from.Restitution != to.Restitution) material.Restitution = to.Restitution;
+            if (from.Surface != to.Surface) material.Surface = to.Surface;
+        }
+        if (from.Layer != to.Layer) body.Layer = to.Layer;
+        if (!body.IsDynamic) return true;
+        if (from.Motion != to.Motion) body.IsKinematic = to.Motion == BodyMotion.Kinematic;
+        if (from.Density != to.Density || from.Mass != to.Mass)
+        {
+            if (to.Density > 0) body.Density = to.Density;
+            else body.Mass = to.Mass;
+        }
+        if (from.LinearDamping != to.LinearDamping) body.LinearDamping = to.LinearDamping;
+        if (from.AngularDamping != to.AngularDamping) body.AngularDamping = to.AngularDamping;
+        if (from.CollisionDetection != to.CollisionDetection) body.CollisionDetection = to.CollisionDetection;
+        if (from.LockedAxes != to.LockedAxes) body.LockedAxes = to.LockedAxes;
+        if (from.GravityScale != to.GravityScale) body.GravityScale = to.GravityScale;
+        if (from.BuoyancyDensity != to.BuoyancyDensity) body.BuoyancyDensity = to.BuoyancyDensity;
+        if (from.MaxLinearVelocity != to.MaxLinearVelocity) body.MaxLinearVelocity = to.MaxLinearVelocity;
+        if (from.MaxAngularVelocity != to.MaxAngularVelocity) body.MaxAngularVelocity = to.MaxAngularVelocity;
+        if (from.SleepThreshold != to.SleepThreshold) body.SleepThreshold = to.SleepThreshold;
+        if ((from.SolverPositionIterations, from.SolverVelocityIterations) != (to.SolverPositionIterations, to.SolverVelocityIterations))
+            body.SetSolverIterations(to.SolverPositionIterations, to.SolverVelocityIterations);
+        if (from.CenterOfMassOffset != to.CenterOfMassOffset) body.CenterOfMassOffset = to.CenterOfMassOffset * scale;
+        if (from.InertiaTensor != to.InertiaTensor && to.InertiaTensor is { } inertia) body.InertiaTensor = inertia;
+        if (!body.IsKinematic) body.WakeUp();
+        return true;
+    }
+
     private static void Configure(PhysicsBody body, Node node, BodySettings settings, Vector3 scale)
     {
         body.Tag = node;
