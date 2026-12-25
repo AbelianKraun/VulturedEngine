@@ -55,8 +55,15 @@ public static class ModelHierarchy
     public static Node?[] Match(ImportedModel data, Node group)
     {
         var nodes = new Node?[data.Nodes.Count];
-        for (var index = 0; index < data.Roots.Count; index++) Visit(data.Roots[index], group, index);
+        Match(data, group, nodes);
         return nodes;
+    }
+
+    /// <summary>As <see cref="Match(ImportedModel, Node)"/>, into an array with a place for each node of the model.</summary>
+    internal static void Match(ImportedModel data, Node group, Node?[] nodes)
+    {
+        Array.Clear(nodes);
+        for (var index = 0; index < data.Roots.Count; index++) Visit(data.Roots[index], group, index);
 
         void Visit(int id, Node parent, int position)
         {

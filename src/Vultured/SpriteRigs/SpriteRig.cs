@@ -305,7 +305,7 @@ public sealed class SpriteRig
         _unrest = Array.ConvertAll(_rest, rest => Matrix3x2.Invert(rest, out var inverse) ? inverse : Matrix3x2.Identity);
         _order = rig.BoneOrder();
         _parents = [.. SpriteRigModel.Of(rig).Nodes.Select(node => node.Parent)];
-        (_world, _matrices) = (new Matrix4x4[rig.Bones.Length], new Matrix4x4[rig.Bones.Length]);
+        (_bones, _world, _matrices) = (new Node?[rig.Bones.Length], new Matrix4x4[rig.Bones.Length], new Matrix4x4[rig.Bones.Length]);
         (_parts, _sorted) = (new (string?, int, Vector4)[rig.Parts.Length], new int[rig.Parts.Length]);
         _bonesAt = -1;
         _meshes.Clear();
@@ -315,7 +315,12 @@ public sealed class SpriteRig
     private bool Pose()
     {
         var moved = false;
-        if (_bonesAt != Node.Edits) (_bones, _bonesAt) = (ModelHierarchy.Match(SpriteRigModel.Of(_rig!), _node), Node.Edits);
+        // A node that changed anywhere asks for this, so it takes no new array.
+        if (_bonesAt != Node.Edits)
+        {
+            _bonesAt = Node.Edits;
+            ModelHierarchy.Match(SpriteRigModel.Of(_rig!), _node, _bones);
+        }
         foreach (var bone in _order)
         {
             var shown = _preview is { } pose && bone < pose.Animated.Length ? pose.Animated[bone] : PoseParts.None;

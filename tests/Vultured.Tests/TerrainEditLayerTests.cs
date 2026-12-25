@@ -396,9 +396,9 @@ public sealed class TerrainEditLayerTests(ITestOutputHelper output)
         Assert.Empty(stage.Scene.Root.Children);
         stage.Terrain.CreateRoad("Lane", [new(-20, 1, 0), new(20, 1, 0)]);
         for (var i = 0; i < 5; i++) stage.Terrain.Update();
-        var before = GC.GetAllocatedBytesForCurrentThread();
+        var mark = Garbage.Mark();
         for (var i = 0; i < 100; i++) stage.Terrain.Update();
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(0, Garbage.Since(mark));
     }
 
     [Fact]
