@@ -7,7 +7,14 @@ internal sealed record SceneViewPose(Vector3 Position, float Yaw, float Pitch,
     ProjectionMode Projection, float OrthographicSize, float FieldOfView, float Near, float Far, Vector3? Axis)
 {
     public static SceneViewPose Read(Camera camera) => new(camera.Position, camera.Yaw, camera.Pitch,
-        camera.Projection, camera.OrthographicSize, camera.FieldOfView, camera.Near, camera.Far, -camera.ViewBasis?.Forward);
+        camera.Projection, camera.OrthographicSize, camera.FieldOfView, camera.Near, camera.Far, camera.ViewBasis is { } basis ? AxisOf(-basis.Forward) : null);
+
+    /// <summary>The axis of an axis view. Any other view, such as one through a camera with some roll, is level from its yaw and pitch.</summary>
+    private static Vector3? AxisOf(Vector3 direction)
+    {
+        var axis = new Vector3(MathF.Round(direction.X), MathF.Round(direction.Y), MathF.Round(direction.Z));
+        return Vector3.DistanceSquared(axis, direction) < 1e-8f ? axis : null;
+    }
 
     public void Apply(Camera camera)
     {

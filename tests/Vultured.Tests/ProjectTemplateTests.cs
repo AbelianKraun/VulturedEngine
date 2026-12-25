@@ -36,6 +36,22 @@ public sealed class ProjectTemplateTests : IDisposable
     }
 
     [Theory]
+    [InlineData("starter-3d")]
+    [InlineData("driving")]
+    public void TheSceneViewOpensLevelWhereTheMainCameraIs(string template)
+    {
+        var project = _templates.Create(template, At("game"), "Game");
+        var main = project.Load(project.Settings.StartupScene).Scene.MainCamera;
+
+        var view = new Camera();
+        SceneViewPose.Read(main).Apply(view);
+
+        Assert.Equal(0, view.Right.Y);
+        Assert.True(System.Numerics.Vector3.Distance(main.Forward, view.Forward) < 1e-4f, $"{main.Forward} and {view.Forward}");
+        Assert.Equal(main.Position, view.Position);
+    }
+
+    [Theory]
     [MemberData(nameof(ShippedTemplates))]
     public async Task AProjectFromAShippedTemplateBuildsItsScriptsAndOpensItsScenes(string template)
     {
