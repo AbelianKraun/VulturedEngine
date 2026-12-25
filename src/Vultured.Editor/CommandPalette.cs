@@ -32,8 +32,8 @@ internal sealed partial class EditorApp
             _ when !Editing && !(Tuning && ChangesNodesOnly(command)) => _play is null ? "Wait for the current task to finish." : "Stop Play to edit the scene.",
             EditorCommand.BringForward or EditorCommand.SendBackward or EditorCommand.BringToFront or EditorCommand.SendToBack
                 when SpriteOrder.Targets(SelectedInEditScene()).Length == 0 => "Select a sprite first.",
-            EditorCommand.Undo when !_history.CanUndo => "Nothing to undo.",
-            EditorCommand.Redo when !_history.CanRedo => "Nothing to redo.",
+            EditorCommand.Undo when !FocusedHistory.CanUndo => "Nothing to undo.",
+            EditorCommand.Redo when !FocusedHistory.CanRedo => "Nothing to redo.",
             EditorCommand.Parent when selected < 2 => "Select the children, then the new parent last.",
             EditorCommand.Group => EditorSelection.GroupIssue(objects < 2 ? [] : SelectedSubtrees()),
             EditorCommand.Rename when _selection.Active is null || _selection.Active == _editScene.Root.Id =>
@@ -45,6 +45,12 @@ internal sealed partial class EditorApp
             _ => null,
         };
     }
+
+    /// <summary>The steps that Undo and Redo take: those of the window in front when it keeps its own, else the scene's.</summary>
+    private (bool CanUndo, bool CanRedo) FocusedHistory => _animatorFocused ? (_animatorUndo.Count > 0, _animatorRedo.Count > 0)
+        : _logicFocused ? (_logic?.CanUndo == true, _logic?.CanRedo == true)
+        : _dialogueFocused ? (_dialogue?.CanUndo == true, _dialogue?.CanRedo == true)
+        : (_history.CanUndo, _history.CanRedo);
 
     /// <summary>The commands that work on the running game too: they neither add nor remove objects.</summary>
     private static bool ChangesNodesOnly(EditorCommand command) => command is EditorCommand.Rename or EditorCommand.SelectAll or EditorCommand.ToggleActive
@@ -117,6 +123,8 @@ internal sealed partial class EditorApp
             case EditorCommand.Redo when _animatorFocused: UndoAnimator(redo: true); break;
             case EditorCommand.Undo when _logicFocused: UndoLogic(redo: false); break;
             case EditorCommand.Redo when _logicFocused: UndoLogic(redo: true); break;
+            case EditorCommand.Undo when _dialogueFocused: _dialogue?.Undo(); break;
+            case EditorCommand.Redo when _dialogueFocused: _dialogue?.Redo(); break;
             case EditorCommand.Undo: Try(() => Undo(redo: false)); break;
             case EditorCommand.Redo: Try(() => Undo(redo: true)); break;
             case EditorCommand.Duplicate: DuplicateSelection(); break;
