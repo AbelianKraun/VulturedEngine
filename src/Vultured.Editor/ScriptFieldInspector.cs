@@ -72,7 +72,7 @@ internal sealed partial class EditorApp
             EditorWidgets.SetTooltip(tooltip);
         MarkOverride(start, nodes, $"behaviourFields/{type}/{field.Name}");
         if (!BeginFieldMenu(start, width)) return;
-        DrawFieldClipboard(ValueClip.FieldKind(type, field), shown, label.ToLowerInvariant(), copied => Once(copied));
+        DrawFieldClipboard(ValueClip.FieldKind(type, field), shown, ComponentEditing.InSentence(label), copied => Once(copied));
         if (mixed.Count > 0 && ImGui.MenuItem($"Use the value of {nodes[0].Name}")) Once(shown);
         if (ImGui.MenuItem("Reset to script default", "", false, saved)) Once(null);
         DrawOverrideMenu(nodes, $"behaviourFields/{type}/{field.Name}");
@@ -94,7 +94,7 @@ internal sealed partial class EditorApp
                 _scriptFieldGesture = null;
                 return;
             }
-            Try(() => Mutate($"Change {label.ToLowerInvariant()} of {MixedValues.Subject(nodes)}",
+            Try(() => Mutate($"Change {ComponentEditing.InSentence(label)} of {MixedValues.Subject(nodes)}",
                 () => ScriptFieldEditing.Set(_editScene, nodes, type, field, next, _assets, whole), _scriptFieldGesture == gesture, nodes));
             _scriptFieldGesture = gesture;
         }
@@ -234,11 +234,10 @@ internal sealed partial class EditorApp
     private bool PickScriptNode(Node owner, ScriptField field, string label, Guid? current, out JsonNode? value)
     {
         value = null;
-        var nodes = SceneEditing.Traverse(_editScene.Root);
-        var preview = current is null ? "None" : nodes.FirstOrDefault(node => node.Id == current)?.Name ?? $"Missing: {current}";
+        var preview = current is not { } id ? "None" : _nodeLookup.Find(_editScene.Root, id)?.Name ?? $"Missing: {current}";
         if (!EditorWidgets.BeginCombo(label, preview)) return false;
         var picked = EditorWidgets.SelectionRow("None", current is null) && current is not null;
-        foreach (var node in nodes)
+        foreach (var node in SceneEditing.Traverse(_editScene.Root))
             if (EditorWidgets.SelectionRow($"{node.Name}{(node == owner ? " (this node)" : "")}##{node.Id}", node.Id == current) && node.Id != current)
             {
                 value = ScriptValue.Write(field.Kind, node);

@@ -8,6 +8,10 @@ internal sealed partial class EditorApp
 {
     private bool _guiLayoutOpen;
     private Vector2 _guiPreviewSize = new(1280, 720);
+    private readonly SceneNodeList _widgetNodes = new(node => node.Components?.Widget is not null);
+    private (Vector2 Size, bool Light, int Texts) _guiPreviewLook;
+    private (Node Node, UiWidgetSettings Settings, string Name, bool Visible, Texture? Image, Texture? Skin)[] _guiPreviewParts = [];
+    private Dictionary<Node, Widget> _guiPreview = [];
 
     private void DrawGuiLayout()
     {
@@ -18,19 +22,31 @@ internal sealed partial class EditorApp
         finally { EditorWidgets.EndPanel(); }
     }
 
+    /// <summary>The widgets of the scene laid out at the preview size, made again when one of them, the size, the theme or the texts change.</summary>
+    private Dictionary<Node, Widget> PreviewWidgets()
+    {
+        var look = (_guiPreviewSize, _editScene.LightUiTheme, _previewTextsVersion);
+        var parts = _widgetNodes.Of(_editScene, SceneVersion).Select(node =>
+        {
+            var settings = node.Components!.Widget!;
+            return (node, settings, node.Name, node.VisibleInHierarchy, Resolve(settings.Image), Resolve(settings.Skin));
+        }).ToArray();
+        if (look == _guiPreviewLook && parts.SequenceEqual(_guiPreviewParts)) return _guiPreview;
+        (_guiPreviewLook, _guiPreviewParts, _guiPreview) = (look, parts, []);
+        var preview = new Gui(Gui.Font, _editScene.LightUiTheme ? Theme.Light() : Theme.Dark());
+        foreach (var (node, settings, _, _, _, _) in parts)
+            SceneWidgets.Attach(node, SceneWidgets.Create(node, settings, Resolve, texts: _previewTexts), preview.Root, _guiPreview);
+        preview.Update(new GuiInput(), _guiPreviewSize, 0);
+        return _guiPreview;
+
+        Texture? Resolve(string? key) => key is null ? null : _graphics.ResolveTexture(key);
+    }
+
     private void DrawGuiLayoutContent()
     {
         EditorWidgets.DragFloat2("Preview size", ref _guiPreviewSize, 1, 200, 4096);
         _guiPreviewSize = Vector2.Clamp(_guiPreviewSize, new Vector2(200), new Vector2(4096));
-        var preview = new Gui(Gui.Font, _editScene.LightUiTheme ? Theme.Light() : Theme.Dark());
-        var widgets = new Dictionary<Node, Widget>();
-        foreach (var node in SceneEditing.Traverse(_editScene.Root))
-            if (node.Components?.Widget is { } settings)
-            {
-                var widget = SceneWidgets.Create(node, settings, key => _graphics.ResolveTexture(key), texts: _previewTexts);
-                SceneWidgets.Attach(node, widget, preview.Root, widgets);
-            }
-        preview.Update(new GuiInput(), _guiPreviewSize, 0);
+        var widgets = PreviewWidgets();
         var available = ImGui.GetContentRegionAvail();
         var zoom = MathF.Max(0.05f, MathF.Min(available.X / _guiPreviewSize.X, MathF.Max(70, available.Y - 146 * Scale) / _guiPreviewSize.Y));
         var size = zoom * _guiPreviewSize;

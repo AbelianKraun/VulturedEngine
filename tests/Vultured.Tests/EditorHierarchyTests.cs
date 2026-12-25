@@ -204,6 +204,77 @@ public class EditorHierarchyTests
     }
 
     [Fact]
+    public void The_rows_follow_the_open_nodes_and_a_search_does_not_change_them()
+    {
+        var scene = new Scene();
+        var level = scene.Root.Add(new Node("Level"));
+        var enemy = level.Add(new Node("Enemy"));
+        var gun = enemy.Add(new Node("Gun"));
+        level.Add(new Node("Preview") { Transient = true });
+        var light = scene.Root.Add(new Node("Light"));
+        var rows = new HierarchyRows(_ => new HashSet<Guid>());
+
+        Assert.Equal([(scene.Root, 0), (level, 1), (light, 1)], Shown(null));
+        rows.Open(level, true);
+        Assert.Equal([(scene.Root, 0), (level, 1), (enemy, 2), (light, 1)], Shown(null));
+        Assert.Equal([(scene.Root, 0), (level, 1), (enemy, 2), (gun, 3)], Shown(HierarchyFilter.Create(scene.Root, "gun")));
+        Assert.False(rows.IsOpen(enemy));
+        rows.Open(scene.Root, false);
+        Assert.Equal([(scene.Root, 0)], Shown(null));
+
+        (Node, int)[] Shown(HierarchyFilter? filter) => [.. rows.Update(scene.Root, filter).Select(row => (row.Node, row.Depth))];
+    }
+
+    [Fact]
+    public void The_nodes_of_a_preview_are_looked_up_again_after_an_edit_or_in_another_scene()
+    {
+        var scene = new Scene();
+        var label = scene.Root.Add(new Node("Label") { Components = new() { Widget = new() } });
+        var tests = 0;
+        var widgets = new SceneNodeList(node => { tests++; return node.Components?.Widget is not null; });
+        Assert.Equal([label], widgets.Of(scene, 1));
+        var before = tests;
+        Assert.Equal([label], widgets.Of(scene, 1));
+        Assert.Equal(before, tests);
+        label.Components = null;
+        Assert.Empty(widgets.Of(scene, 2));
+        label.Components = new() { Widget = new() };
+        Assert.Equal([label], widgets.Of(scene, null));
+        Assert.Empty(widgets.Of(new Scene(), 2));
+    }
+
+    [Fact]
+    public void A_node_lookup_follows_renames_moves_and_another_scene()
+    {
+        var scene = new Scene();
+        var lamp = scene.Root.Add(new Node("Lamp"));
+        var lookup = new NodeLookup();
+        Assert.Same(lamp, lookup.Find(scene.Root, lamp.Id.ToString()));
+        scene.Root.Add(new Node("Room")).Add(lamp);
+        Assert.Same(lamp, lookup.Find(scene.Root, lamp.Id));
+        lamp.Parent!.Remove(lamp);
+        Assert.Null(lookup.Find(scene.Root, lamp.Id));
+        var other = new Scene();
+        other.Root.Add(lamp);
+        Assert.Same(lamp, lookup.Find(other.Root, lamp.Id));
+        Assert.Null(lookup.Find(scene.Root, "not an id"));
+    }
+
+    [Fact]
+    public void Dragging_a_selected_object_moves_the_whole_selection_and_never_into_itself()
+    {
+        var scene = new Scene();
+        var (table, cup, lamp, room) = (scene.Root.Add(new Node("Table")), new Node("Cup"), scene.Root.Add(new Node("Lamp")), scene.Root.Add(new Node("Room")));
+        table.Add(cup);
+        var selected = new HashSet<Guid> { table.Id, cup.Id, lamp.Id };
+
+        Assert.Equal([table, lamp], EditorSelection.Dropped(scene, selected, lamp.Id, room));
+        Assert.Equal([room], EditorSelection.Dropped(scene, selected, room.Id, table));
+        Assert.Empty(EditorSelection.Dropped(scene, selected, lamp.Id, cup));
+        Assert.Empty(EditorSelection.Dropped(scene, new HashSet<Guid>(), table.Id, cup));
+    }
+
+    [Fact]
     public void Search_by_component_script_or_tag_keeps_context_but_selects_only_matches()
     {
         var (scene, rig, joint, rider, _) = Rig();

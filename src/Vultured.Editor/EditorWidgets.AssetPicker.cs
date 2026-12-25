@@ -5,7 +5,13 @@ namespace Vultured.Editor;
 
 internal static partial class EditorWidgets
 {
-    /// <summary>A searchable combo for project assets. Decode previews only for visible results.</summary>
+    /// <summary>What the open picker lists. It is made when it opens and when the search changes.</summary>
+    private static string[] _assetMatches = [];
+
+    /// <summary>
+    /// A searchable combo for project assets. Decode previews only for visible results. <paramref name="choices"/> are listed
+    /// only while it is open.
+    /// </summary>
     internal static bool AssetPicker(string label, string? empty, ref string? value, IEnumerable<string> choices,
         ref string search, Func<string, string> display, Func<string, EditorIcon> icon, Func<string, AssetPreview?> preview)
     {
@@ -17,7 +23,8 @@ internal static partial class EditorWidgets
         ImGui.SetNextWindowSizeConstraints(new Vector2(width, 0), new Vector2(width, float.MaxValue));
         if (!BeginCombo(label, value is null ? empty ?? "Choose asset" : display(value), thumbnail)) return false;
 
-        if (ImGui.IsWindowAppearing())
+        var appearing = ImGui.IsWindowAppearing();
+        if (appearing)
         {
             search = "";
             ImGui.SetKeyboardFocusHere();
@@ -32,8 +39,9 @@ internal static partial class EditorWidgets
         }
 
         var query = search;
-        var matches = choices.Where(key => TextFilter.Matches(key, query) || TextFilter.Matches(display(key), query))
-            .Distinct(StringComparer.Ordinal).ToArray();
+        if (appearing || searchChanged)
+            _assetMatches = [.. choices.Where(key => TextFilter.Matches(key, query) || TextFilter.Matches(display(key), query)).Distinct(StringComparer.Ordinal)];
+        var matches = _assetMatches;
         const int rowHeight = 38;
         var stride = rowHeight * Scale + ImGui.GetStyle().ItemSpacing.Y;
         var visibleRows = Math.Clamp(matches.Length, 1, 7);

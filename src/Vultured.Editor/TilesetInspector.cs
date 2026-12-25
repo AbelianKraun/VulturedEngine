@@ -6,8 +6,6 @@ namespace Vultured.Editor;
 
 internal sealed partial class EditorApp
 {
-    private Tileset? _tilesetDraft;
-
     private static readonly (string Name, Vector2[] Points)[] TilePolygons =
     [
         ("Slope up", [new(0, 0), new(1, 0), new(1, 1)]),
@@ -53,18 +51,7 @@ internal sealed partial class EditorApp
         }
         _tilesetDraft = tileset;
 
-        string? problem = null;
-        try { tileset.Validate(); }
-        catch (ArgumentException error) { problem = error.Message; }
-        if (problem is not null) EditorWidgets.ErrorText(problem);
-        ImGui.BeginDisabled(problem is not null);
-        if (EditorWidgets.Action("Save tileset", EditorTone.Primary)) Try(() =>
-        {
-            using (_project.Lock()) _assets.WriteTileset(key, tileset, overwrite: true);
-            RefreshAssetResources();
-            Report($"Saved {key}");
-        });
-        ImGui.EndDisabled();
+        DrawSaveDraft("Save tileset", key, _tileset, static changed => changed.Validate(), () => _assets.ReadTileset(key), changed => _assets.WriteTileset(key, changed, overwrite: true));
     }
 
     private TileDefinition? DrawTileDefinition(Tileset tileset, TileDefinition tile, SpriteSheet? sheet)

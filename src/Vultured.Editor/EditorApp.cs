@@ -64,6 +64,7 @@ internal sealed partial class EditorApp : Application
         _reflectionOutput = bakeReflections;
         _previewLanguage = language;
         _project = project;
+        _files = new SceneFiles(project);
         OpenProblemFile();
         _projectHeader = project.Settings;
         _automated = options.FrameLimit is not null;
@@ -146,8 +147,7 @@ internal sealed partial class EditorApp : Application
         }
         Window.Closing += () =>
         {
-            Try(CommitStringCell);
-            Try(() => _dialogue?.Sync(held: false));
+            SaveWindowFiles();
             Try(SaveRig);
             if (!_automated && !_allowClose)
             {
@@ -160,6 +160,7 @@ internal sealed partial class EditorApp : Application
                     return;
                 }
                 CommitTerrainStroke();
+                MarkMissingFiles();
                 if (UnsavedWork().Count > 0)
                 {
                     Window.IsClosing = false;
@@ -201,6 +202,7 @@ internal sealed partial class EditorApp : Application
         CheckDisk();
         UpdateAutosave();
         UpdateProblems();
+        UpdateAudioPreview();
 
         StyleEditor();
         // Floating dock groups are laid out during NewFrame, before the editor draws its panels.
@@ -302,13 +304,7 @@ internal sealed partial class EditorApp : Application
             ShowWind(_editScene);
             Try(() => _graphics.FollowTerrain(_editScene));
             UpdatePlacement(Time.Delta);
-            if (_drop is null && _assetWatcher?.TakeReady() == true)
-                Try(() =>
-                {
-                    ImportAssets();
-                    _scanProject = true;
-                    RefreshAssetResources();
-                });
+            UpdateAssetImport();
             if (_previewNode is { } preview && (!_componentAccordions.IsOpen(ComponentEditing.Find("animator"))
                 || _selection.Ids.Count != 1 || preview.Id != _selection.Active))
                 ResetAnimationPreview();
@@ -344,7 +340,7 @@ internal sealed partial class EditorApp : Application
         StopAudioPreview();
         _shutdown.Cancel();
         CloseSessions();
-        foreach (var task in new Task?[] { _job, _scriptJob, _bakeJob?.Task })
+        foreach (var task in new Task?[] { _job, _scriptJob, _bakeJob?.Task, _assetImport })
         {
             try { task?.GetAwaiter().GetResult(); }
             catch (OperationCanceledException) { }
@@ -498,6 +494,9 @@ internal sealed partial class EditorApp : Application
         _renaming = null;
         _renameFocus = false;
         _activeField = null;
+        // The brush stays in hand: this is still the same terrain.
+        if (_terrainEdit is not null && restored.Landscape is not null) _terrainEdit = new(restored);
+        _ramp = null;
         _lastPaint = null;
         _textureSample = null;
     }
@@ -510,22 +509,25 @@ internal sealed partial class EditorApp : Application
             _colliderMeshes.Remove(cached);
     }
 
-    private void Save()
+    private void Save() => Report(SaveOpenScene() ? $"Saved {_sceneName}" : "No changes to save");
+
+    private bool SaveOpenScene()
     {
         CommitTerrainStroke();
-        if (!_dirty) return;
+        _history.FileMissing = !_files.Exists(_sceneName);
+        if (!_dirty) return false;
         EndAnimatorPreview();
         _revision = _project.Save(_sceneName, Authored, _revision);
         _history.MarkSaved(Authored);
         _changedOnDisk = false;
-        Report($"Saved {_sceneName}");
+        return true;
     }
 
     private void Load(string name)
     {
+        var file = _project.Load(name);
         ResetAnimationPreviews();
         StopAudioPreview();
-        var file = _project.Load(name);
         _graphics.Bind(file.Scene);
         _graphics.ApplyTerrain(file.Scene);
         ClearOverlays();
@@ -562,34 +564,40 @@ internal sealed partial class EditorApp : Application
         Try(() => _projectHeader = _project.Settings);
         Try(() =>
         {
-            if (!File.Exists(_project.ScenePath(_sceneName)))
+            var revision = _files.Revision(_sceneName);
+            _history.FileMissing = revision is null;
+            var known = _changedOnDisk;
+            // Loading takes this back, and a file that cannot be read keeps it.
+            _changedOnDisk = revision != _revision;
+            if (revision is null)
             {
-                if (!_changedOnDisk) Report($"{_sceneName} was removed from disk.", error: true);
-                _changedOnDisk = true;
-                return;
+                if (!known) Report($"{_sceneName} was removed from disk. Save to write it again.", error: true);
             }
-            var changed = _project.GetRevision(_sceneName) != _revision;
-            if (changed && !_dirty) Load(_sceneName);
-            else if (changed && !_changedOnDisk) Report($"{_sceneName} changed on disk. Reload to use the external version.", error: true);
-            _changedOnDisk = changed;
-            CheckInactiveScenes();
+            else if (_changedOnDisk && !_dirty) _files.Follow(_sceneName, revision, () => Load(_sceneName));
+            else if (_changedOnDisk && !known) Report($"{_sceneName} changed on disk. Reload to use the external version.", error: true);
         });
+        CheckInactiveScenes();
     }
 
     private void ResetView()
     {
+        // The 3D view to go back to from the 2D mode belongs to the scene that was open.
+        _pose3D = null;
         SceneViewPose.Read(_editScene.MainCamera).Apply(_viewCamera);
         _viewPivot = _viewCamera.Position + _viewCamera.Forward * 6;
     }
 
-    private void StartPlay()
+    private void StartPlay() => StartPlay(null);
+
+    /// <param name="replay">A recording to replay, and from where it is shown.</param>
+    private void StartPlay((SessionRecording Recording, double At)? replay)
     {
         CommitTerrainStroke();
         ResetAnimationPreviews();
         StopAudioPreview();
         UpdateAutosave(force: true);
         var snapshots = CapturePlayScenes();
-        BeginJob(CompileForPlay, artifact => EnterPlay(artifact, snapshots), "Preparing scripts for Play…");
+        BeginJob(CompileForPlay, artifact => EnterPlay(artifact, snapshots, replay), "Preparing scripts for Play…");
     }
 
     private Dictionary<string, string> CapturePlayScenes()
@@ -600,7 +608,7 @@ internal sealed partial class EditorApp : Application
         return snapshots;
     }
 
-    private void EnterPlay(ScriptArtifact artifact, Dictionary<string, string> snapshots)
+    private void EnterPlay(ScriptArtifact artifact, Dictionary<string, string> snapshots, (SessionRecording Recording, double At)? replay = null)
     {
         var settings = _project.Settings;
         var actions = _project.ReadInputMap(settings);
@@ -628,7 +636,7 @@ internal sealed partial class EditorApp : Application
                 if (_showWind) ShowWind(scene);
                 Renderer.ResetScreenSpaceHistory();
             }, saves, settings.Layers, settings.Input, actions, window, settings.Audio,
-                settings.Quality?.Over(settings.Options ?? new(), web: false) ?? settings.Options, settings.Quality?.Tiers, localization: _project.ReadLocalization(settings, _previewLanguage));
+                settings.StartOptions(), settings.Quality?.Tiers, localization: _project.ReadLocalization(settings, _previewLanguage));
             _playWindow!.Begin(session.Window.Saved);
             _playProblems.Begin(session);
             return session;
@@ -637,7 +645,7 @@ internal sealed partial class EditorApp : Application
         ScenePlayer? session = null;
         try
         {
-            BeginPlaySession(new(settings.Name, saves, Create));
+            BeginPlaySession(new(settings.Name, saves, Create), replay);
             session = Create();
             if (Session.Tape is { } tape) session.Start(tape.Start);
             else session.Start(_sceneName, AdditiveSceneFiles().Select(file => file.Name));

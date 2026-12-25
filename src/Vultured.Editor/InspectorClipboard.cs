@@ -78,7 +78,7 @@ internal sealed partial class EditorApp
         JsonNode? value, bool mixed)
     {
         if (!BeginFieldMenu(start, width)) return;
-        DrawFieldClipboard(ValueClip.FieldKind(card.Type, field), value, ComponentEditing.FieldLabel(field.Name).ToLowerInvariant(), Write);
+        DrawFieldClipboard(ValueClip.FieldKind(card.Type, field), value, ComponentEditing.FieldInSentence(card.Type, field.Name), Write);
         if (mixed && ImGui.MenuItem($"Use the value of {nodes[0].Name}")) Write(value);
         DrawOverrideMenu(nodes, $"components/{card.Type.Section}/{field.Name}");
         ImGui.EndPopup();

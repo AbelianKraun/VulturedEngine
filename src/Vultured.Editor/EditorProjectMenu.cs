@@ -10,6 +10,8 @@ internal sealed partial class EditorApp
     private bool _showNewScene;
     private string _projectFormTitle = "";
     public Workspace? NextProject { get; private set; }
+    /// <summary>Whether <see cref="NextProject"/> was made just now, so a cancelled close says where it is.</summary>
+    private bool _createdProject;
 
     private void DrawEditMenu()
     {
@@ -64,14 +66,15 @@ internal sealed partial class EditorApp
             ImGui.Separator();
             if (EditorWidgets.BeginMenu("File"))
             {
-                if (ImGui.MenuItem("New project...", "", false, Editing)) ShowProjectForm(create: true);
-                if (ImGui.MenuItem("Open project...", "", false, Editing)) ShowProjectForm(create: false);
+                if (ImGui.MenuItem("New project…", "", false, Editing)) ShowProjectForm(create: true);
+                if (ImGui.MenuItem("Open project…", "", false, Editing)) ShowProjectForm(create: false);
                 if (ImGui.MenuItem("Save project as template…", "", false, Editing)) ShowTemplateDialog();
                 ImGui.Separator();
                 CommandMenuItem(EditorCommand.NewScene, "New scene…");
                 if (EditorWidgets.BeginMenu("Open scene", Editing))
                 {
-                    foreach (var scene in _project.ListScenes())
+                    if (ImGui.IsWindowAppearing()) Try(() => _scenes = _project.ListScenes());
+                    foreach (var scene in SceneNames().ToArray())
                         if (ImGui.MenuItem(scene, "", scene == _sceneName))
                             Try(() => GoToScene(scene));
                     ImGui.EndMenu();
@@ -108,11 +111,12 @@ internal sealed partial class EditorApp
         {
             if (_projectForm.Draw(380 * Scale, cancel: true) is { } project)
             {
-                NextProject = project;
+                (NextProject, _createdProject) = (project, _projectForm.Creates);
                 ImGui.CloseCurrentPopup();
                 CommitTransformDrag();
                 CommitTerrainStroke();
                 Try(SaveRig);
+                MarkMissingFiles();
                 if (UnsavedWork().Count > 0) _confirmClose = true;
                 else
                 {

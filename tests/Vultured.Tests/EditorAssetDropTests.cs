@@ -46,6 +46,29 @@ public sealed class EditorAssetDropTests : IDisposable
     }
 
     [Fact]
+    public void A_drop_lands_on_the_nearer_of_the_terrain_and_a_mesh()
+    {
+        var hill = new Heightfield([.. Enumerable.Repeat(5f, 17 * 17)], 17, 2, new(-16));
+        var scene = new Scene();
+        var crate = scene.Root.Add(new Node("Crate"));
+        crate.AddMeshRenderer(new Mesh(null, MeshData.Cube(), MeshUsage.Static));
+        crate.Transform.Position = new(3, 6, 0);
+        (Vector3 Point, Vector3 Normal, Node? Node)? Under(float x, float limit = 1000, params Node[] without) =>
+            SurfaceSnap.Find(scene, new Ray(new(x, 20, 0), -Vector3.UnitY), without.ToHashSet(), SceneQueries.MeshGeometry, hill, limit);
+
+        var ground = Under(0)!.Value;
+        Near(new Vector3(0, 5, 0), ground.Point);
+        Near(Vector3.UnitY, ground.Normal);
+        Assert.Null(ground.Node);
+        Near(new Vector3(3, 6.5f, 0), Under(3)!.Value.Point);
+        Assert.Same(crate, Under(3)!.Value.Node);
+        Near(new Vector3(3, 5, 0), Under(3, without: crate)!.Value.Point);
+        Assert.Null(Under(0, limit: 10));
+        crate.Transform.Position = new(3, 2, 0);
+        Assert.Null(Under(3)!.Value.Node);
+    }
+
+    [Fact]
     public void Hierarchy_rows_split_into_before_inside_and_after_and_the_root_only_takes_children()
     {
         Assert.Equal(HierarchyDropZone.Before, AssetDrop.Zone(101, 100, 120, canBeSibling: true));

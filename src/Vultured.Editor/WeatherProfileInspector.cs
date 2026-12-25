@@ -4,8 +4,6 @@ namespace Vultured.Editor;
 
 internal sealed partial class EditorApp
 {
-    private WeatherProfile? _weatherProfileDraft;
-
     /// <summary>Edits the draft of the selected weather profile. Nothing reaches the file before Save.</summary>
     private void DrawWeatherProfile(string key)
     {
@@ -17,12 +15,8 @@ internal sealed partial class EditorApp
                 if (EditorWidgets.SelectionRow(preset.ToString(), false)) profile = WeatherProfile.From(preset) with { Sounds = profile.Sounds };
             ImGui.EndCombo();
         }
-        if (EditorWidgets.BeginCombo("Cloud type", profile.Clouds.ToString()))
-        {
-            foreach (var type in Enum.GetValues<WeatherClouds>())
-                if (EditorWidgets.SelectionRow(type.ToString(), type == profile.Clouds)) profile = profile with { Clouds = type };
-            ImGui.EndCombo();
-        }
+        var clouds = profile.Clouds;
+        if (EnumCombo("Cloud type", ref clouds)) profile = profile with { Clouds = clouds };
         ImGui.SetItemTooltip("Scene keeps the one under Sky and clouds. The browser draws layered clouds for all of them.");
         Share("Cloud coverage", profile.CloudCoverage, value => profile with { CloudCoverage = value });
         Share("Cloud darkness", profile.CloudDarkness, value => profile with { CloudDarkness = value });
@@ -46,19 +40,11 @@ internal sealed partial class EditorApp
         profile = profile with { Sounds = DrawWeatherSounds(profile.Sounds) };
         _weatherProfileDraft = profile;
 
-        string? problem = null;
-        try { profile.Validate(); }
-        catch (ArgumentException error) { problem = error.Message; }
-        if (problem is not null) EditorWidgets.ErrorText(problem);
-        ImGui.BeginDisabled(problem is not null);
-        if (EditorWidgets.Action("Save weather profile", EditorTone.Primary)) Try(() =>
+        DrawSaveDraft("Save weather profile", key, _weatherProfile, static changed => changed.Validate(), () => _assets.ReadWeatherProfile(key), changed =>
         {
-            using (_project.Lock()) _assets.WriteWeatherProfile(key, profile, overwrite: true);
+            _assets.WriteWeatherProfile(key, changed, overwrite: true);
             _editScene.Weather?.Profiles.Reload();
-            RefreshAssetResources();
-            Report($"Saved {key}");
         });
-        ImGui.EndDisabled();
 
         void Share(string label, float value, Func<float, WeatherProfile> change) => Number(label, value, 0.005f, 0, 1, change);
 

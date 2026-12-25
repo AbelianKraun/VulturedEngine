@@ -31,9 +31,7 @@ internal sealed partial class EditorApp
             return false;
         }
         if (_selectedImages.Count == 0 && _selectedAsset is { } first && ProjectAssets.IsRasterImage(first)) _selectedImages.Add(first);
-        var files = _folderFiles[_assetFolder].Where(ProjectAssets.IsRasterImage).ToList();
-        if (io.KeyShift && _selectedAsset is { } from && files.IndexOf(from) is >= 0 and var a && files.IndexOf(asset) is >= 0 and var b)
-            _selectedImages.UnionWith(files[Math.Min(a, b)..(Math.Max(a, b) + 1)]);
+        if (io.KeyShift && AssetBrowserView.ImagesBetween(_assetEntries.Entries, _selectedAsset, asset) is { Length: > 0 } between) _selectedImages.UnionWith(between);
         else if (!_selectedImages.Add(asset)) _selectedImages.Remove(asset);
         return true;
     }
@@ -109,11 +107,11 @@ internal sealed partial class EditorApp
         var kind = AssetDrop.Kind(key);
         if (AssetDrop.Places(kind))
         {
-            PlaceDropPreview(key, ray);
+            PlaceDropPreview(key, ray, min, size);
             if (delivered) CommitDropPreview();
             return;
         }
-        if (kind == AssetDropKind.Texture && (View2D || _draggedImages.Length > 1 || _draggedRegions.Length > 0 || FirstHit(ray, _dropPreview?.Nodes ?? []) is null))
+        if (kind == AssetDropKind.Texture && (View2D || _draggedImages.Length > 1 || _draggedRegions.Length > 0 || FirstHit(ray, _dropPreview?.Nodes ?? [])?.Node is null))
         {
             PlaceSpritePreview(key, ray, min, size);
             if (delivered) CommitSpriteDrop();
@@ -121,7 +119,7 @@ internal sealed partial class EditorApp
         }
         CancelDropPreview();
         var hit = FirstHit(ray, new HashSet<Node>());
-        var target = hit is { } found && AuthoredOwner(found.Node) is { Parent: not null } owner ? owner : null;
+        var target = hit?.Node is { } found && AuthoredOwner(found) is { Parent: not null } owner ? owner : null;
         if (target?.MeshRenderer?.Mesh is not null && kind is AssetDropKind.Material or AssetDropKind.Texture
             || target is not null && kind is AssetDropKind.Script or AssetDropKind.Audio)
             DebugDraw.Box(WorldBounds([target]), Accent);
@@ -143,7 +141,7 @@ internal sealed partial class EditorApp
         }
     }
 
-    private void PlaceDropPreview(string key, Ray ray)
+    private void PlaceDropPreview(string key, Ray ray, Vector2 min, Vector2 size)
     {
         if (_dropPreview?.Key != key)
         {
@@ -161,8 +159,15 @@ internal sealed partial class EditorApp
             _dropPreview = new(key, node, before, new Aabb(bounds.Min - origin, bounds.Max - origin), Subtree(node).ToHashSet());
         }
         var preview = _dropPreview;
+        if (View2D)
+        {
+            var at = SceneView2D.Point(_viewCamera, ImGui.GetIO().MousePos - min, size);
+            at = _grid2D is not null ? SnapPoint(at) : SnapIncrements ? new(TransformSnapping.Increment(at.X, _preferences.SnapMove), TransformSnapping.Increment(at.Y, _preferences.SnapMove)) : at;
+            preview.Node.Transform.Position = new(at, preview.Node.Transform.Position.Z);
+            return;
+        }
         var position = FirstHit(ray, preview.Nodes) is { } hit
-            ? AssetDrop.OnSurface(hit.Point, Vector3.Dot(hit.Normal, ray.Direction) > 0 ? -hit.Normal : hit.Normal, preview.LocalBounds)
+            ? AssetDrop.OnSurface(hit.Point, hit.Normal, preview.LocalBounds)
             : AssetDrop.Ground(ray) is { } ground ? AssetDrop.OnSurface(ground, Vector3.UnitY, preview.LocalBounds)
             : ray.GetPoint(MathF.Max(1, Vector3.Distance(_viewCamera.Position, _viewPivot)));
         if (SnapIncrements) position = TransformSnapping.ToGrid(position, _preferences.SnapMove) with { Y = position.Y };
@@ -229,6 +234,12 @@ internal sealed partial class EditorApp
     {
         if (_dropPreview is not { } preview) return;
         _dropPreview = null;
+        if (EditingPrefab)
+        {
+            // The preview came last, so the prefab's own root is the first.
+            PrefabDocument.Adopt(_editScene, _editScene.Root.Children.First(node => !node.Transient).Id);
+            AddPreviewLight();
+        }
         _history.EndGesture();
         _history.Record($"Add {preview.Node.Name}", preview.Before, SceneEditState.Capture(_editScene));
         _selection.Replace(preview.Node.Id);

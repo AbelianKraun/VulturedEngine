@@ -13,13 +13,13 @@ internal sealed partial class EditorApp
         ImGui.SetNextWindowSize(new Vector2(280, 220) * Scale, ImGuiCond.FirstUseEver);
         if (EditorWidgets.BeginPanel(EditorDock.History, ref _historyOpen))
         {
-            ImGui.TextColored(Muted, $"{_history.Steps.Count}/{_history.StepLimit} steps   {_history.Bytes / 1024d:0.0} KiB");
+            EditorWidgets.ColoredText(Muted, $"{_history.Steps.Count}/{_history.StepLimit} steps   {_history.Bytes / 1024d:0.0} KiB");
             ImGui.Separator();
             var position = _history.Position;
             var target = position;
             var reveal = _shownHistory != (_history, position);
             _shownHistory = (_history, position);
-            ImGui.BeginDisabled(!Editing || _transformDrag is not null || _colliderEdit is not null || _collider2DEdit is not null);
+            ImGui.BeginDisabled(!Editing || _transformDrag is not null || _colliderEdit is not null || _collider2DEdit is not null || _outlineDrag is not null);
             if (EditorWidgets.SelectionRow(_history.Trimmed ? "Oldest retained state" : "Opened scene", position == 0)) target = 0;
             if (reveal && position == 0) ImGui.SetScrollHereY(0.5f);
             for (var index = 0; index < _history.Steps.Count; index++)

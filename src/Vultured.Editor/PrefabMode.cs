@@ -42,6 +42,7 @@ internal sealed partial class EditorApp
     private string? _leavingPrefab;
     private bool _framePrefab;
     private DateTime _prefabModeStamp;
+    private (DateTime Stamp, string? Open)? _prefabModeShown;
     private double _nextPrefabModeSync;
 
     private bool EditingPrefab => ProjectAssets.IsPrefab(_sceneName);
@@ -67,16 +68,23 @@ internal sealed partial class EditorApp
         else FinishLeavingPrefab(target);
     }
 
-    private string[] UnsavedPrefabs(string except)
+    /// <summary>The documents that stay open on the way back to <paramref name="target"/>: those it was entered from, and none when it is not in the trail.</summary>
+    internal static string[] TrailTo(IReadOnlyList<string> trail, string target) =>
+        trail.Contains(target, StringComparer.OrdinalIgnoreCase)
+            ? [.. trail.TakeWhile(name => !name.Equals(target, StringComparison.OrdinalIgnoreCase))] : [];
+
+    private string[] UnsavedPrefabs(string target)
     {
+        var kept = TrailTo(_prefabTrail, target);
         IEnumerable<string> open = _openScenes.Where(entry => entry.Value.Dirty).Select(entry => entry.Key);
         if (_dirty) open = open.Append(_sceneName);
-        return open.Where(name => ProjectAssets.IsPrefab(name) && !name.Equals(except, StringComparison.OrdinalIgnoreCase)).ToArray();
+        return open.Where(name => ProjectAssets.IsPrefab(name) && !name.Equals(target, StringComparison.OrdinalIgnoreCase)
+            && !kept.Contains(name, StringComparer.OrdinalIgnoreCase)).ToArray();
     }
 
     private void FinishLeavingPrefab(string target)
     {
-        var trail = _prefabTrail.TakeWhile(name => !name.Equals(target, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var trail = TrailTo(_prefabTrail, target);
         SwitchScene(target, additive: false);
         foreach (var name in _openScenes.Keys.Where(ProjectAssets.IsPrefab).Except(trail, StringComparer.OrdinalIgnoreCase).ToArray())
             _openScenes.Remove(name);
@@ -107,7 +115,10 @@ internal sealed partial class EditorApp
         _framePrefab = false;
         _viewCamera.ViewBasis = null;
         _viewCamera.LookAt(_viewCamera.Position + PreviewViewDirection);
-        FrameNodes([.. _editScene.Root.Children.Where(node => !node.Transient)]);
+        Node[] nodes = [.. _editScene.Root.Children.Where(node => !node.Transient)];
+        // Also in the 2D mode, which goes back to this view when it is turned off.
+        _viewPivot = SceneNavigation.Frame(_viewCamera, WorldBounds(nodes), _sceneViewSize);
+        if (View2D) FrameNodes(nodes);
     }
 
     /// <summary>The trail from the scene to the open prefab, over the scene view.</summary>
@@ -167,7 +178,7 @@ internal sealed partial class EditorApp
 
     private void LeavePrefab(string target, bool save)
     {
-        if (save) SaveDocuments(UnsavedPrefabs(target));
+        if (save) SaveDocuments(UnsavedPrefabs(target)).ThrowIfFailed();
         FinishLeavingPrefab(target);
     }
 
@@ -200,9 +211,17 @@ internal sealed partial class EditorApp
     private void WritePrefabMode()
     {
         var open = EditingPrefab ? _sceneName : null;
+        // The file is read again only when it or the open prefab changed.
+        if (_prefabModeShown == (_prefabModeStamp, open)) return;
+        _prefabModeShown = (_prefabModeStamp, open);
         if (PrefabModeState.Read(_project).Asset == open) return;
         try { new PrefabModeState(open).Write(_project); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            _prefabModeShown = null;
+            return;
+        }
         _prefabModeStamp = PrefabModeState.Stamp(_project);
+        _prefabModeShown = (_prefabModeStamp, open);
     }
 }

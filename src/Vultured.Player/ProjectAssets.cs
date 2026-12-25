@@ -97,7 +97,18 @@ internal sealed partial class ProjectAssets
         return settings;
     }
 
+    /// <summary>Checks the settings and the images, which it reads.</summary>
     internal void ValidateMaterial(SurfaceSettings settings)
+    {
+        ValidateValues(settings);
+        ValidateShaderParameters(null, settings.ShaderParameters);
+        if (settings.ToonRamp is { } ramp) ValidateImage(ramp, singleRow: true);
+        foreach (var key in new[] { settings.Albedo, settings.NormalMap, settings.MetallicRoughnessMap,
+                     settings.OcclusionMap, settings.EmissiveMap, settings.ClearCoatNormalMap, settings.HeightMap }.OfType<string>().Distinct())
+            ValidateImage(key);
+    }
+
+    internal static void ValidateValues(SurfaceSettings settings)
     {
         if (!Enum.IsDefined(settings.AlphaMode)) throw new ArgumentException("Unknown alpha mode.");
         Color(settings.BaseColor, "baseColor");
@@ -148,11 +159,6 @@ internal sealed partial class ProjectAssets
         Range(settings.HeightMidLevel, "heightMidLevel", 0, 1);
         Range(settings.MaxTessellationFactor, "maxTessellationFactor", 1, DisplacementSettings.HardwareMaxFactor);
         if (settings.Shader is { } shader && !IsShaderAsset(shader)) throw new ArgumentException($"A custom shader is an Assets path ending in {ShaderAsset.Extension}, not '{shader}'.");
-        ValidateShaderParameters(null, settings.ShaderParameters);
-        if (settings.ToonRamp is { } ramp) ValidateImage(ramp, singleRow: true);
-        foreach (var key in new[] { settings.Albedo, settings.NormalMap, settings.MetallicRoughnessMap,
-                     settings.OcclusionMap, settings.EmissiveMap, settings.ClearCoatNormalMap, settings.HeightMap }.OfType<string>().Distinct())
-            ValidateImage(key);
     }
 
     private static void Color(Vector4 color, string name)
@@ -211,6 +217,22 @@ internal sealed partial class ProjectAssets
     public void SetImportSettings(string key, AssetImportSettings settings)
     {
         if (!CanImport(key) || !File.Exists(TextureFile(key))) throw new FileNotFoundException($"Imported asset '{key}' was not found.");
+        ValidateImportSettings(key, settings);
+        // A replacement that went missing since is in the Problems list, and must not keep the other settings from being saved.
+        var remap = Metadata(key).Settings.Model?.MaterialRemap;
+        foreach (var (name, material) in settings.Model?.MaterialRemap ?? [])
+            if (remap?.GetValueOrDefault(name) != material) ReadMaterial(material);
+        lock (_metadataLock)
+        {
+            var meta = Metadata(key);
+            if (HasNativeAsset(key)) Cook(key, BuildAssetKind.Native, pending: settings);
+            Workspace.Write(CheckedPath(key + MetaExtension), JsonSerializer.Serialize(meta with { Settings = settings }, Workspace.Json));
+        }
+    }
+
+    /// <summary>Checks the settings against the type of <paramref name="key"/>, without reading any file.</summary>
+    internal static void ValidateImportSettings(string key, AssetImportSettings settings)
+    {
         if ((settings.Srgb is not null || settings.Lossless || settings.NormalMap) && !IsRasterImage(key) && !IsAtlas(key))
             throw new ArgumentException("Color space and encoding are raster settings.");
         if (settings.Sprites is { } sprites)
@@ -230,19 +252,9 @@ internal sealed partial class ProjectAssets
         {
             if (!IsModel(key)) throw new ArgumentException("Model settings are for glTF, GLB and OBJ files.");
             model.Validate();
-            // A replacement that went missing since is in the Problems list, and must not keep the other settings from being saved.
-            var saved = Metadata(key).Settings.Model?.MaterialRemap;
-            foreach (var (name, material) in model.MaterialRemap ?? [])
-                if (saved?.GetValueOrDefault(name) != material) ReadMaterial(material);
         }
         if (settings.WebMaxSize is { } size && (size is < 0 or > 16384 || !IsImage(key) && !IsModel(key)))
             throw new ArgumentException("The web size is an image or model setting from 0 (full size) to 16384 texels.");
-        lock (_metadataLock)
-        {
-            var meta = Metadata(key);
-            if (HasNativeAsset(key)) Cook(key, BuildAssetKind.Native, pending: settings);
-            Workspace.Write(CheckedPath(key + MetaExtension), JsonSerializer.Serialize(meta with { Settings = settings }, Workspace.Json));
-        }
     }
 
     /// <param name="model">How to import a model. Null takes <see cref="ModelImportSettings.ForNewFiles"/>.</param>
@@ -808,7 +820,14 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
         scene.ResolveAnimationModel = ReadImported;
         scene.ResolveAvatar = assets.ReadAvatar;
         scene.ResolveSpriteRig = _spriteRigs;
-        foreach (var node in SceneEditing.Traverse(scene.Root))
+        Bind(scene, [scene.Root]);
+        BindSkybox(scene);
+    }
+
+    /// <summary>Resolves what objects just added to a bound scene draw, those below them included.</summary>
+    public void Bind(Scene scene, IReadOnlyList<Node> added)
+    {
+        foreach (var node in added.SelectMany(SceneEditing.Traverse))
         {
             if (node.MeshRenderer is { } renderer) (renderer.Mesh, renderer.Material) = (MeshOf(node), MaterialOf(node));
             ApplyTexturePaint(node);
@@ -819,8 +838,7 @@ internal sealed class SceneGraphics(ProjectAssets assets, GraphicsDevice device,
             }
         }
         // Skinned Mesh Renderers sit below their Animator, so bind once every mesh is resolved.
-        foreach (var node in SceneEditing.Traverse(scene.Root)) BindAnimator(scene, node);
-        BindSkybox(scene);
+        foreach (var node in added.SelectMany(SceneEditing.Traverse)) BindAnimator(scene, node);
     }
 
     /// <summary>Resolves what nodes joining a running scene draw, leaving a mesh or material a script assigned.</summary>

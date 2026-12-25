@@ -24,6 +24,12 @@ internal sealed partial class EditorApp
         }
     }
 
+    /// <summary>Lets go of a preview that reached its end.</summary>
+    private void UpdateAudioPreview()
+    {
+        if (_audioPreview?.IsPlaying == false) StopAudioPreview();
+    }
+
     private void StopAudioPreview()
     {
         _audioPreview?.Dispose();

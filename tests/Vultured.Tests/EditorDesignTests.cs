@@ -19,7 +19,7 @@ public class EditorDesignTests
         Assert.NotNull(root);
         var editor = Path.Combine(root.FullName, "src", "Vultured.Editor");
         string[] widgetModules = ["EditorWidgets.cs", "EditorWidgets.Fields.cs", "EditorWidgets.Windows.cs"];
-        var rawControl = new Regex(@"\bImGui\s*\.\s*(?:CollapsingHeader|Button|SmallButton|Checkbox|Selectable|TreeNode(?:Ex)?|DragFloat[234]?|DragInt)\s*\(");
+        var rawControl = new Regex(@"\bImGui\s*\.\s*(?:CollapsingHeader|Button|SmallButton|Checkbox|Selectable|TreeNode(?:Ex)?|DragFloat[234]?|DragInt|Combo)\s*\(");
         var violations = Directory.EnumerateFiles(editor, "*.cs", SearchOption.AllDirectories)
             .Where(path => !Path.GetRelativePath(editor, path).Split(Path.DirectorySeparatorChar).Any(part => part is "bin" or "obj"))
             .Where(path => !widgetModules.Contains(Path.GetFileName(path)))

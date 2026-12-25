@@ -241,13 +241,11 @@ internal sealed partial class EditorApp
         ImGui.SameLine();
         EditorWidgets.Toggle($"Warnings {counts.Warnings}###problemWarnings", ref _problemWarnings);
         ImGui.SameLine();
-        if (EditorWidgets.Toolbar(EditorIcon.RotateCw, "Check again", enabled: _play is null && _scriptJob is null && _projectScan is null))
-            Try(() =>
-            {
-                ImportAssets();
-                _scanProject = true;
-                CheckScripts(force: true);
-            });
+        if (EditorWidgets.Toolbar(EditorIcon.RotateCw, "Check again", enabled: _play is null && _scriptJob is null && _projectScan is null && _assetImport is null))
+        {
+            _checkAssets = true;
+            CheckScripts(force: true);
+        }
         ImGui.SameLine();
         if (EditorWidgets.Toolbar(EditorIcon.Trash2, "Clear")) _problems.RemoveAll(_ => true);
         if (ImGui.GetContentRegionAvail().X >= 700 * Scale) ImGui.SameLine();

@@ -28,7 +28,7 @@ internal sealed record PlayChange(int Id, string Scene, Guid Node, string Path, 
         get
         {
             if (Spawned is not null) return "New object";
-            if (Node == Guid.Empty) return string.Join(", ", Path.Split('/').Select((part, index) => index == 0 ? ComponentEditing.FieldLabel(part) : ComponentEditing.FieldLabel(part).ToLowerInvariant()));
+            if (Node == Guid.Empty) return string.Join(", ", Path.Split('/').Select((part, index) => index == 0 ? ComponentEditing.FieldLabel(part) : ComponentEditing.InSentence(ComponentEditing.FieldLabel(part))));
             return Path.Split('/') is [var transform and ("position" or "scale"), var axis]
                 ? $"{ComponentEditing.FieldLabel(transform)} {axis.ToUpperInvariant()}"
                 : EditorApp.OverrideLabel(new(Node, Name, Path, PrefabOverrideKind.Changed, null, null, false));

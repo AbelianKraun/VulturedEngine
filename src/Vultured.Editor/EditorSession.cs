@@ -14,8 +14,6 @@ internal sealed partial class EditorApp : ISessionStage
     private PlayedGame? _playedGame;
     /// <summary>Records every Play from its start.</summary>
     private bool _recordPlay;
-    /// <summary>What the next Play replays, from its start and from where it is shown.</summary>
-    private (SessionRecording Recording, double At)? _nextReplay;
     /// <summary>The replay pauses here, for whoever wanted to see this moment.</summary>
     private double? _pauseAt;
 
@@ -64,14 +62,13 @@ internal sealed partial class EditorApp : ISessionStage
         (Math.Max(1, (int)MathF.Round(_gameTexture.Width / Canvas.Scale)), Math.Max(1, (int)MathF.Round(_gameTexture.Height / Canvas.Scale)));
 
     /// <summary>Before the game of Play exists.</summary>
-    private void BeginPlaySession(PlayedGame game)
+    private void BeginPlaySession(PlayedGame game, (SessionRecording Recording, double At)? replay)
     {
         _playedGame = game;
         Session.Stage = this;
         Session.Recorded += SessionRecorded;
-        if (_nextReplay is { } next)
+        if (replay is { } next)
         {
-            _nextReplay = null;
             Session.BeginReplay(next.Recording, next.At);
             _pauseAt = next.At > 0 ? next.At : null;
             _playClock = new PlayClock(next.Recording.Start.FixedStep);
@@ -154,8 +151,7 @@ internal sealed partial class EditorApp : ISessionStage
     {
         if (_play is null)
         {
-            _nextReplay = (recording, at);
-            RunCommand(EditorCommand.PlayStop);
+            StartPlay((recording, at));
             return;
         }
         Session.Replay(recording, at);

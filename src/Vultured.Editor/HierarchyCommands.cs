@@ -52,6 +52,8 @@ internal sealed partial class EditorApp
         _renameFocus = true;
     }
 
+    private const string NodeNameRule = "Use 1–120 printable characters.";
+
     private void DrawRenameField(Node node)
     {
         ImGui.SetNextItemWidth(-1);
@@ -62,11 +64,19 @@ internal sealed partial class EditorApp
         }
         var entered = EditorWidgets.InputText("##rename", ref _renameText, 481,
             ImGuiInputTextFlags.EnterReturnsTrue | ImGuiInputTextFlags.AutoSelectAll);
+        var valid = SceneEditing.IsValidName(_renameText);
+        if (!valid)
+        {
+            EditorWidgets.OutlineInvalid();
+            if (ImGui.IsItemHovered()) EditorWidgets.SetTooltip(NodeNameRule);
+        }
         if (ImGui.IsKeyPressed(ImGuiKey.Escape)) _renaming = null;
+        else if (entered && !valid) _renameFocus = true;
         else if (entered || ImGui.IsItemDeactivated())
         {
             _renaming = null;
-            if (_renameText.Trim() == node.Name) return;
+            if (!valid) Report($"{node.Name} keeps its name. {NodeNameRule}", error: true);
+            if (!valid || _renameText.Trim() == node.Name) return;
             Try(() => MutateNode($"Rename {node.Name}", node, () => SceneEditing.Update(_editScene, node.Id, name: _renameText)));
         }
     }
@@ -90,7 +100,8 @@ internal sealed partial class EditorApp
         Try(() =>
         {
             _clipboard = NodeClipboard.Copy(_editScene, targets);
-            ImGui.SetClipboardText(_clipboard);
+            // A scripted run leaves the clipboard of the person at the computer alone.
+            if (!_automated) ImGui.SetClipboardText(_clipboard);
             Report($"Copied {targets.Length} object(s)");
         });
     }
@@ -122,10 +133,15 @@ internal sealed partial class EditorApp
         if (_selection.Active is not { } id) return;
         var parent = SceneEditing.Find(_editScene, id);
         var children = SelectedSubtrees().Where(node => node != parent).ToArray();
-        if (children.Length == 0) return;
-        Try(() => Mutate(children.Length == 1 ? $"Parent {children[0].Name} to {parent.Name}" : $"Parent {children.Length} objects to {parent.Name}", () =>
+        Reparent(children, parent, children.Length == 1 ? $"Parent {children[0].Name} to {parent.Name}" : $"Parent {children.Length} objects to {parent.Name}");
+    }
+
+    private void Reparent(Node[] nodes, Node parent, string step)
+    {
+        if (nodes.Length == 0) return;
+        Try(() => Mutate(step, () =>
         {
-            foreach (var child in children) SceneEditing.Reparent(_editScene, child.Id, id);
+            foreach (var node in nodes) SceneEditing.Reparent(_editScene, node.Id, parent.Id);
         }));
     }
 
@@ -138,7 +154,7 @@ internal sealed partial class EditorApp
     /// <summary>Pastes a node copied in this or another editor, falling back to the last copy here when the system clipboard holds other text.</summary>
     private void Paste()
     {
-        if ((NodeClipboard.ReadGroup(SystemClipboard()) ?? NodeClipboard.ReadGroup(_clipboard)) is not { } copies)
+        if ((NodeClipboard.ReadGroup(_automated ? null : SystemClipboard()) ?? NodeClipboard.ReadGroup(_clipboard)) is not { } copies)
         {
             Report("The clipboard holds no copied node.");
             return;

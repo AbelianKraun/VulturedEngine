@@ -6,6 +6,11 @@ internal enum AssetType { All, Models, Materials, Prefabs, Presets, Textures, Au
 /// <summary>Where a filter looks: the open folder and its subfolders, or all of Assets/.</summary>
 internal enum AssetScope { Folder, Project }
 
+internal enum AssetEntryKind { Folder, Asset, Script }
+
+/// <summary>One row or tile of the asset browser. <paramref name="Path"/> is relative to Assets/, and that of a script to the project.</summary>
+internal readonly record struct AssetEntry(AssetEntryKind Kind, string Path);
+
 internal readonly record struct AssetBrowserLayout(float Width)
 {
     public bool InlineZoom => Width >= 520;
@@ -68,6 +73,14 @@ internal readonly record struct AssetBrowserView(int Zoom, string Keyword, Asset
         if (Scope == AssetScope.Folder && folder.Length > 0 && parent != folder &&
             !parent.StartsWith(folder + "/", StringComparison.Ordinal)) return false;
         return (Type == AssetType.All || TypeOf(key) == Type) && TextFilter.Matches(key, Keyword);
+    }
+
+    /// <summary>The images from <paramref name="from"/> to <paramref name="to"/> in the order of <paramref name="shown"/>, or none when one is not shown.</summary>
+    public static string[] ImagesBetween(IReadOnlyList<AssetEntry> shown, string? from, string to)
+    {
+        var images = shown.Where(entry => entry.Kind == AssetEntryKind.Asset && ProjectAssets.IsRasterImage(entry.Path)).Select(entry => entry.Path).ToList();
+        var (start, end) = (from is null ? -1 : images.IndexOf(from), images.IndexOf(to));
+        return start < 0 || end < 0 ? [] : [.. images[Math.Min(start, end)..(Math.Max(start, end) + 1)]];
     }
 
     public static AssetType TypeOf(string key)

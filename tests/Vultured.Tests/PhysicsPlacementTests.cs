@@ -271,4 +271,11 @@ public sealed class PhysicsPlacementTests : IDisposable
         Assert.Equal(ground - 4.5f, Find(over).Transform.Position.Y, 0.05f);
         Assert.Equal(ground + 4, Find(lost).Transform.Position.Y, 0.001f);
     }
+
+    [Fact]
+    public void The_drop_status_never_counts_past_its_own_total()
+    {
+        Assert.Equal("2.5 / 6 s", EditorApp.DropTime(2.5f, 6));
+        Assert.Equal("12.0 s", EditorApp.DropTime(12, 6));
+    }
 }

@@ -9,6 +9,8 @@ internal sealed partial class EditorApp
     private uint _textDraftId;
     private string _textDraft = "";
     private AnimationMarker[]? _eventDraft;
+    private JsonObject? _animatorJson;
+    private AnimatorSettings _animatorSettings = new();
     private AnimationClip? _eventDraftClip;
 
     /// <summary>The Animator fields that need the model's clips and bones. False leaves the field to the general code.</summary>
@@ -29,7 +31,9 @@ internal sealed partial class EditorApp
             return true;
         }
         if (name is not ("blendSpace" or "parameters" or "blendSpaces" or "layers" or "rootBone" or "constraints")) return false;
-        var animator = settings.Deserialize<AnimatorSettings>(Workspace.Json)!;
+        // The card gives another object when the settings changed.
+        if (!ReferenceEquals(_animatorJson, settings)) (_animatorJson, _animatorSettings) = (settings, settings.Deserialize<AnimatorSettings>(Workspace.Json)!);
+        var animator = _animatorSettings;
         var instance = MatchesPreviewModel(node, settings) ? _graphics.InstanceFor(node) : null;
         string[] clips = instance is null ? [] : [.. instance.Clips.Where((clip, index) => !instance.IsShared(index) && clip != ModelInstance.Removed).Select(clip => clip.Name).Distinct(), .. SharedClips(animator.Asset, instance.Data)];
         var bones = instance?.Bones.Where(bone => bone.Length > 0).Distinct().ToArray() ?? [];

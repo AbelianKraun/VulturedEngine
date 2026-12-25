@@ -18,18 +18,20 @@ internal sealed partial class EditorApp
 
     private static float OnRigFrame(float time) => ImGui.GetIO().KeyCtrl ? time : MathF.Round(MathF.Round(time / RigFrame) * RigFrame, 4);
 
-    /// <summary>Keys tracks of a bone as the canvas shows it now.</summary>
-    private void KeyRigBone(string bone, params RigTrack[] tracks)
+    /// <summary>Keys bones as the canvas shows them now, in the tracks given or in all that a pose needs. The first key starts a clip, in the same undo step.</summary>
+    private void KeyRigBones(string[] bones, params RigTrack[] tracks)
     {
-        if (_rigClip is not { } clip)
-        {
-            clip = RigEditing.FreeName("Clip", []);
-            EditRig(rig => RigEditing.AddClip(rig, clip));
-            _rigClip = clip;
-        }
-        var values = RigEditing.Values(RigEditing.Pose(_rig!, clip, _rigTime, _rigMoved), RigEditing.BoneIndex(_rig!, bone));
-        EditRig(rig => RigEditing.KeyBone(rig, clip, _rigTime, bone, values, tracks));
-        _rigMoved.Remove(bone);
+        var clip = _rigClip ?? "Clip";
+        EditRig(rig => RigEditing.KeyPose(_rigClip is null ? RigEditing.AddClip(rig, clip) : rig, clip, _rigTime, _rigMoved, bones, tracks));
+        if (_rig!.FindClip(clip) is null) return;
+        _rigClip = clip;
+        foreach (var bone in bones) SettleRigBone(clip, bone);
+    }
+
+    /// <summary>Lets the clip show a bone again once it holds the loose values. Until then they stay for the next key.</summary>
+    private void SettleRigBone(string clip, string bone)
+    {
+        if (_rigMoved.TryGetValue(bone, out var values) && RigEditing.Shows(_rig!, clip, _rigTime, bone, values)) _rigMoved.Remove(bone);
     }
 
     private void ShowRigTime(float time)
@@ -70,8 +72,7 @@ internal sealed partial class EditorApp
         if (_rigMoved.Count > 0)
         {
             ImGui.SameLine();
-            if (EditorWidgets.Action("Key the pose", EditorTone.Primary) && Editing)
-                foreach (var bone in _rigMoved.Keys.ToArray()) KeyRigBone(bone, RigTrack.Rotation, RigTrack.Position);
+            if (EditorWidgets.Action("Key the pose", EditorTone.Primary) && Editing) KeyRigBones([.. _rigMoved.Keys]);
         }
         clip = _rigClip is { } now ? _rig!.FindClip(now) : null;
         if (clip is null)
@@ -81,7 +82,7 @@ internal sealed partial class EditorApp
         }
         ImGui.SameLine();
         ImGui.AlignTextToFramePadding();
-        ImGui.TextColored(Muted, FormattableString.Invariant($"{_rigTime:0.000} / {clip.Length:0.###} s"));
+        EditorWidgets.ColoredText(Muted, FormattableString.Invariant($"{_rigTime:0.000} / {clip.Length:0.###} s"));
         DrawRigSheet(clip);
     }
 
@@ -120,7 +121,8 @@ internal sealed partial class EditorApp
             {
                 if (!_rigKeys.Contains(key) && !io.KeyCtrl) _rigKeys.Clear();
                 if (!_rigKeys.Add(key) && io.KeyCtrl) _rigKeys.Remove(key);
-                _rigKeyDrag = new(_rig!, [.. _rigKeys], time, key.Time, perPixel);
+                // Ctrl+click may have let go of the last one.
+                if (_rigKeys.Count > 0) _rigKeyDrag = new(_rig!, [.. _rigKeys], time, key.Time, perPixel);
             }
             else if (io.MousePos.X >= left)
             {
@@ -147,8 +149,8 @@ internal sealed partial class EditorApp
             else _rig = drag.Before;
             if (!ImGui.IsItemActive())
             {
-                if (ReferenceEquals(_rig, drag.Before)) ShowRigTime(drag.Grabbed);
-                else
+                if (!away) ShowRigTime(drag.Grabbed);
+                else if (!ReferenceEquals(_rig, drag.Before))
                 {
                     KeepRigUndo(drag.Before);
                     (_rigUnsaved, _rigField) = (true, null);
@@ -256,17 +258,20 @@ internal sealed partial class EditorApp
         if (EditorWidgets.DragFloat("Rotation (°)", ref angle, 0.5f)) Set(values with { Angle = angle }, RigTrack.Rotation);
         if (EditorWidgets.DragFloat2("Position", ref position, 0.005f)) Set(values with { Position = position }, RigTrack.Position);
         if (EditorWidgets.DragFloat2("Scale", ref scale, 0.01f)) Set(values with { Scale = scale }, RigTrack.Scale);
-        if (EditorWidgets.Action("Key rotation")) KeyRigBone(bone, RigTrack.Rotation);
+        if (EditorWidgets.Action("Key rotation")) KeyRigBones([bone], RigTrack.Rotation);
         ImGui.SameLine();
-        if (EditorWidgets.Action("Key all")) KeyRigBone(bone, RigTrack.Rotation, RigTrack.Position, RigTrack.Scale);
+        if (EditorWidgets.Action("Key all")) KeyRigBones([bone], RigTrack.Rotation, RigTrack.Position, RigTrack.Scale);
         if (_rig!.FindClip(clip)?.Bones.FirstOrDefault(each => each.Bone == bone) is not { } track) return;
         var ease = track.Ease;
         if (EnumCombo("Between keys", ref ease)) EditRig(rig => RigEditing.SetClip(rig, clip, each => each with { Bones = [.. each.Bones.Select(own => own.Bone == bone ? own with { Ease = ease } : own)] }));
 
         void Set(BoneValues changed, RigTrack key)
         {
-            if (_rigAutoKey) EditRig(rig => RigEditing.KeyBone(rig, clip, _rigTime, bone, changed, key), "key " + key);
-            else _rigMoved[bone] = changed;
+            // Loose values cover the clip, so they follow the field also while it keys.
+            if (!_rigAutoKey || _rigMoved.ContainsKey(bone)) _rigMoved[bone] = changed;
+            if (!_rigAutoKey) return;
+            EditRig(rig => RigEditing.KeyBone(rig, clip, _rigTime, bone, changed, key), "key " + key);
+            SettleRigBone(clip, bone);
         }
     }
 

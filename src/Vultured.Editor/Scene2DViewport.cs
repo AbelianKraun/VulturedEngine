@@ -45,16 +45,12 @@ internal sealed partial class EditorApp
         if (_transformDrag is null)
         {
             var scene = _editScene;
-            var selected = _selection.Active is { } id ? SceneEditing.Traverse(scene.Root).FirstOrDefault(node => node.Id == id) : null;
+            var selected = ActiveNode;
             _pixelsPerUnit = _sceneViewState.PixelsPerUnit ?? SceneView2D.PixelsPerUnit(scene);
             _tiles2D = SceneView2D.Tiles(scene, selected);
             _grid2D = SceneView2D.Grid(scene, selected, _sceneViewState.Snap2D, _pixelsPerUnit);
         }
-        if (_pose3D is null || !SceneView2D.Shows(_viewCamera))
-        {
-            _pose3D ??= (SceneViewPose.Read(_viewCamera), _viewPivot);
-            EnterView2D(size);
-        }
+        if (_pose3D is null || !SceneView2D.Shows(_viewCamera)) EnterView2D(size);
         else if (_size2D != size && _size2D.Y > 0) _viewCamera.OrthographicSize *= size.Y / _size2D.Y;
         _size2D = size;
         if (!_moving2D) SceneView2D.Align(_viewCamera, size);
@@ -63,6 +59,7 @@ internal sealed partial class EditorApp
 
     private void EnterView2D(Vector2 size)
     {
+        _pose3D ??= (SceneViewPose.Read(_viewCamera), _viewPivot);
         _viewPivot = SceneView2D.Enter(_viewCamera, _viewPivot);
         SceneView2D.SetZoom(_viewCamera, size, SceneView2D.Fit(SceneView2D.Zoom(_viewCamera, size.Y, _pixelsPerUnit)), _pixelsPerUnit);
     }
@@ -217,7 +214,7 @@ internal sealed partial class EditorApp
                 state = state with { LockedLayers = SceneViewState.With(state.LockedLayers, layer, !locked) };
             ImGui.SameLine();
             ImGui.AlignTextToFramePadding();
-            if (hidden) ImGui.TextDisabled(layer);
+            if (hidden) EditorWidgets.DisabledText(layer);
             else ImGui.TextUnformatted(layer);
             ImGui.PopID();
         }

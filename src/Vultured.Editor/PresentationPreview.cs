@@ -3,6 +3,7 @@ namespace Vultured.Editor;
 internal sealed partial class EditorApp
 {
     private readonly Dictionary<Node, (WorldTextSettings Settings, int Texts, WorldText Text)> _textPreview = [];
+    private readonly SceneNodeList _textNodes = new(node => node.Components?.WorldText is not null);
     private Scene? _textPreviewScene;
 
     private void UpdatePresentationPreview()
@@ -16,8 +17,7 @@ internal sealed partial class EditorApp
             _textPreviewScene = _editScene;
         }
 
-        var authored = SceneEditing.Traverse(_editScene.Root)
-            .Where(node => node.Components?.WorldText is not null).ToHashSet();
+        var authored = _textNodes.Of(_editScene, SceneVersion);
         foreach (var node in _textPreview.Keys.Where(node => !authored.Contains(node)).ToArray())
         {
             _editScene.WorldTexts.Remove(_textPreview[node].Text);

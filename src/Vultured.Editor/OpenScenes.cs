@@ -13,6 +13,8 @@ internal sealed partial class EditorApp
     private readonly HashSet<string> _additiveScenes = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<(Node Root, Scene Source)> _overlays = [];
 
+    private readonly SceneFiles _files;
+
     private bool HasUnsavedScenes => _dirty || _openScenes.Values.Any(document => document.Dirty);
 
     /// <summary>What closing the editor would lose, as sentences for the dialog that asks. The rig saves itself, so it counts only when that failed.</summary>
@@ -22,6 +24,9 @@ internal sealed partial class EditorApp
         if (HasUnsavedScenes) unsaved.Add("Open scenes or prefabs have unsaved changes.");
         if (SlicerDirty) unsaved.Add($"The regions of {_slicerKey} in the Sprite slicer are not applied.");
         if (_rigUnsaved) unsaved.Add($"The sprite rig {_rigKey} could not be saved.");
+        foreach (var (ragdoll, _) in UnsavedRagdolls()) unsaved.Add($"The changes of {ragdoll} are not saved.");
+        unsaved.AddRange(UnsavedWindowFiles());
+        if (ProjectDraftUnsaved || LayerDraftUnsaved) unsaved.Add("The Project page has changes that are not saved.");
         return unsaved;
     }
 
@@ -33,8 +38,13 @@ internal sealed partial class EditorApp
         CommitTerrainStroke();
         // The scene that stays open in memory keeps its objects where they were.
         FinishDrop(keep: false);
-        var document = _openScenes.TryGetValue(name, out var saved) ? saved : ReadDocument(name);
-        if (!document.Dirty && _project.GetRevision(name) != document.Revision) document = ReadDocument(name);
+        if (_openScenes.TryGetValue(name, out var document))
+        {
+            var revision = _files.Revision(name);
+            document.History.FileMissing = revision is null;
+            if (!document.Dirty && revision != document.Revision) document = ReadDocument(name);
+        }
+        else document = ReadDocument(name);
         _project.LoadBakes(document.Scene);
         _graphics.Bind(document.Scene);
         _graphics.ApplyTerrain(document.Scene);
@@ -92,6 +102,8 @@ internal sealed partial class EditorApp
         .Order(StringComparer.OrdinalIgnoreCase)
         .Select(name => new SceneFile(name, _openScenes[name].Scene, _openScenes[name].Revision));
 
+    private long _overlayChanges;
+
     private void ClearOverlays()
     {
         foreach (var (overlay, _) in _overlays)
@@ -100,7 +112,14 @@ internal sealed partial class EditorApp
             _graphics.ReleasePaint(overlay);
         }
         _overlays.Clear();
+        _overlayChanges++;
     }
+
+    /// <summary>
+    /// Changes whenever nodes or components of the scene do, the scenes shown beside it included. Null while they change
+    /// without an edit: in Play, and while an asset is dragged over the scene.
+    /// </summary>
+    private long? SceneVersion => _play is null && _dropPreview is null ? _history.Version + _overlayChanges : null;
 
     private void RefreshOverlays()
     {
@@ -123,6 +142,7 @@ internal sealed partial class EditorApp
         }
         ClearOverlays();
         foreach (var (group, source) in overlays) _overlays.Add((_editScene.Root.Add(group), source));
+        _overlayChanges++;
     }
 
     private void CheckInactiveScenes()
@@ -130,37 +150,49 @@ internal sealed partial class EditorApp
         var refresh = false;
         foreach (var (name, document) in _openScenes.ToArray())
         {
-            if (document.Dirty) continue;
-            if (!File.Exists(_project.ScenePath(name)))
+            Try(() =>
             {
-                _openScenes.Remove(name);
-                refresh |= _additiveScenes.Remove(name);
-                continue;
-            }
-            if (_project.GetRevision(name) == document.Revision) continue;
-            _openScenes[name] = ReadDocument(name);
-            refresh |= _additiveScenes.Contains(name);
+                var revision = _files.Revision(name);
+                if (revision is null && !document.History.FileMissing) Report($"{name} was removed from disk. Save all scenes to write it again.", error: true);
+                document.History.FileMissing = revision is null;
+                if (document.Dirty || revision == document.Revision) return;
+                _files.Follow(name, revision!, () => _openScenes[name] = ReadDocument(name));
+                refresh |= _additiveScenes.Contains(name);
+            });
         }
-        if (refresh) RefreshOverlays();
+        if (refresh) Try(RefreshOverlays);
     }
 
-    private void SaveAllScenes() => SaveDocuments([.. _openScenes.Keys, _sceneName]);
-
-    private void SaveDocuments(IReadOnlyCollection<string> names)
+    /// <summary>Looks which open scenes lost their file since the last look, as during Play.</summary>
+    private void MarkMissingFiles()
     {
-        if (names.Contains(_sceneName)) Save();
-        foreach (var name in names)
-        {
-            if (!_openScenes.TryGetValue(name, out var document) || !document.Dirty) continue;
-            var revision = _project.Save(name, document.Scene, document.Revision);
-            document.History.MarkSaved(document.Scene);
-            _openScenes[name] = document with { Revision = revision };
-        }
+        _history.FileMissing = !_files.Exists(_sceneName);
+        foreach (var (name, document) in _openScenes) document.History.FileMissing = !_files.Exists(name);
     }
+
+    private void SaveAllScenes() => Report(SaveDocuments([_sceneName, .. _openScenes.Keys]).ThrowIfFailed().Summary);
+
+    private SaveReport SaveDocuments(IEnumerable<string> names) => SaveReport.Of(names, SaveDocument);
+
+    /// <summary>False when the document has no changes.</summary>
+    private bool SaveDocument(string name)
+    {
+        if (name.Equals(_sceneName, StringComparison.OrdinalIgnoreCase)) return SaveOpenScene();
+        var document = _openScenes[name];
+        document.History.FileMissing = !_files.Exists(name);
+        if (!document.Dirty) return false;
+        var revision = _project.Save(name, document.Scene, document.Revision);
+        document.History.MarkSaved(document.Scene);
+        _openScenes[name] = document with { Revision = revision };
+        return true;
+    }
+
+    /// <summary>The scenes on disk and the open ones whose file is gone.</summary>
+    private IEnumerable<string> SceneNames() => _scenes.Union(_openScenes.Keys.Append(_sceneName).Where(name => !ProjectAssets.IsPrefab(name)), StringComparer.OrdinalIgnoreCase);
 
     private void DrawOpenScenes()
     {
-        foreach (var scene in _scenes)
+        foreach (var scene in SceneNames().ToArray())
         {
             var active = scene == _sceneName;
             var opened = _openScenes.TryGetValue(scene, out var document);
@@ -186,7 +218,7 @@ internal sealed partial class EditorApp
                         if (!_additiveScenes.Remove(scene)) _additiveScenes.Add(scene);
                         RefreshOverlays();
                     });
-                if (ImGui.MenuItem("Close scene", "", false, opened && !modified))
+                if (ImGui.MenuItem("Close scene", "", false, opened && !document!.History.HasEdits))
                     Try(() =>
                     {
                         _openScenes.Remove(scene);

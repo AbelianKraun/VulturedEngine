@@ -55,7 +55,6 @@ internal sealed partial class EditorApp
     private TransformTool _transformTool = TransformTool.Move;
     private bool _localAxes;
     private bool _snapTransforms;
-    private readonly List<SceneHit> _rayHits = [];
 
     /// <summary>Increment snapping: always on from the Snap popup, or while Ctrl is held without Shift (Ctrl+Shift snaps to surfaces).</summary>
     private bool SnapIncrements => _snapTransforms || ImGui.GetIO() is { KeyCtrl: true, KeyShift: false };
@@ -481,8 +480,7 @@ internal sealed partial class EditorApp
     {
         if (ImGui.GetIO() is not { KeyCtrl: true, KeyShift: true }) return false;
         if (FirstHit(ray, drag.Moving) is not { } hit) return true;
-        var normal = Vector3.Dot(hit.Normal, ray.Direction) > 0 ? -hit.Normal : hit.Normal;
-        var (offset, rotation) = TransformSnapping.OnSurface(drag.Pivot, drag.Up, hit.Point, normal, _preferences.SnapAlignToNormal);
+        var (offset, rotation) = TransformSnapping.OnSurface(drag.Pivot, drag.Up, hit.Point, hit.Normal, _preferences.SnapAlignToNormal);
         drag.Gesture.Place(offset, rotation);
         return true;
     }
@@ -491,21 +489,21 @@ internal sealed partial class EditorApp
     private Vector3 VertexTarget(TransformDrag drag, Ray ray, Vector2 mouse, Vector2 size)
     {
         if (FirstHit(ray, drag.Moving) is { } hit)
-            return hit.Node.MeshRenderer?.Mesh?.Source is { } data
+            return hit.Node?.MeshRenderer?.Mesh?.Source is { } data
                 ? TransformSnapping.NearestVertex([new SnapMesh(hit.Node, hit.Node.WorldMatrix, data)], _viewCamera, size, mouse) ?? hit.Point
                 : hit.Point;
         var plane = new Plane(_viewCamera.Forward, -Vector3.Dot(_viewCamera.Forward, drag.Start));
         return ray.Intersects(plane, out var t) ? ray.GetPoint(t) : drag.Current;
     }
 
-    /// <summary>The nearest hit under the cursor on a node outside <paramref name="excluded"/>.</summary>
-    private SceneHit? FirstHit(Ray ray, IReadOnlySet<Node> excluded)
+    /// <summary>The nearest surface under the cursor, its normal towards the camera: a node outside <paramref name="excluded"/>, or the terrain, which is no node.</summary>
+    private (Vector3 Point, Vector3 Normal, Node? Node)? FirstHit(Ray ray, IReadOnlySet<Node> excluded)
     {
         var limit = (_viewCamera.Far - _viewCamera.Near) / MathF.Max(1e-4f, Vector3.Dot(ray.Direction, _viewCamera.Forward));
-        _editScene.RaycastAll(ray, _rayHits, limit);
-        foreach (var hit in _rayHits)
-            if (!excluded.Contains(hit.Node)) return hit;
-        return null;
+        var terrain = _editScene.Landscape is null ? null : Renderer.Terrain?.Heightfield;
+        // From below the ground every ray would meet it right at the camera.
+        if (terrain?.Raycast(ray.Origin, ray.Direction, limit, out var distance) == true && distance == 0) terrain = null;
+        return SurfaceSnap.Find(_editScene, ray, excluded, SceneQueries.MeshGeometry, terrain, limit);
     }
 
     private void CommitTransformDrag()

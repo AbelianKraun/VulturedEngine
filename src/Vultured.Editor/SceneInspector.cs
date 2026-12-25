@@ -96,9 +96,13 @@ internal sealed partial class EditorApp
         }
     }
 
+    /// <summary>The settings in the file that the draft of the Project page began with.</summary>
+    private ProjectDraft? _projectBasis;
+    private ProjectSettings? _followedHeader;
+
     private void DrawProjectInspector()
     {
-        if (_windowDraft is null) LoadProjectDraft();
+        FollowProjectSettings();
         var (width, height, samples, vsync) = _windowDraft!;
         EditorWidgets.InputText("Project name", ref _projectName, 128);
         EditorWidgets.InputText("Project version", ref _projectVersion, 64);
@@ -142,19 +146,11 @@ internal sealed partial class EditorApp
         DrawLocalizationSettings();
         if (EditorWidgets.Action("Save project settings")) Try(() =>
         {
-            _optionsDraft.Validate();
-            _qualityDraft.Validate();
-            _localizationDraft.Validate();
-            _projectHeader = _project.UpdateProject(_projectName.Trim(), _projectVersion.Trim(), _projectStartup, _windowDraft, ParseBindings(_projectInput));
-            _projectHeader = _project.SetInputMap(_projectInputMap);
-            // The options name one of the tiers.
-            _projectHeader = _project.UpdateQuality(_ => _qualityDraft);
-            _projectHeader = _project.UpdateOptions(_ => _optionsDraft);
-            _projectHeader = _project.UpdateLocalization(_ => _localizationDraft);
+            SaveProjectDraft();
             Report("Saved project settings");
         });
         ImGui.SameLine();
-        if (EditorWidgets.Action("Reload settings")) Try(() => { LoadProjectDraft(); _layerDraft = null; _projectLayers = null; _projectMixer = null; });
+        if (EditorWidgets.Action("Reload settings")) Try(() => { LoadProjectDraft(); _layerDraft = null; _projectMixer = null; });
         DrawProjectLayers();
         EditorWidgets.Section(EditorIcon.GitBranch, EditorDock.SourceControl);
         if (EditorWidgets.CheckProperty("Show source control panel", ref _sourceControlOpen)) SaveEditorSettings();
@@ -162,28 +158,51 @@ internal sealed partial class EditorApp
 
     private void LoadProjectDraft()
     {
-        var settings = _project.Settings;
-        _windowDraft = settings.Window ?? new();
-        _optionsDraft = settings.Options ?? new();
-        _qualityDraft = settings.Quality ?? new();
-        _localizationDraft = settings.Localization ?? new();
-        _projectName = settings.Name;
-        _projectVersion = settings.ReleaseVersion;
-        _projectStartup = settings.StartupScene;
-        _projectInputMap = settings.InputMap;
-        _projectInput = string.Join('\n', (settings.Input ?? []).Select(binding => $"{binding.Key}={binding.Value}"));
+        _projectHeader = _project.Settings;
+        ShowProjectDraft(_projectBasis = ProjectDraft.From(_projectHeader));
     }
 
-    private static Dictionary<string, Key> ParseBindings(string text)
+    private void ShowProjectDraft(ProjectDraft draft)
     {
-        var bindings = new Dictionary<string, Key>(StringComparer.Ordinal);
-        foreach (var line in text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            var pair = line.Split('=', 2, StringSplitOptions.TrimEntries);
-            if (pair.Length != 2 || !Enum.TryParse<Key>(pair[1], ignoreCase: true, out var key) || !bindings.TryAdd(pair[0], key))
-                throw new ArgumentException($"Invalid or duplicate binding '{line}'. Use Action=Key.");
-        }
-        return bindings;
+        _windowDraft = draft.Window;
+        _optionsDraft = draft.Options;
+        _qualityDraft = draft.Quality;
+        _localizationDraft = draft.Localization;
+        _projectName = draft.Name;
+        _projectVersion = draft.Version;
+        _projectStartup = draft.Startup;
+        _projectInputMap = draft.InputMap;
+        _projectInput = draft.Bindings;
+    }
+
+    private ProjectDraft CurrentProjectDraft() => new(_projectName.Trim(), _projectVersion.Trim(), _projectStartup, _windowDraft!, _projectInput,
+        _projectInputMap, _optionsDraft, _qualityDraft, _localizationDraft);
+
+    private bool ProjectDraftUnsaved => _projectBasis is { } basis && !DraftMerge.Same(basis, CurrentProjectDraft());
+
+    /// <summary>Takes in what another program or another panel saved in the project settings. What is edited here stays.</summary>
+    private void FollowProjectSettings()
+    {
+        if (_projectBasis is null) LoadProjectDraft();
+        if (ReferenceEquals(_followedHeader, _projectHeader)) return;
+        _followedHeader = _projectHeader;
+        var file = ProjectDraft.From(_projectHeader);
+        if (DraftMerge.Same(_projectBasis, file)) return;
+        ShowProjectDraft(DraftMerge.Onto(_projectBasis!, CurrentProjectDraft(), file));
+        _projectBasis = file;
+    }
+
+    /// <summary>Saves what is edited on the Project page, its layers included, for the dialog that closes the editor.</summary>
+    private void SaveProjectPage()
+    {
+        if (ProjectDraftUnsaved) SaveProjectDraft();
+        if (LayerDraftUnsaved) SaveLayerDraft();
+    }
+
+    private void SaveProjectDraft()
+    {
+        _projectHeader = _project.UpdateProject(_projectBasis!, CurrentProjectDraft());
+        ShowProjectDraft(_projectBasis = ProjectDraft.From(_projectHeader));
     }
 
     private void DrawEnvironment()

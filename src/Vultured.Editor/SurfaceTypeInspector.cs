@@ -5,8 +5,6 @@ namespace Vultured.Editor;
 
 internal sealed partial class EditorApp
 {
-    private SurfaceType? _surfaceTypeDraft;
-
     /// <summary>Edits the draft of the selected surface type. Nothing reaches the file before Save.</summary>
     private void DrawSurfaceType(string key)
     {
@@ -38,18 +36,7 @@ internal sealed partial class EditorApp
         type = type with { ImpactDecal = DrawSurfaceDecal("Impact decal", type.ImpactDecal), Marks = DrawSurfaceSoftness(type.Marks) };
         _surfaceTypeDraft = type;
 
-        string? problem = null;
-        try { type.Validate(); }
-        catch (ArgumentException error) { problem = error.Message; }
-        if (problem is not null) EditorWidgets.ErrorText(problem);
-        ImGui.BeginDisabled(problem is not null);
-        if (EditorWidgets.Action("Save surface type", EditorTone.Primary)) Try(() =>
-        {
-            using (_project.Lock()) _assets.WriteSurfaceType(key, type, overwrite: true);
-            RefreshAssetResources();
-            Report($"Saved {key}");
-        });
-        ImGui.EndDisabled();
+        DrawSaveDraft("Save surface type", key, _surfaceType, static changed => changed.Validate(), () => _assets.ReadSurfaceType(key), changed => _assets.WriteSurfaceType(key, changed, overwrite: true));
     }
 
     /// <summary>The surface type a collider, tile or terrain layer names. It keeps showing a name that a script registers.</summary>
@@ -165,7 +152,7 @@ internal sealed partial class EditorApp
             : ProjectAssets.IsSurfaceType(surface) ? Path.GetFileName(surface)[..^SurfaceType.Extension.Length] : surface;
 
         // Dragging one field is one step of undo.
-        void Set(SurfaceEffectSettings changed) => Try(() => MutateSettings("Change surface effects", () => _editScene.SurfaceEffects = changed, mergeUndo: ImGui.IsAnyItemActive()));
+        void Set(SurfaceEffectSettings changed) => Try(() => MutateSettings("Change surface effects", () => _editScene.SurfaceEffects = changed, mergeUndo: EditorWidgets.ContinuesEdit()));
 
         void Number(string label, float value, Func<float, SurfaceEffectSettings> change) =>
             DragEdit(label, EditorWidgets.DragFloat(label, ref value, 0.02f, 0, 1000), () => _editScene.SurfaceEffects = change(value));

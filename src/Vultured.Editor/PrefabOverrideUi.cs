@@ -179,9 +179,9 @@ internal sealed partial class EditorApp
             [PrefabTree.Order] => "Order of children",
             ["prefab"] => "Prefab link",
             ["components", var section, ..] when Array.Find(ComponentEditing.Types, type => type.Section == section) is { } type =>
-                parts.Length == 2 ? type.Label : $"{type.Label}, {ComponentEditing.FieldLabel(type, parts[2]).ToLowerInvariant()}",
+                parts.Length == 2 ? type.Label : $"{type.Label}, {ComponentEditing.InSentence(ComponentEditing.FieldLabel(type, parts[2]))}",
             ["behaviours", var type] => type,
-            ["behaviourFields", var type, var field] => $"{type}, {ComponentEditing.FieldLabel(field).ToLowerInvariant()}",
+            ["behaviourFields", var type, var field] => $"{type}, {ComponentEditing.InSentence(ComponentEditing.FieldLabel(field))}",
             _ => ComponentEditing.FieldLabel(parts[^1]),
         };
         return item.Kind == PrefabOverrideKind.Changed ? name : $"{item.Kind} {name}";
@@ -191,5 +191,5 @@ internal sealed partial class EditorApp
     private static Guid? PrefabNode(PrefabLink link, Guid id) =>
         link.Ids.Where(pair => pair.Value == id).Select(pair => (Guid?)pair.Key).FirstOrDefault();
 
-    private static HashSet<Guid> MembersOf(PrefabLink link) => PrefabMembers.GetValue(link, item => [.. item.Ids.Values]);
+    internal static HashSet<Guid> MembersOf(PrefabLink link) => PrefabMembers.GetValue(link, item => [.. item.Ids.Values]);
 }

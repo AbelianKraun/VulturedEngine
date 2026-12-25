@@ -267,19 +267,6 @@ internal sealed partial class Workspace(string path)
         SaveSettings(Settings with { Build = build });
     }
 
-    public ProjectSettings UpdateProject(string name, string version, string startup, ProjectWindow window, Dictionary<string, Key>? input)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        CheckVersion(version);
-        CheckWindow(window);
-        ValidateInput(input);
-        using var locked = Lock();
-        Load(startup);
-        var settings = Settings with { Name = name, ProjectVersion = version, StartupScene = startup, Window = window, Input = input };
-        SaveSettings(settings);
-        return settings;
-    }
-
     private void SaveSettings(ProjectSettings settings) => Write(ProjectFile, JsonSerializer.Serialize(settings, Json));
 
     private static void ValidateInput(Dictionary<string, Key>? input)

@@ -19,11 +19,13 @@ internal sealed partial class EditorApp
     private sealed record RigDrag(RigGrab Grab, string? Bone, Vector2 From, SpriteRigAsset Before)
     {
         public bool Moved { get; set; }
+        /// <summary>The loose values that the bone had before the drag. Null when the clip placed it.</summary>
+        public BoneValues? Loose { get; init; }
         /// <summary>The last dab of the brush, in seconds.</summary>
         public double Dabbed { get; set; }
     }
 
-    private bool _rigOpen, _rigFocused, _rigUnsaved, _rigPlaying, _rigKeep = true, _rigAdd, _rigAutoKey = true;
+    private bool _rigOpen, _rigFocused, _focusRig, _rigUnsaved, _rigPlaying, _rigKeep = true, _rigAdd, _rigAutoKey = true;
     private string? _rigKey, _rigBone, _rigPart, _rigSprite, _rigClip, _rigField, _rigWarned;
     private SpriteRigAsset? _rig;
     private readonly List<SpriteRigAsset> _rigUndo = [], _rigRedo = [];
@@ -47,9 +49,12 @@ internal sealed partial class EditorApp
 
     private TilePalette RigImage => field ??= Own(new TilePalette(Device, Ui));
 
+    /// <summary>The image of the open rig, or null while it has none: <see cref="RigImage"/> then still holds that of another.</summary>
+    private TilePalette? RigPicture => _rig?.Texture is { Length: > 0 } ? RigImage : null;
+
     private void OpenRig(string? key)
     {
-        _rigOpen = true;
+        _rigOpen = _focusRig = true;
         if (key is null || key == _rigKey) return;
         if (_rigUnsaved) SaveRig();
         var rig = _assets.ReadSpriteRig(key);
@@ -61,7 +66,6 @@ internal sealed partial class EditorApp
         _rigMoved.Clear();
         _rigBinding.Clear();
         _rigKeys.Clear();
-        ImGui.SetWindowFocus(RigWindow);
     }
 
     private void SaveRig()
@@ -125,6 +129,7 @@ internal sealed partial class EditorApp
         (_rig, _rigUnsaved, _rigField) = (from[^1], true, null);
         from.RemoveAt(from.Count - 1);
         _rigMoved.Clear();
+        _rigKeys.Clear();
         _rigVertex = -1;
     }
 
@@ -164,6 +169,8 @@ internal sealed partial class EditorApp
         if (!_rigOpen) return;
         ImGui.SetNextWindowSize(new Vector2(1080, 680) * Scale, ImGuiCond.FirstUseEver);
         ImGui.SetNextWindowPos(ImGui.GetIO().DisplaySize * .5f, ImGuiCond.FirstUseEver, new(.5f));
+        if (_focusRig) ImGui.SetNextWindowFocus();
+        _focusRig = false;
         var visible = EditorWidgets.BeginPanel(RigWindow, ref _rigOpen, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse, minimumWidth: 520);
         try
         {
@@ -231,7 +238,7 @@ internal sealed partial class EditorApp
         }
         ImGui.SameLine();
         ImGui.AlignTextToFramePadding();
-        ImGui.TextColored(Muted, $"{_rigMode}   {_rig.Bones.Length} bones, {_rig.Parts.Length} parts{(_rigUnsaved ? " *" : "")}");
+        EditorWidgets.ColoredText(Muted, $"{_rigMode}   {_rig.Bones.Length} bones, {_rig.Parts.Length} parts{(_rigUnsaved ? " *" : "")}");
     }
 
     // ---- Canvas ------------------------------------------------------------------------------------------------
@@ -420,7 +427,7 @@ internal sealed partial class EditorApp
                 _rigDrag = new(RigGrab.New, _rigBone, at, rig);
                 return;
             case RigMode.Mesh:
-                if (SelectedRigMesh(shown) is not { } mesh || RigEditing.SpriteOf(rig, _rigPart!, ShownSprite(rig)).Mesh is null) break;
+                if (SelectedRigMesh(shown) is not { } mesh || SelectedMesh() is null) break;
                 var corners = Corners(shown!, mesh, static point => point);
                 var near = Enumerable.Range(0, corners.Length).MinBy(vertex => Vector2.DistanceSquared(corners[vertex], at));
                 if (Vector2.Distance(corners[near], at) <= 8 * Scale / _rigZoom) (_rigVertex, _rigDrag) = (near, new(RigGrab.Vertex, null, at, rig));
@@ -436,7 +443,7 @@ internal sealed partial class EditorApp
         if (bone is not null)
         {
             _rigBone = bone;
-            if (_rigMode != RigMode.Weights) _rigDrag = new(grab, bone, at, rig);
+            if (_rigMode != RigMode.Weights) _rigDrag = new(grab, bone, at, rig) { Loose = _rigMoved.TryGetValue(bone, out var loose) ? loose : null };
             return;
         }
         var part = shown?.Pick(new Ray(new(at, 10), -Vector3.UnitZ), 100) ?? -1;
@@ -460,7 +467,9 @@ internal sealed partial class EditorApp
         if (ImGui.IsKeyPressed(ImGuiKey.Escape, repeat: false))
         {
             (_rig, _rigDrag) = (drag.Before, null);
-            _rigMoved.Clear();
+            if (_rigMode != RigMode.Animate || drag.Bone is not { } held) return;
+            if (drag.Loose is { } loose) _rigMoved[held] = loose;
+            else _rigMoved.Remove(held);
             return;
         }
         if (drag.Moved) Try(() => MoveRig(drag, shown, at, moved));
@@ -468,7 +477,7 @@ internal sealed partial class EditorApp
         _rigDrag = null;
         if (_rigMode == RigMode.Animate)
         {
-            if (drag.Moved && _rigAutoKey && drag.Bone is { } posed) KeyRigBone(posed, drag.Grab == RigGrab.Head ? [RigTrack.Position] : [RigTrack.Rotation]);
+            if (drag.Moved && _rigAutoKey && drag.Bone is { } posed) KeyRigBones([posed], drag.Grab == RigGrab.Head ? RigTrack.Position : RigTrack.Rotation);
             return;
         }
         if (ReferenceEquals(_rig, drag.Before)) return;
@@ -488,7 +497,7 @@ internal sealed partial class EditorApp
                 _rigBone = name;
                 break;
             case RigGrab.Part:
-                _rig = RigEditing.SetSprite(before, drag.Bone!, ShownSprite(before), sprite =>
+                _rig = RigEditing.SetSprite(before, drag.Bone!, ShownSprite(before)!, sprite =>
                 {
                     var above = before.RestPose()[RigEditing.BoneIndex(before, before.FindPart(drag.Bone!)!.Bone)];
                     return Matrix3x2.Invert(above, out var inverse) ? sprite with { Position = sprite.Position + Vector2.TransformNormal(moved, inverse) } : sprite;
@@ -514,10 +523,10 @@ internal sealed partial class EditorApp
         }
     }
 
-    /// <summary>The sprite of the selected part that the canvas shows and the tools change.</summary>
-    private string ShownSprite(SpriteRigAsset rig) => _rigSprite ?? rig.FindPart(_rigPart!)?.Sprite ?? "";
+    /// <summary>The sprite of the selected part that the canvas shows and the tools change. Null when the part shows nothing at rest and none was chosen.</summary>
+    private string? ShownSprite(SpriteRigAsset rig) => _rigSprite ?? rig.FindPart(_rigPart!)?.Sprite;
 
-    private RigMesh2D? SelectedMesh() => _rig is { } rig && _rigPart is { } part && rig.FindPart(part) is not null ? RigEditing.SpriteOf(rig, part, ShownSprite(rig)).Mesh : null;
+    private RigMesh2D? SelectedMesh() => _rig is { } rig && _rigPart is { } part && ShownSprite(rig) is { } sprite && rig.FindPart(part) is not null ? RigEditing.SpriteOf(rig, part, sprite).Mesh : null;
 
     private void ChangeRigMesh(Func<RigMesh2D, RigMesh2D> change, Action? then = null)
     {
@@ -643,7 +652,7 @@ internal sealed partial class EditorApp
     private void DrawRigPartSettings()
     {
         EditorWidgets.Section(EditorIcon.Layers, _rigPart ?? "Part");
-        if (RigImage.Sheet is { } sheet)
+        if (RigPicture?.Sheet is { } sheet)
         {
             string? region = null;
             if (NameCombo("Add a part of", "Choose a region", ref region, sheet.Regions.Select(each => each.Name)) && region is not null)
@@ -653,7 +662,7 @@ internal sealed partial class EditorApp
                 (_rigPart, _rigSprite) = (added, null);
             }
         }
-        else if (RigImage.Texture is not null && EditorWidgets.Action("Add the whole image"))
+        else if (RigPicture?.Texture is not null && EditorWidgets.Action("Add the whole image"))
         {
             var added = RigEditing.FreeName("Body", _rig!.Parts.Select(part => part.Name));
             EditRig(rig => RigEditing.AddPart(rig, added, _rigBone ?? rig.Bones[0].Name, null, Vector2.Zero, 0));
@@ -696,30 +705,31 @@ internal sealed partial class EditorApp
         }
     }
 
-    private string[] SpritesOf(RigPart2D part) => [.. part.Sprites.Select(sprite => sprite.Key).Union(RigImage.Sheet?.Regions.Select(region => region.Name) ?? [])];
+    private string[] SpritesOf(RigPart2D part) => [.. part.Sprites.Select(sprite => sprite.Key).Union(RigPicture?.Sheet?.Regions.Select(region => region.Name) ?? [])];
 
     /// <summary>Which sprite of the part to place, mesh and weigh: the one at rest, or another it can swap to.</summary>
     private void DrawRigSpriteChoice(string part)
     {
-        if (_rig!.FindPart(part) is not { Sprites.Length: > 1 } found) return;
+        if (_rig!.FindPart(part) is not { Sprites.Length: > 0 } found || found is { Sprites.Length: 1, Sprite: not null }) return;
         var sprite = _rigSprite;
-        if (NameCombo("Edit image", "The one at rest", ref sprite, found.Sprites.Select(each => each.Key))) (_rigSprite, _rigVertex) = (sprite, -1);
+        if (NameCombo("Edit image", found.Sprite is null ? "None" : "The one at rest", ref sprite, found.Sprites.Select(each => each.Key))) (_rigSprite, _rigVertex) = (sprite, -1);
     }
 
-    private bool RigPartChosen()
+    /// <summary>Whether there is an image to work on, after offering those of the part. Says what is missing otherwise.</summary>
+    private bool RigImageChosen()
     {
-        if (_rigPart is not null) return true;
-        EditorWidgets.EmptyState("Choose a part: click it, or pick it below.");
+        if (_rigPart is { } part) DrawRigSpriteChoice(part);
+        if (_rigPart is not null && ShownSprite(_rig!) is not null) return true;
+        EditorWidgets.EmptyState(_rigPart is null ? "Choose a part: click it, or pick it below." : "This part shows nothing at rest. Choose the image to edit.");
         return false;
     }
 
     private void DrawRigMeshSettings()
     {
         EditorWidgets.Section(EditorIcon.VectorSquare, "Mesh");
-        if (!RigPartChosen()) return;
-        DrawRigSpriteChoice(_rigPart!);
+        if (!RigImageChosen()) return;
         var mesh = SelectedMesh();
-        ImGui.TextWrapped(mesh is null ? "No mesh: the image is stiff on its bone." : $"{mesh.Vertices.Length} vertices, {mesh.Triangles.Length / 3} triangles, {mesh.Weights.Length} bones");
+        EditorWidgets.WrappedText(mesh is null ? "No mesh: the image is stiff on its bone." : $"{mesh.Vertices.Length} vertices, {mesh.Triangles.Length / 3} triangles, {mesh.Weights.Length} bones");
         var (spacing, padding, falloff) = _rigMesh;
         if (EditorWidgets.DragFloat("Spacing (px)", ref spacing, 0.2f, 2, 256)) _rigMesh.Spacing = Math.Clamp(spacing, 2, 256);
         if (EditorWidgets.DragInt("Padding (px)", ref padding, 0.1f, 0, 32)) _rigMesh.Padding = Math.Clamp(padding, 0, 32);
@@ -761,20 +771,20 @@ internal sealed partial class EditorApp
     private void DrawRigWeightSettings()
     {
         EditorWidgets.Section(EditorIcon.Paintbrush, "Weights");
-        if (!RigPartChosen()) return;
-        DrawRigSpriteChoice(_rigPart!);
+        if (!RigImageChosen()) return;
         if (SelectedMesh() is not { } mesh)
         {
             EditorWidgets.EmptyState("This image has no mesh. Generate one in Mesh.");
             return;
         }
-        ImGui.TextWrapped(_rigBone is null ? "Choose the bone to paint: pick it below, or Ctrl+click it." : $"Painting {_rigBone}, which moves {mesh.Weights.FirstOrDefault(own => own.Bone == _rigBone)?.Values.Count(value => value > 0) ?? 0} vertices.");
+        EditorWidgets.WrappedText(_rigBone is null ? "Choose the bone to paint: pick it below, or Ctrl+click it." : $"Painting {_rigBone}, which moves {mesh.Weights.FirstOrDefault(own => own.Bone == _rigBone)?.Values.Count(value => value > 0) ?? 0} vertices.");
         EnumCombo("Brush", ref _rigBrush.Kind);
         if (EditorWidgets.DragFloat("Radius (px)", ref _rigBrush.Radius, 0.25f, 1, 1000)) _rigBrush.Radius = MathF.Max(1, _rigBrush.Radius);
         if (EditorWidgets.SliderFloat("Strength", ref _rigBrush.Strength, 0, 1)) _rigBrush.Strength = Math.Clamp(_rigBrush.Strength, 0, 1);
         DrawRigBinding(_rigMesh.Falloff);
         if (EditorWidgets.Action("Automatic weights"))
-            EditRig(rig => rig.AutoWeights(_rigPart!, RigImage.Sheet, RigImage.Size, [.. _rigBinding], _rigMesh.Falloff, ShownSprite(rig)));
+            EditRig(rig => RigPicture is { } picture ? rig.AutoWeights(_rigPart!, picture.Sheet, picture.Size, [.. _rigBinding], _rigMesh.Falloff, ShownSprite(rig))
+                : throw new InvalidOperationException("Choose the image of the rig first."));
         var bones = string.Join("\n", mesh.Weights.Select(own => $"{own.Bone}: {own.Values.Sum() / mesh.Vertices.Length:P0}"));
         if (bones.Length > 0) ImGui.TextUnformatted(bones);
         ImGui.TextWrapped("The canvas shows the pose of Animate, to see the weights at work.");

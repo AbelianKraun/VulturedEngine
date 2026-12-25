@@ -193,11 +193,13 @@ internal sealed partial class EditorApp
         // A field one object hides shows when another uses it.
         var others = new Lazy<JsonObject[]>(() => _mixedFields.Count == 0 ? []
             : [.. nodes.Skip(1).Select(each => current.Get(each)).OfType<object>().Distinct().Select(current.Serialize)]);
+        var (unedited, wrote) = (card.Unedited, false);
         foreach (var field in enabledFirst)
         {
             if (!ShowsField(node, current, field.Name, settings)
                 && !others.Value.Any(other => ShowsField(node, current, field.Name, other))) continue;
-            var before = settings[field.Name]?.DeepClone();
+            // A field edited in this frame may have changed the ones after it.
+            var before = wrote ? settings[field.Name]?.DeepClone() : unedited[field.Name];
             var mixed = _mixedFields.Contains(field.Name);
             var start = ImGui.GetCursorScreenPos();
             var width = ImGui.GetContentRegionAvail().X;
@@ -219,7 +221,11 @@ internal sealed partial class EditorApp
                 EditorWidgets.OutlineInvalid();
                 EditorWidgets.ErrorText(rejected.Message);
             }
-            if (!JsonNode.DeepEquals(before, settings[field.Name])) EditComponentField(nodes, card, field.Name, settings[field.Name]);
+            if (!JsonNode.DeepEquals(before, settings[field.Name]))
+            {
+                EditComponentField(nodes, card, field.Name, settings[field.Name]);
+                wrote = true;
+            }
             else if (useActive) EditComponentField(nodes, card, field.Name, before, whole: true);
         }
         _mixedFields = new HashSet<string>();
@@ -239,7 +245,7 @@ internal sealed partial class EditorApp
         {
             if (EditorWidgets.Action("Preview audio"))
                 Try(() => PlayAudioPreview(clip, settings["gain"]!.GetValue<float>(), settings["pitch"]!.GetValue<float>()));
-            if (_audioPreview is not null)
+            if (_audioPreviewKey == clip)
             {
                 ImGui.SameLine();
                 if (EditorWidgets.Action("Stop preview")) StopAudioPreview();
@@ -635,7 +641,7 @@ internal sealed partial class EditorApp
         }
         else if (type == typeof(int))
         {
-            var value = current!.GetValue<int>();
+            var value = current?.GetValue<int>() ?? 0;
             if (EditorWidgets.DragInt(label, ref value, 1)) settings[name] = value;
         }
         else if (type == typeof(int?))
@@ -663,7 +669,7 @@ internal sealed partial class EditorApp
         }
         else if (type == typeof(bool))
         {
-            var value = current!.GetValue<bool>();
+            var value = current?.GetValue<bool>() ?? false;
             if (EditorWidgets.CheckProperty(label, ref value)) settings[name] = value;
         }
         else if (field.IsColor && type == typeof(Vector3))
@@ -686,7 +692,7 @@ internal sealed partial class EditorApp
             var value = current.Deserialize<Vector3?>(Workspace.Json);
             var custom = value is not null;
             var plain = label.Split(" (")[0];
-            if (EditorWidgets.CheckProperty($"Override {char.ToLowerInvariant(plain[0])}{plain[1..]}", ref custom))
+            if (EditorWidgets.CheckProperty($"Override {ComponentEditing.InSentence(plain)}", ref custom))
                 settings[name] = custom ? JsonSerializer.SerializeToNode(name == "inertiaTensor" ? Vector3.One : Vector3.Zero, Workspace.Json) : null;
             else if (value is { } vector && EditorWidgets.DragFloat3(label, ref vector, 0.025f))
                 settings[name] = JsonSerializer.SerializeToNode(vector, Workspace.Json);
@@ -730,11 +736,7 @@ internal sealed partial class EditorApp
             if (component.Name == "material" && name == "shader") DrawShaderPicker(label, settings);
             else if (component.Name == "meshRenderer")
             {
-                string[] choices = name == "mesh"
-                    ? [.. SceneEditing.Primitives.Skip(1).Select(primitive => $"builtin:{primitive}")]
-                    : ["builtin:Default", "builtin:Ground", .. _assetFiles.Where(ProjectAssets.IsMaterial).Select(file => MaterialAssets.Prefix + file)];
-                var candidates = value is null || choices.Contains(value) ? choices : [value, .. choices];
-                if (PickAsset(label, "None", ref value, candidates)) settings[name] = value;
+                if (PickAsset(label, "None", ref value, RendererChoices(name == "mesh", value))) settings[name] = value;
             }
             else if (name is "clip" or "asset" or "module")
             {
@@ -742,7 +744,7 @@ internal sealed partial class EditorApp
             }
             else if (name == "profile")
             {
-                if (PickAsset(label, "None", ref value, [.. LightProfile.BuiltInKeys, .. _assetFiles.Where(ProjectAssets.IsLightProfile)])) settings[name] = value;
+                if (PickAsset(label, "None", ref value, LightProfile.BuiltInKeys.Concat(_assetFiles.Where(ProjectAssets.IsLightProfile)))) settings[name] = value;
                 if (value is not { Length: > 0 }) return;
                 var preview = Preview(value);
                 preview.Draw(96 * Scale);
@@ -762,7 +764,7 @@ internal sealed partial class EditorApp
             }
             else if (name is "bodyA" or "bodyB")
             {
-                var choice = SceneEditing.Traverse(_editScene.Root).FirstOrDefault(node => node.Id.ToString() == value)?.Name;
+                var choice = _nodeLookup.Find(_editScene.Root, value)?.Name;
                 if (!EditorWidgets.BeginCombo(label, choice ?? (name == "bodyA" ? "Owner or world" : "World"))) return;
                 if (EditorWidgets.SelectionRow("Default", value is null)) settings[name] = null;
                 foreach (var body in SceneEditing.Traverse(_editScene.Root).Where(node => node.Components?.Body is not null))
@@ -771,12 +773,11 @@ internal sealed partial class EditorApp
             }
             else if (name is "waterNode" or "monitorNode")
             {
-                var candidates = SceneEditing.Traverse(_editScene.Root).Where(other => name == "waterNode"
-                    ? other.Components?.Water is not null : other.MeshRenderer?.Mesh is not null).ToArray();
-                var choice = candidates.FirstOrDefault(other => other.Id.ToString() == value)?.Name;
+                bool Offered(Node other) => name == "waterNode" ? other.Components?.Water is not null : other.MeshRenderer?.Mesh is not null;
+                var choice = _nodeLookup.Find(_editScene.Root, value) is { } chosen && Offered(chosen) ? chosen.Name : null;
                 if (!EditorWidgets.BeginCombo(label, choice ?? (name == "waterNode" ? "Water under this node" : "None"))) return;
                 if (EditorWidgets.SelectionRow(name == "waterNode" ? "Water under this node" : "None", value is null)) settings[name] = null;
-                foreach (var other in candidates)
+                foreach (var other in SceneEditing.Traverse(_editScene.Root).Where(Offered))
                     if (EditorWidgets.SelectionRow($"{other.Name}##{other.Id}", value == other.Id.ToString())) settings[name] = other.Id.ToString();
                 ImGui.EndCombo();
             }
@@ -784,7 +785,7 @@ internal sealed partial class EditorApp
             {
                 var path = name == "pathNode";
                 var fallback = path || name == "startNode" ? "This node" : "Local offset";
-                var target = value is null ? null : ElectricArcState.ResolveNode(_editScene.Root, value);
+                var target = _nodeLookup.Find(_editScene.Root, value) ?? (value is null ? null : ElectricArcState.ResolveNode(_editScene.Root, value));
                 if (!EditorWidgets.BeginCombo(label, target?.Name ?? (value is null ? fallback : $"Missing: {value}"))) return;
                 if (EditorWidgets.SelectionRow(fallback, value is null)) settings[name] = null;
                 foreach (var candidate in SceneEditing.Traverse(_editScene.Root))
@@ -797,16 +798,17 @@ internal sealed partial class EditorApp
             {
                 var path = name == "pathNode";
                 var fallback = path ? "Between two points" : "None";
-                var nodes = SceneEditing.Traverse(_editScene.Root).Where(other => other != node && other != _editScene.Root && (!path || other.Components?.Path is not null)).ToArray();
-                if (!EditorWidgets.BeginCombo(label, value is null ? fallback : nodes.FirstOrDefault(other => other.Id.ToString() == value)?.Name ?? "Missing node")) return;
+                bool Offered(Node other) => other != node && other != _editScene.Root && (!path || other.Components?.Path is not null);
+                var chosen = _nodeLookup.Find(_editScene.Root, value);
+                if (!EditorWidgets.BeginCombo(label, value is null ? fallback : chosen is not null && Offered(chosen) ? chosen.Name : "Missing node")) return;
                 if (EditorWidgets.SelectionRow(fallback, value is null)) settings[name] = null;
-                foreach (var other in nodes)
+                foreach (var other in SceneEditing.Traverse(_editScene.Root).Where(Offered))
                     if (EditorWidgets.SelectionRow($"{other.Name}##{other.Id}", value == other.Id.ToString())) settings[name] = other.Id.ToString();
                 ImGui.EndCombo();
             }
             else if (name == "pathNode")
             {
-                var target = SceneEditing.Traverse(_editScene.Root).FirstOrDefault(node => node.Id.ToString() == value)?.Name;
+                var target = _nodeLookup.Find(_editScene.Root, value)?.Name;
                 if (!EditorWidgets.BeginCombo(label, target ?? "Choose a spline")) return;
                 foreach (var path in SceneEditing.Traverse(_editScene.Root).Where(node => node.Components?.Path is not null))
                     if (EditorWidgets.SelectionRow($"{path.Name}##{path.Id}", value == path.Id.ToString())) settings[name] = path.Id.ToString();
@@ -814,7 +816,7 @@ internal sealed partial class EditorApp
             }
             else if (name is "targetNode" or "subjectNode" or "actorNode")
             {
-                var target = SceneEditing.Traverse(_editScene.Root).FirstOrDefault(other => other.Id.ToString() == value);
+                var target = _nodeLookup.Find(_editScene.Root, value);
                 if (!EditorWidgets.BeginCombo(label, target?.Name ?? (value is null ? "None" : $"Missing: {value}"))) return;
                 if (EditorWidgets.SelectionRow("None", value is null)) settings[name] = null;
                 foreach (var candidate in SceneEditing.Traverse(_editScene.Root).Where(other => other != node && other.Parent is not null))
@@ -839,6 +841,17 @@ internal sealed partial class EditorApp
             }
             else if (AssetCombo(label, component.Name == "photoMode" ? "None" : "Default", ref value, hdr: false)) settings[name] = value;
         }
+    }
+
+    private readonly NodeLookup _nodeLookup = new();
+
+    /// <summary>What a Mesh renderer can name, listed only while its picker is open. A current value that is not in the list comes first.</summary>
+    private IEnumerable<string> RendererChoices(bool mesh, string? current)
+    {
+        var choices = mesh ? SceneEditing.Primitives.Skip(1).Select(primitive => $"builtin:{primitive}")
+            : new[] { "builtin:Default", "builtin:Ground" }.Concat(_assetFiles.Where(ProjectAssets.IsMaterial).Select(file => MaterialAssets.Prefix + file));
+        if (current is not null && !choices.Contains(current)) yield return current;
+        foreach (var choice in choices) yield return choice;
     }
 
     /// <summary>Colors are edited with a picker; HDR keeps emissive and light colors above 1 instead of clamping them.</summary>

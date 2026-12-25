@@ -34,14 +34,17 @@ internal sealed partial class EditorApp
     private string? _renamingScript;
     private string _scriptRename = "";
     private string? _deletingScript;
-    private AssetImportSettings? _importDraft;
     private Guid? _selectedAssetGuid;
     private string _reimportSource = "";
-    private JsonObject? _materialDraft;
+    /// <summary>Counts the readings of the file lists, and the entries of the browser made from the last one.</summary>
+    private int _assetListVersion;
+    private (int Version, AssetBrowserView View, string Folder, AssetEntry[] Entries) _assetEntries = (-1, default, "", []);
 
     private void RefreshAssetBrowser()
     {
         _assetFiles = _assets.ListFiles();
+        _assetListVersion++;
+        _selectedImages.IntersectWith(_assetFiles);
         _presets = ComponentPresets.List(_assets);
         _folderFiles = _assetFiles.ToLookup(ParentFolder);
         _assetFolders = Directory.EnumerateDirectories(_project.Assets, "*", ProjectAssets.Recursive)
@@ -57,6 +60,7 @@ internal sealed partial class EditorApp
     private void RefreshScriptFiles()
     {
         _scriptFiles = _sources.List();
+        _assetListVersion++;
         _folderScripts = _scriptFiles.ToLookup(script => ParentFolder(InAssets(script)));
         if (_selectedScript is { } script && !_scriptFiles.Contains(script)) _selectedScript = null;
     }
@@ -69,6 +73,7 @@ internal sealed partial class EditorApp
     private void OpenAssetFolder(string folder, bool reveal = false)
     {
         _assetFolder = folder;
+        _selectedImages.Clear();
         _revealAssetFolder |= reveal;
         ClearAssetFilters();
     }
@@ -83,6 +88,7 @@ internal sealed partial class EditorApp
 
     private void DrawAssetsPanel()
     {
+        _assetPreviews.NextFrame();
         if (!_assetsOpen) { _assetsDockId = 0; return; }
         if (_focusSearch == EditorCommand.FindAssets) ImGui.SetNextWindowFocus();
         var visible = EditorWidgets.BeginPanel(EditorDock.Assets, ref _assetsOpen, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
@@ -104,13 +110,10 @@ internal sealed partial class EditorApp
         var submit = DrawAssetToolbar(layout);
         if (submit && AssetView.Filtering)
         {
-            var view = AssetView;
-            var files = _assetFiles.Where(file => view.Shows(file, _assetFolder));
-            var scripts = _scriptFiles.Where(script => view.Shows(InAssets(script), _assetFolder));
-            if (files.Concat(scripts).Take(2).ToArray() is [var match])
+            if (AssetEntries(AssetView) is [var match])
             {
-                if (match.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)) SelectScript(match);
-                else Try(() => SelectAsset(match));
+                if (match.Kind == AssetEntryKind.Script) SelectScript(match.Path);
+                else Try(() => SelectAsset(match.Path));
             }
         }
         if (before != AssetView) _resetAssetScroll = true;
@@ -215,33 +218,42 @@ internal sealed partial class EditorApp
         SaveEditorSettings();
     }
 
+    private AssetEntry[] AssetEntries(AssetBrowserView view)
+    {
+        if (_assetEntries.Version != _assetListVersion || _assetEntries.View != view || _assetEntries.Folder != _assetFolder)
+            _assetEntries = (_assetListVersion, view, _assetFolder, view.Filtering
+                ? [.. _assetFiles.Where(file => view.Shows(file, _assetFolder)).Select(file => new AssetEntry(AssetEntryKind.Asset, file)),
+                    .. _scriptFiles.Where(script => view.Shows(InAssets(script), _assetFolder)).Select(script => new AssetEntry(AssetEntryKind.Script, script))]
+                : [.. _assetFolders[_assetFolder].Select(folder => new AssetEntry(AssetEntryKind.Folder, folder)),
+                    .. _folderFiles[_assetFolder].Select(file => new AssetEntry(AssetEntryKind.Asset, file)),
+                    .. _folderScripts[_assetFolder].Select(script => new AssetEntry(AssetEntryKind.Script, script))]);
+        return _assetEntries.Entries;
+    }
+
     private void DrawAssetEntries(AssetBrowserView view)
     {
-        var filtering = view.Filtering;
         var columns = view.IsList ? 1 : Math.Max(1, (int)((ImGui.GetContentRegionAvail().X + ImGui.GetStyle().ItemSpacing.X)
             / (view.TileSize * Scale + ImGui.GetStyle().ItemSpacing.X)));
-        var shown = 0;
-        if (!filtering)
-            foreach (var folder in _assetFolders[_assetFolder])
+        var entries = AssetEntries(view);
+        // The row a drag began on stays drawn, since it draws what follows the pointer.
+        var dragged = _draggedAsset ?? _draggedScript;
+        var held = dragged is null ? -1 : Array.FindIndex(entries, entry => entry.Path == dragged);
+        EditorWidgets.VisibleRows((entries.Length + columns - 1) / columns, held < 0 ? -1 : held / columns, row =>
+        {
+            for (var index = row * columns; index < Math.Min(entries.Length, (row + 1) * columns); index++)
             {
-                Place();
-                ImGui.PushID(folder);
-                var name = DisplayName(Path.GetFileName(folder));
-                var clicked = view.IsList
-                    ? EditorWidgets.IconSelectionRow(EditorIcon.Folder, name, flags: ImGuiSelectableFlags.AllowDoubleClick, height: 32)
-                    : EditorWidgets.AssetTile(EditorIcon.Folder, name, view.TileSize, flags: ImGuiSelectableFlags.AllowDoubleClick);
-                if (clicked && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left)) OpenAssetFolder(folder, reveal: true);
-                if (!view.IsList && ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort)) EditorWidgets.SetTooltip(ProjectFolder(folder));
-                AcceptScriptMove(folder);
-                DrawFolderMenu(folder);
-                ImGui.PopID();
+                if (index % columns != 0) ImGui.SameLine();
+                var path = entries[index].Path;
+                switch (entries[index].Kind)
+                {
+                    case AssetEntryKind.Folder: DrawFolderRow(path, view); break;
+                    case AssetEntryKind.Asset: DrawAssetRow(path, view.LabelFor(path), view); break;
+                    case AssetEntryKind.Script: DrawScriptRow(path, view.LabelFor(InAssets(path)), view); break;
+                }
             }
-        foreach (var file in filtering ? _assetFiles : _folderFiles[_assetFolder])
-            if (!filtering || view.Shows(file, _assetFolder)) { Place(); DrawAssetRow(file, view.LabelFor(file), view); }
-        foreach (var script in filtering ? _scriptFiles : _folderScripts[_assetFolder])
-            if (!filtering || view.Shows(InAssets(script), _assetFolder)) { Place(); DrawScriptRow(script, view.LabelFor(InAssets(script)), view); }
-        if (shown > 0) return;
-        if (filtering)
+        });
+        if (entries.Length > 0) return;
+        if (view.Filtering)
         {
             EditorWidgets.EmptyState("No matching assets.");
             if (_assetScope == AssetScope.Folder && _assetFolder.Length > 0 && EditorWidgets.Action("Search entire project"))
@@ -250,19 +262,27 @@ internal sealed partial class EditorApp
         }
         else if (_assetFolder.Length > 0) EditorWidgets.EmptyState("This folder is empty. Right-click to create something here.");
         else EditorWidgets.EmptyState("No assets yet. Drop files here, import a path, or use New to create a material or a C# behaviour.");
+    }
 
-        void Place()
-        {
-            if (shown++ % columns != 0) ImGui.SameLine();
-        }
+    private void DrawFolderRow(string folder, AssetBrowserView view)
+    {
+        ImGui.PushID(folder);
+        var name = DisplayName(Path.GetFileName(folder));
+        var clicked = view.IsList
+            ? EditorWidgets.IconSelectionRow(EditorIcon.Folder, name, flags: ImGuiSelectableFlags.AllowDoubleClick, height: 32)
+            : EditorWidgets.AssetTile(EditorIcon.Folder, name, view.TileSize, flags: ImGuiSelectableFlags.AllowDoubleClick);
+        if (clicked && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left)) OpenAssetFolder(folder, reveal: true);
+        if (!view.IsList && ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort)) EditorWidgets.SetTooltip(ProjectFolder(folder));
+        AcceptScriptMove(folder);
+        DrawFolderMenu(folder);
+        ImGui.PopID();
     }
 
     private void DrawAssetRow(string asset, string label, AssetBrowserView view)
     {
         ImGui.PushID(asset);
-        var visible = ImGui.IsRectVisible(new Vector2((view.IsList ? 36 : view.TileSize + 24) * Scale));
-        var preview = visible ? Preview(asset) : null;
-        var name = GitBadge(_assets.TextureFile(asset)) + DisplayName(label);
+        var preview = Preview(asset);
+        var name = (_gitRepository is null ? "" : GitBadge(Path.Combine(_project.Assets, asset))) + DisplayName(label);
         var selected = asset == _selectedAsset || _selectedImages.Contains(asset);
         var clicked = view.IsList
             ? EditorWidgets.IconSelectionRow(AssetIcon(asset), name, selected,
@@ -426,7 +446,7 @@ internal sealed partial class EditorApp
         if (_deletingScript is not null) ImGui.OpenPopup("Delete script?");
         if (EditorWidgets.BeginDialog("Delete script?", 420))
         {
-            ImGui.TextWrapped($"Delete {_deletingScript}? Nodes that use its behaviour stop running it.");
+            EditorWidgets.WrappedText($"Delete {_deletingScript}? Nodes that use its behaviour stop running it.");
             if (EditorWidgets.Dialog("Delete", EditorTone.Danger) && _deletingScript is { } file)
             {
                 Try(() =>
@@ -655,7 +675,7 @@ internal sealed partial class EditorApp
         if (_movingAsset is not { } key) return;
         ImGui.OpenPopup("Move or rename asset");
         if (!EditorWidgets.BeginDialog("Move or rename asset", 460)) return;
-        ImGui.TextWrapped($"From Assets/{key}");
+        EditorWidgets.WrappedText($"From Assets/{key}");
         EditorWidgets.EmptyState("Destination relative to Assets, including the extension");
         if (ImGui.IsWindowAppearing()) ImGui.SetKeyboardFocusHere();
         ImGui.SetNextItemWidth(-1);
@@ -669,6 +689,8 @@ internal sealed partial class EditorApp
         {
             var destination = _moveDestination.Trim().Replace('\\', '/');
             using (_project.Lock()) _assets.MoveAsset(key, destination);
+            // The regions being edited go with their image.
+            if (_slicerKey == key) _slicerKey = destination;
             _movingAsset = null;
             ImGui.CloseCurrentPopup();
             foreach (var name in _openScenes.Keys.ToArray()) _openScenes[name] = ReadDocument(name);
@@ -686,6 +708,7 @@ internal sealed partial class EditorApp
     private void SelectScript(string file)
     {
         SelectAsset(null);
+        _selectedImages.Clear();
         _selectedScript = file;
         _inspectorRequest = InspectorPage.Asset;
     }
@@ -694,49 +717,38 @@ internal sealed partial class EditorApp
     {
         _selectedScript = null;
         if (key is not null) _inspectorRequest = InspectorPage.Asset;
-        if (key == _selectedAsset) return;
+        if (key == _selectedAsset && _assetProblem is null) return;
         _assetUsers = null;
-        if (key is null)
+        _selectedAsset = key;
+        _selectedAssetGuid = null;
+        _reimportSource = "";
+        if (key is not null)
         {
-            _selectedAsset = null;
-            _selectedAssetGuid = null;
-            _importDraft = null;
-            _materialDraft = null;
-            _inputMapDraft = null;
-            _atlasDraft = null;
-            _tilesetDraft = null;
-            _surfaceTypeDraft = null;
-            _weatherProfileDraft = null;
+            OpenDrafts(key);
             return;
         }
-        var settings = ProjectAssets.CanImport(key) ? _assets.ImportSettings(key) : null;
-        string? broken = null;
-        var material = ProjectAssets.IsMaterial(key) ? ProjectAssets.DescribeMaterial(_assets.ReadMaterial(key, out broken)) : null;
-        // The running game shows what was changed since it started, and the next edit begins there.
-        if (_play is not null && _tunedMaterials.TryGetValue(key, out var tuned)) material = tuned.DeepClone().AsObject();
-        var inputMap = ProjectAssets.IsInputMap(key) ? _assets.ReadInputMap(key) : null;
-        var atlas = ProjectAssets.IsAtlas(key) ? _assets.ReadAtlas(key) : null;
-        var tileset = ProjectAssets.IsTileset(key) ? _assets.ReadTileset(key) : null;
-        var surface = ProjectAssets.IsSurfaceType(key) ? _assets.ReadSurfaceType(key) : null;
-        var weather = ProjectAssets.IsWeatherProfile(key) ? _assets.ReadWeatherProfile(key) : null;
-        _selectedAssetGuid = _assets.Metadata(key).Guid;
-        _selectedAsset = key;
-        _importDraft = settings;
-        _reimportSource = settings?.Source ?? "";
-        _materialDraft = material;
-        _inputMapDraft = inputMap;
-        _atlasDraft = atlas;
-        _tilesetDraft = tileset;
-        _surfaceTypeDraft = surface;
-        _weatherProfileDraft = weather;
-        _regionText = null;
-        if (broken is not null) Report($"{broken} Choose another parent.", error: true);
+        CloseDrafts();
+        _assetProblem = null;
     }
 
     private void ImportDroppedFiles(string[] paths)
     {
-        if (!Editing) return;
-        foreach (var path in paths) Try(() => ImportOneFile(path));
+        if (!Editing)
+        {
+            Report(_play is not null ? "Stop Play to import files." : "Wait for the current task to finish, then drop the files again.", error: true);
+            return;
+        }
+        if (paths is [var single])
+        {
+            Try(() => ImportOneFile(single));
+            return;
+        }
+        var failures = new List<string>();
+        foreach (var path in paths)
+            try { ImportOneFile(path); }
+            catch (Exception error) when (error is not OutOfMemoryException) { failures.Add($"{Path.GetFileName(path)}: {error.GetBaseException().Message}"); }
+        var models = paths.Count(ProjectAssets.IsModel);
+        Report(AssetDrop.ImportSummary(paths.Length - models, models, failures), error: failures.Count > 0);
     }
 
     private void ImportFileFromField() => Try(() =>
@@ -768,10 +780,12 @@ internal sealed partial class EditorApp
     {
         if (ProjectAssets.IsMaterial(key))
         {
-            var nodes = SceneEditing.Traverse(_editScene.Root).Where(node => _selection.Ids.Contains(node.Id)).ToArray();
+            var selected = SelectedInEditScene();
+            var name = DisplayName(Path.GetFileName(key));
+            var nodes = AssetDrop.TakingMaterial(selected);
             if (nodes.Length == 0)
             {
-                Report($"Select a node to assign {DisplayName(Path.GetFileName(key))}.", error: true);
+                Report($"Select an object with a Mesh Renderer to assign {name}.", error: true);
                 return;
             }
             Mutate("Assign shared material", () =>
@@ -779,9 +793,11 @@ internal sealed partial class EditorApp
                 foreach (var node in nodes) _assets.AssignMaterial(node, key);
                 _graphics.Bind(_editScene);
             }, nodes: nodes);
-            Report(nodes.Length == 1 ? $"Assigned {DisplayName(Path.GetFileName(key))} to {nodes[0].Name}"
-                : $"Assigned {DisplayName(Path.GetFileName(key))} to {nodes.Length} nodes");
+            Report(nodes.Length < selected.Length ? $"Assigned {name} to {nodes.Length} of {selected.Length} objects. The others have no Mesh Renderer."
+                : nodes.Length == 1 ? $"Assigned {name} to {nodes[0].Name}" : $"Assigned {name} to {nodes.Length} objects");
         }
+        else if (ProjectAssets.IsStringTable(key)) OpenStrings(key);
+        else if (ProjectAssets.IsShader(key)) OpenSource(ProjectFolder(key), 0);
         else if (ProjectAssets.IsAnimatorController(key)) OpenAnimator(key);
         else if (ProjectAssets.IsGraph(key)) Try(() => OpenLogic(key));
         else if (ProjectAssets.IsSpriteRig(key)) Try(() => OpenRig(key));
@@ -820,6 +836,13 @@ internal sealed partial class EditorApp
             }
         }
         EditorWidgets.EmptyState(ProjectFolder(ParentFolder(key)));
+        if (_assetProblem is { } unreadable)
+        {
+            EditorWidgets.ErrorText($"Cannot read this file: {unreadable}");
+            // The formats of the project are text, and most imported files are not.
+            if ((!ProjectAssets.CanImport(key) || ProjectAssets.IsShader(key) || ProjectAssets.IsStringTable(key) || ProjectAssets.IsAtlas(key))
+                && EditorWidgets.Action("Open in IDE")) Try(() => OpenSource(ProjectFolder(key), 0));
+        }
         var preview = Preview(key);
         var width = ImGui.GetContentRegionAvail().X;
         var side = width > 302 * Scale ? 126 * Scale : MathF.Min(width, 112 * Scale);
@@ -829,7 +852,7 @@ internal sealed partial class EditorApp
             if (width > 302 * Scale) ImGui.SameLine();
         }
         ImGui.BeginGroup();
-        ImGui.TextWrapped(preview.Details);
+        EditorWidgets.WrappedText(preview.Details);
         if (ProjectAssets.IsPrefab(key) && EditorWidgets.Action("Open prefab", EditorTone.Primary)) Try(() => OpenPrefab(key));
         if (ProjectAssets.IsStringTable(key) && EditorWidgets.Action("Edit strings", EditorTone.Primary)) OpenStrings(key);
         if (ProjectAssets.IsAnimatorController(key) && EditorWidgets.Action("Open in Animator", EditorTone.Primary)) Try(() => OpenAnimator(key));
@@ -844,19 +867,19 @@ internal sealed partial class EditorApp
         if (_assetUsers is { } users)
         {
             if (users.Length == 0) ImGui.TextWrapped("No saved references found.");
-            foreach (var user in users) ImGui.TextWrapped(user);
+            foreach (var user in users) EditorWidgets.WrappedText(user);
         }
         if (ProjectAssets.IsAudio(key) && EditorWidgets.Action("Play audio preview"))
             Try(() => PlayAudioPreview(key));
-        if (_audioPreview is not null && EditorWidgets.Action("Stop audio preview")) StopAudioPreview();
+        if (_audioPreviewKey == key && EditorWidgets.Action("Stop audio preview")) StopAudioPreview();
         if (ProjectAssets.IsModel(key) || ProjectAssets.IsPrefab(key) || ProjectAssets.IsMaterial(key))
         {
-            var needsSelection = ProjectAssets.IsMaterial(key) && _selection.Ids.Count == 0;
+            var needsSelection = ProjectAssets.IsMaterial(key) && AssetDrop.TakingMaterial(SelectedInEditScene()).Length == 0;
             ImGui.BeginDisabled(needsSelection);
             if (EditorWidgets.Action(ProjectAssets.IsMaterial(key) ? "Assign to selection" : "Add to scene")) Try(() => UseAsset(key));
             ImGui.EndDisabled();
             if (needsSelection && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                EditorWidgets.SetTooltip("Select an object to assign this material.");
+                EditorWidgets.SetTooltip("Select an object with a Mesh Renderer to assign this material.");
         }
         if (ProjectAssets.IsPreset(key)) DrawPresetAsset(key);
         ImGui.EndGroup();
@@ -877,8 +900,11 @@ internal sealed partial class EditorApp
         if (ProjectAssets.IsRasterImage(key))
         {
             var choice = settings.Srgb switch { null => 0, true => 1, false => 2 };
-            if (ImGui.Combo("Color space", ref choice, "Automatic\0sRGB\0Linear\0"))
+            ImGui.BeginDisabled(settings.NormalMap);
+            if (EditorWidgets.Combo("Color space", ref choice, ["Automatic", "sRGB", "Linear"]))
                 _importDraft = _importDraft! with { Srgb = choice switch { 0 => null, 1 => true, _ => false } };
+            ImGui.EndDisabled();
+            if (settings.NormalMap && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) EditorWidgets.SetTooltip("A normal map is always linear.");
             var lossless = settings.Lossless;
             if (EditorWidgets.CheckProperty("Store RGBA8", ref lossless)) _importDraft = _importDraft! with { Lossless = lossless };
             var normal = settings.NormalMap;
@@ -910,29 +936,20 @@ internal sealed partial class EditorApp
             }
             ImGui.SetItemTooltip("Longest side in a web export. Automatic keeps 512 px of colour, 256 px of data and all of a point-filtered image.");
         }
-        if (_importDraft != settings || ProjectAssets.IsModel(key) || ProjectAssets.IsImage(key))
-            if (EditorWidgets.Action("Save import settings")) Try(() =>
+        if (ProjectAssets.IsModel(key) || ProjectAssets.IsImage(key))
+            DrawSaveDraft("Save import settings", key, _import, changed => ProjectAssets.ValidateImportSettings(key, changed), () => _assets.ImportSettings(key), changed =>
             {
                 // Only what is edited here: a clip's events and the source can have changed since the draft was read.
-                var saved = _assets.ImportSettings(key) with
-                {
-                    Srgb = _importDraft!.Srgb, Lossless = _importDraft.Lossless, NormalMap = _importDraft.NormalMap,
-                    Filter = _importDraft.Filter, Wrap = _importDraft.Wrap, Mipmaps = _importDraft.Mipmaps, WebMaxSize = _importDraft.WebMaxSize,
-                    Sprites = _importDraft.Sprites, Model = _importDraft.Model, Streaming = _importDraft.Streaming,
-                    Avatar = _importDraft.Avatar,
-                };
-                using (_project.Lock()) _assets.SetImportSettings(key, saved);
-                _importDraft = saved;
-                RefreshAssetResources();
-                Report($"Saved import settings for {key}");
-            });
+                var file = _assets.ImportSettings(key);
+                _assets.SetImportSettings(key, changed with { Events = file.Events, Source = file.Source });
+            }, () => $"Saved import settings for {key}");
         ImGui.SetNextItemWidth(-1);
         EditorWidgets.InputTextWithHint("##source", "Original source file", ref _reimportSource, 1024);
         ImGui.BeginDisabled(string.IsNullOrWhiteSpace(_reimportSource));
         if (EditorWidgets.Action("Reimport")) Try(() =>
         {
             using (_project.Lock()) _assets.Reimport(key, _reimportSource.Trim().Trim('"'));
-            _importDraft = _assets.ImportSettings(key);
+            _import.Open(_assets.ImportSettings(key));
             RefreshAssetResources();
             Report($"Reimported {key}");
         });
@@ -964,15 +981,54 @@ internal sealed partial class EditorApp
 
     private void RefreshAssetResources()
     {
+        _importSheet = null;
         if (_play is not null)
         {
             // The game keeps what it loaded; the edited scene follows when Play stops.
             _refreshAssets = true;
             return;
         }
+        // The scene is about to be replaced by a copy, and what the pointer holds belongs to this one.
+        CommitTransformDrag();
+        CancelDropPreview();
+        _boundAssets = AssetState();
         var clean = !_dirty;
         Mutate("Refresh linked assets", RebindAssets);
         if (clean) _history.MarkSaved(_editScene);
+        FollowSelectedAsset();
+    }
+
+    /// <summary>Whether the pointer holds something of the scene, which a new copy of the scene would take out of its hand.</summary>
+    private bool HoldsScene => _transformDrag is not null || _dropPreview is not null || ImGui.IsAnyMouseDown();
+
+    private bool _checkAssets;
+    private Task<Problem[]>? _assetImport;
+    /// <summary>The files of Assets/ when the scene last read them.</summary>
+    private string? _boundAssets;
+
+    private string AssetState() => ProjectScan.State(_project.Assets);
+
+    /// <summary>
+    /// Imports in the background what changed under Assets/, then shows it in the scene. A change that arrives meanwhile, or while
+    /// the pointer drags something, waits its turn.
+    /// </summary>
+    private void UpdateAssetImport()
+    {
+        if (_drop is not null || HoldsScene) return;
+        if (_assetImport is { IsCompleted: true } finished)
+        {
+            _assetImport = null;
+            Try(() =>
+            {
+                _problems.Replace(ProblemOrigin.Import, finished.GetAwaiter().GetResult());
+                _scanProject = true;
+                // A save of the editor has shown its file already.
+                if (AssetState() != _boundAssets) RefreshAssetResources();
+            });
+        }
+        if (_assetImport is not null || !_checkAssets && _assetWatcher?.TakeReady() != true) return;
+        _checkAssets = false;
+        _assetImport = Task.Run(() => ProjectScan.Import(_assets, _shutdown.Token), _shutdown.Token);
     }
 
     private void RebindAssets()
@@ -980,6 +1036,8 @@ internal sealed partial class EditorApp
         TilePalette.Invalidate();
         TilesetImage.Invalidate();
         ClipImage.Invalidate();
+        RigImage.Invalidate();
+        Try(RefreshSlicer);
         _layerPreviews.Clear();
         (_modelReading, _modelVariants) = (null, null);
         _variantNames.Clear();
@@ -1003,7 +1061,7 @@ internal sealed partial class EditorApp
         _graphicsOwner.Current = replacement;
         _editScene = Scene = snapshot;
         PruneSelection();
-        _colliderEdit = null;
+        DropHandles();
         _colliderMeshes.Clear();
         _transformDrag = null;
         Device.WaitIdle();

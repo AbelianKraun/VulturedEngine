@@ -36,6 +36,16 @@ public sealed class AssetBrowserViewTests
     }
 
     [Fact]
+    public void ShiftTakesTheImagesBetweenTwoOfThoseShown()
+    {
+        AssetEntry[] shown = [new(AssetEntryKind.Folder, "Enemies"), new(AssetEntryKind.Asset, "Walk/a.png"), new(AssetEntryKind.Asset, "robot.gltf"),
+            new(AssetEntryKind.Asset, "Run/b.png"), new(AssetEntryKind.Asset, "c.png"), new(AssetEntryKind.Script, "Walk.cs")];
+        Assert.Equal(["Walk/a.png", "Run/b.png", "c.png"], AssetBrowserView.ImagesBetween(shown, "c.png", "Walk/a.png"));
+        Assert.Empty(AssetBrowserView.ImagesBetween(shown, "hidden.png", "c.png"));
+        Assert.Empty(AssetBrowserView.ImagesBetween(shown, null, "c.png"));
+    }
+
+    [Fact]
     public void TypeAndKeywordCombine()
     {
         var view = new AssetBrowserView(AssetBrowserView.DefaultZoom, "ZOM", AssetType.Textures, AssetScope.Project);

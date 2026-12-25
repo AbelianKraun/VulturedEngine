@@ -47,7 +47,7 @@ Scenes use format version 4: a node's mesh, material and ray tracing mask live i
 
 The third-person camera rig and the vehicle physics exist only on the desktop, so those two templates do not run in the browser.
 
-**To save a project as a template,** choose **File → Save project as template…**. The template goes to your templates and appears in **New project**. To share it, type the path of a new `.zip` file in **Save to**. The editor can render the startup scene for the card. It copies the files on disk, so save the open scenes first.
+**To save a project as a template,** choose **File → Save project as template…**. The template goes to your templates and appears in **New project**. To share it, type the path of a new `.zip` file in **Save to**. A relative path starts in the folder that holds the project. The editor can render the startup scene for the card. It copies the files on disk, so save the open scenes first.
 
 **To add a template someone sent you,** open **New project**, press **+** next to **Template** and enter the path of the `.zip` file. The folder button opens your templates folder, `%LOCALAPPDATA%\Vultured Editor\Templates` on Windows. To delete a template, delete its folder there. A template contains C# scripts that run on your computer when you play the project, so add only templates you trust.
 
@@ -109,7 +109,7 @@ The editor runs the `git` program on your PATH and downloads only the newest com
 
 The templates of the editor are in [`templates/`](../templates), and the build copies them next to the executable. You can open one in the editor to change it: what the editor generates there is ignored by Git. The character of the third-person template comes from `tools/gen-template-character.py`, and `tools/gen-2d-templates.py` draws the art and lays out the level of the two 2D templates. `pwsh tools/template-test.ps1` makes a project from each 2D template, plays it, compares its first screen with a reference image and exports it.
 
-Use **File → New project** or **File → Open project** to switch projects. If an open scene has changes, or the Sprite slicer has regions you did not apply, the editor asks whether to save or discard them. Closing the editor asks the same. Use **File → Open scene** and **File → New scene** to work on the scenes of the current project.
+Use **File → New project** or **File → Open project** to switch projects. If an open scene has changes, or the Sprite slicer has regions you did not apply, the editor asks whether to save or discard them. Closing the editor asks the same. When something cannot be saved, the question stays open and names it, and everything else is saved. If you cancel after **New project** created a project, the status bar says where it is. Use **File → Open scene** and **File → New scene** to work on the scenes of the current project.
 
 Use **Commands** or press **Ctrl+K** to find an action by name or current shortcut. Type `rotate` to find the rotation tool. Move through the results with **↑** and **↓**, press **Enter** to run the highlighted command or **Esc** to close the list. A hint explains why a command is unavailable.
 
@@ -168,30 +168,34 @@ Attach `JumpIndicator` to a node to make it visible while you hold the key down.
 ## Edit the scene
 
 - Click an object's geometry or icon in the 3D view. You can also select it from the hierarchy. Press **F** to frame the selection and **G** to show or hide the grid. To move the camera, see [Navigate the 3D view](#navigate-the-3d-view).
-- Add an object with **+ Add**. Drag it in the hierarchy to change its parent. Reparenting keeps the local transform.
+- Add an object with **+ Add**. Drag it in the hierarchy to change its parent. Dragging one of several selected objects moves all of them, in one undo step. Reparenting keeps the local transform.
 - Select two or more siblings and press **Ctrl+Shift+G** or choose **Edit → Group selection**. The editor places a new parent at the average of their positions. The children keep their order and world transforms. **Ctrl+Z** undoes the group in one step.
 - Lights and cameras are hierarchy objects, with their own icon. **+ Add → Light** creates a Point, Spot, Area or Directional light, and **+ Add → Camera** creates a camera (the first one in a scene with no main camera becomes **Main**). Move and rotate the node with the gizmos to move and aim the light: it shines along the local −Z axis. You edit color, intensity, range, angles, shadows and cookie live in the component's tab. The sun is the first visible Directional light; the tab of the others says so. The camera marked **Main** is the game view and the Play view.
 - Press **Ctrl+D** to duplicate the selected objects with all their children. The copy appears right after the original with the name `Name (1)`, new IDs and the same components, behaviours, meshes and materials. References between nodes of the copy, such as the bodies of a joint or the spline a follower follows, point to the copied nodes. References to outside nodes stay unchanged.
 - **Ctrl+C** copies the selection and its children to the system clipboard as scene JSON. **Ctrl+V** pastes them as children of the active object, or of the root if nothing is selected, with new IDs on every paste. You can also paste into another scene or another editor instance.
-- Selecting a node reveals it in the hierarchy and selects **Object** in the Inspector. Press **Ctrl+I** to bring the Inspector to the front, even when it shares a dock with the hierarchy. Rename it in the name field or press **F2** to rename it in the tree. **Enter** or clicking away confirms the edit, **Esc** cancels it and **Ctrl+Z** undoes it. The eye on each row toggles visibility. Double-click a node to frame it.
+- Selecting a node reveals it in the hierarchy and selects **Object** in the Inspector. Press **Ctrl+I** to bring the Inspector to the front, even when it shares a dock with the hierarchy. Rename it in the name field or press **F2** to rename it in the tree. **Enter** or clicking away confirms the edit, **Esc** cancels it and **Ctrl+Z** undoes it. A name that cannot be used is outlined in red, and **Enter** keeps the field open to correct it. The eye on each row toggles visibility. Double-click a node to frame it.
 - Right-clicking a node opens the menu with **Rename**, **Duplicate**, **Copy**, **Paste as child** and **Delete**. The same commands, with **Undo**, **Redo**, **Select all** (Ctrl+A), **Parent to active** (Ctrl+G), **Frame selection**, **Follow selection**, **New empty node**, **Toggle active**, **Align with view**, **Move to view**, **Snap selection to grid**, **Snap to surface** and **Drop with physics**, are in the **Edit** menu. **Parent to active** moves the selected nodes under the last one selected, like dragging them onto it in the hierarchy. The menus show the shortcuts set in **Preferences**. **Delete** deletes the selection after confirmation.
 - Press **Ctrl+F** to filter the hierarchy by name, component or script (`t:mesh`, `t:Rotate`), or tag (`tag:enemy`). Matches ignore case. Press **Enter** to select a single result. The tree expands the paths to results and dims ancestors that do not match. With the filtered tree focused, **Ctrl+A** selects the matching objects. Clear the query to restore the previous expansion state.
 - Edit position, rotation, scale and visibility in the inspector. You enter rotation in degrees (X pitch, Y yaw, Z roll) and the scene saves it as a quaternion. **Render layers** lists the project layers by name.
 - Select the **Main Camera** node and open **Inspector → Object → Camera** to change the projection and clipping planes. Use the node transform for framing.
 - Import a glTF, GLB or OBJ model from the **Assets** panel. A dialog shows what the file holds and its import settings first, see [Models](MODELS.md). Double-click the asset to add it to the scene. The editor creates a node for every node in the file and a **Mesh Renderer** for every primitive, with mesh and material `glb:<file>#<path>`. For animated or skinned models it adds an **Animator** that names the file to the root node: the clips move the nodes and the skins deform the Mesh Renderers under it. You edit, move and delete these nodes like any other.
-- Save with **Ctrl+S**. Use **Ctrl+Z** and **Ctrl+Y** to undo and redo a change.
+- Save with **Ctrl+S**. **Save all** also saves the other open scenes. When one of them cannot be saved, the others still are. Use **Ctrl+Z** and **Ctrl+Y** to undo and redo a change.
 
-CLI and MCP changes are saved right away. The window reloads a scene changed on disk when there are no local changes. If the scene is open with local changes, the editor reports the conflict and blocks saving until you reload.
+CLI and MCP changes are saved right away. The window reloads a scene changed on disk when there are no local changes. If the scene is open with local changes, the editor reports the conflict and blocks saving until you reload. Reloading clears the undo history of the scene. When the new file cannot be read, such as after a merge with conflicts, the editor says so once, keeps the scene it has and tries again when the file changes. **Inspector → Project** takes in settings and layers changed on disk and keeps what you edited there, so saving writes only your own changes over them.
+
+When the file of an open scene is removed, the scene stays open and counts as unsaved. Save it to write the file again. To let it go, use **Close scene** in the menu of the scene, or close the editor with **Discard and close**.
 
 ## Arrange the panels and configure the editor
 
 Use **View** to reopen a panel and the **X** on its tab to close it. The initial layout puts **Hierarchy** on the left, **Scene View** in the center and **Inspector**, **Bake** and **History** on the right. **Assets** shares the lower dock with **Source control**. Below 760 logical pixels, the initial layout combines **Hierarchy** and **Inspector** in one tab group and moves **Bake** and **History** into the lower dock. When the dock has less than 350 logical pixels of height, **Assets** shares the center with **Scene View** so files and scene objects stay reachable. Resizing keeps a customized layout in place. See the [editor visual system](EDITOR_DESIGN.md).
 
-Drag the border between two panels to resize them. Drag a tab out of the dock to make it float inside the editor window. To dock it, drag it onto one of the docking indicators. The layout is saved in `.editor-layout.ini` in the project folder. Use **View → Reset layout** to restore the initial arrangement.
+A navigation, occlusion or lightmap bake that you start in the **Bake** panel goes on while you play. If it finishes during Play, its result is applied when you return to editing, unless the scene changed. Play stops a bake of the reflection probes.
+
+Drag the border between two panels to resize them. Drag a tab out of the dock to make it float inside the editor window. To dock it, drag it onto one of the docking indicators. The layout is saved in `.editor-layout.ini` in the project folder. Use **View → Reset layout** to restore the initial arrangement. It also closes the tool windows, such as **Animator** and **Tile palette**.
 
 Open **Preferences** with the gear in the toolbar or from **View**. **General** offers the default **Vultured** theme alongside Charcoal, Dark, Ocean, Forest, Amethyst and Midnight. Existing projects keep their saved theme.
 
-In **Shortcuts**, search by command or key combination. Click an assignment and press the new chord, or press **Esc** to cancel. A conflict names the command that already uses the shortcut. Bindings live in `.editor-preferences.json` in the project folder. If an existing custom binding uses a new command's default shortcut, check **Shortcuts** for the alternate key assigned to the new command.
+In **Shortcuts**, search by command or key combination. Click an assignment and press the new chord, or press **Esc** to cancel. A conflict names the command that already uses the shortcut. Bindings live in `.editor-preferences.json` in the project folder. If the editor cannot read that file or a value in it, it uses the defaults for what it cannot read and keeps the old file as `.editor-preferences.json.bak`. If an existing custom binding uses a new command's default shortcut, check **Shortcuts** for the alternate key assigned to the new command.
 
 ### Shortcuts
 
@@ -243,9 +247,9 @@ Open **Profiler** from **View**. The window shows FPS, drawn objects and draw ca
 
 - Hold **Shift** to add objects or **Ctrl** to toggle their selection. Drag in the 3D view to select the objects whose projected bounds touch the rectangle. The modifiers apply to the rectangle too. The audio, collider and joint icons select the component's node.
 - The bar at the top left of the 3D view is a semi-transparent pill with icon groups separated by a thin line: the tools, then **Pivot** / **Center**, **Global** / **Local** and the projection, then snapping and the **View** menu. Every icon has a tooltip with its name and shortcut. If the view is narrow, the bar wraps onto two rows and the axis cross moves below it.
-- Choose the tool in the first group of the bar, where the active one is highlighted, or with **Q W E R T Y**, as in Unity. **View** (Q) shows no gizmo: the left button drags the view. **Move** (W) has arrows for the axes and squares for the XY, YZ and XZ planes, always on the side facing the camera. **Rotate** (E) has one ring per axis. **Scale** (R) has a small cube per axis and a central one for uniform scale. **Rect** (T) draws the rectangle that contains the selection on the plane that faces the camera most: drag a corner or an edge to resize the selection with the opposite edge fixed, or the inside to move it on the plane. **Transform** (Y) combines arrows, planes, rings and uniform scale.
-- **Pivot** / **Center** (Z) puts the gizmo on the active object's origin or at the center of the origins of the selected subtrees. **Global** / **Local** (X) uses the axes of the scene or of the active object. The icon shows the current state (crosshair for Pivot, square with a dot for Center, globe for Global, cube for Local) and a click switches to the other.
-- The **Object** inspector shows the local values of the active object. With several objects selected, dragging a field applies the same change of local position, rotation or scale to all of them, and a typed number becomes the value of that axis on all of them. See [Edit several objects at once](#edit-several-objects-at-once). A single **Ctrl+Z** undoes a drag of the gizmo or of an inspector field. **Esc** cancels a gizmo drag in progress.
+- Choose the tool in the first group of the bar, where the active one is highlighted, or with **Q W E R T Y**, as in Unity. **View** (Q) shows no gizmo: the left button drags the view. **Move** (W) has arrows for the axes and squares for the XY, YZ and XZ planes, always on the side facing the camera. **Rotate** (E) has one ring per axis. **Scale** (R) has a small cube per axis and a central one for uniform scale. **Rect** (T) draws the rectangle that contains the selection on the plane that faces the camera most: drag a corner or an edge to resize the selection with the opposite edge fixed, or the inside to move it on the plane. A click inside that does not move the pointer selects what is under it. **Transform** (Y) combines arrows, planes, rings and uniform scale.
+- **Pivot** / **Center** (Z) puts the gizmo on the active object's origin or at the center of the bounds of the selected subtrees, or of their origins when they draw nothing. **Global** / **Local** (X) uses the axes of the scene or of the active object. The icon shows the current state (crosshair for Pivot, square with a dot for Center, globe for Global, cube for Local) and a click switches to the other.
+- The **Object** inspector shows the local values of the active object. With several objects selected, dragging a field applies the same change of local position, rotation or scale to all of them, and a typed number becomes the value of that axis on all of them. See [Edit several objects at once](#edit-several-objects-at-once). A single **Ctrl+Z** undoes a drag of the gizmo or of an inspector field. **Esc** cancels a drag in progress of the gizmo or of a collider, hitbox, ragdoll, outline, spline or cable handle.
 - Open **View → Component overlays** to show or hide icons and wireframes. Turn on **View → Collider handles** or **Collider gizmo** in the body's inspector to use the handles of the selected collider. A body with several shapes has an **Edited shape** list, see [Compound colliders](COLLIDERS.md#in-the-editor).
 - Click a signed axis to orient the camera and switch to the orthographic view. The projection icon, a pyramid in perspective and a square in orthographic, switches projection on click. In orthographic you can adjust the view size with **View → Ortho half height**.
 - Use **View → Camera bookmarks** to save, recall or clear one of the four slots. Each slot keeps the position, orientation, projection and pivot of the scene camera. The editor saves the project's slots in `.editor-views/<scene>.json`.
@@ -260,6 +264,8 @@ Navigation follows Unity and does not require you to hold the right button. Gest
 - **Arrows**: forward, back and sideways on the horizontal plane. **Shift** speeds up.
 - **Right button** held: looks around. Meanwhile **WASD** moves, **E** and **Q** go up and down, **Shift** speeds up and the wheel changes the flight speed.
 - **F** frames the selection and moves the pivot there; **Shift+F** follows it until you move the camera.
+
+The view opens where the game camera stands, without its roll. It has clip planes of its own, at least 1000 m deep and deeper as you zoom out, so it can show more than the game camera does.
 
 ### Work in 2D
 
@@ -304,16 +310,16 @@ These choices are saved in `Library/SceneView.json`, for each checkout. `scene_v
 
 - Hold **Ctrl** while you drag the gizmo to move in increments: movement in meters, rotation in degrees, scale as a factor. The magnet in the view bar is **Always snap**: when on, it applies the increments without **Ctrl**. The arrow next to it opens the step menu; the magnet's tooltip shows the current steps. With **Global** axes, moving aligns the pivot to the grid; with **Local** axes it moves in increments from the drag origin.
 - Hold **V** with **Move** or **Transform**: the vertex of the selected meshes closest to the cursor is highlighted. Drag it and the selection moves until that vertex coincides with the vertex of another mesh closest to the cursor. Snapping uses the CPU geometry of the meshes, including those generated at runtime.
-- Hold **Ctrl+Shift** while you drag an arrow or a plane of the move gizmo: the selection's pivot slides on the surface under the cursor. With **Align to surface normal** in the snap step menu it also rotates, aligning its Y axis to the normal.
+- Hold **Ctrl+Shift** while you drag an arrow or a plane of the move gizmo: the selection's pivot slides on the surface under the cursor, the terrain included. With **Align to surface normal** in the snap step menu it also rotates, aligning its Y axis to the normal.
 - **Edit → Snap selection to grid** (**Ctrl+\\**) rounds the world position of every selected object to the move step.
-- The grid on the y = 0 plane changes step with the camera height, emphasizes one line in ten, and fades in the distance.
+- The grid on the y = 0 plane changes step with the camera height, or with the size of an orthographic view, emphasizes one line in ten, and fades in the distance.
 
 ### Drop, scatter and snap objects onto surfaces
 
 - **Drop with physics** (**Shift+End**) lets the selected objects fall and settle, in edit mode. They fall together and collide with each other, while the rest of the scene stands still, moving bodies included. The scene view shows the fall and its time. **Enter** keeps the objects where they are, **Esc** puts them back, and once everything rests the poses are kept on their own. **Undo** takes the whole drop back in one step.
 - An object falls with its real colliders: **Body** and **Colliders**, compound shapes and convex pieces, its own and those of the nodes below it. Triggers do not count, and a mesh collider falls as convex pieces. An object without colliders falls as the convex pieces of its meshes and gets no component. An object with nothing below it goes back to where it was.
 - **Edit → Physics placement…** sets the longest time, a random spin at the start, the seed that picks another result, and **Land on any mesh** to land on meshes without a collider too.
-- **Scatter** in the same window drops copies of a prefab or model. Choose the asset, the radius and the number of copies, turn on **Click to scatter** and click a surface. Copies that would overlap start above each other. A copy with nothing below it is removed.
+- **Scatter** in the same window drops copies of a prefab or model. Choose the asset, the radius and the number of copies, turn on **Click to scatter** and click a surface. Only one Scene View brush is on at a time, so turning on a terrain, texture or tile brush turns this one off. Copies that would overlap start above each other. A copy with nothing below it is removed.
 - **Snap to surface** (**End**) puts the selected object on the surface under the pointer, resting on its lowest point with its up axis along the normal. With the pointer outside the scene view it goes straight down.
 
 ```powershell
@@ -340,7 +346,7 @@ Drag an asset from the **Assets** panel into the 3D view or the hierarchy, as in
 - **Model** or **prefab** in the view: while you drag, the object appears resting on the surface under the cursor, or on the y = 0 plane if there is nothing below, and follows it. On drop it becomes a node with its **Mesh Renderers** (a prefab becomes a linked instance) and stays selected. With **Ctrl** the position snaps to the snap step. If you leave the view or cancel, the preview disappears without a trace.
 - **Model** or **prefab** on the hierarchy: the top quarter of a row inserts it before the node, the bottom quarter after it, and the center as a child.
 - **Material**: it is assigned to the **Mesh Renderer** of the object under the cursor, which is highlighted during the drag.
-- **Texture**: it creates `Materials/<name>.material.json` once, with the texture as albedo, and assigns it to the object under the cursor. Later drops of the same texture reuse that material.
+- **Texture**: it creates `Materials/<name>.material.json` once, with the texture as albedo, and assigns it to the object under the cursor. Later drops of the same texture reuse that material. When another material has the name, a number follows it.
 - **Script**: it is added as a behaviour to the object under the cursor, in the view or in the hierarchy.
 - **Sound file**: it adds an **Audio Source** to the object under the cursor, or creates a node with the Audio Source at the point you drop it.
 
@@ -356,7 +362,9 @@ Drag an asset from the **Assets** panel into the 3D view or the hierarchy, as in
 
 OBJ supports simple polygonal faces, relative indices, UV coordinates, normals and smoothing groups. The MTL parser reads `Kd`, `d`, `Tr`, `Ns` and `map_Kd` with a relative path. FBX and EXR are future importers. They will need a native FBX reader and an OpenEXR library respectively.
 
-Select a file to open **Inspector → Asset** with its preview, GUID and settings. Apply changes with **Save import settings**. The editor reprocesses the changed assets in `Assets/` when you return to edit mode. Use **Reimport** to copy a new version from the source path.
+Select a file to open **Inspector → Asset** with its preview, GUID and settings. Apply changes with **Save import settings**. The editor reprocesses the changed assets in `Assets/` in the background when you return to edit mode. Use **Reimport** to copy a new version from the source path, with the buffers, materials and textures a model names. A file that another model uses too and that differs is not replaced: the message names the model.
+
+The **Save** button of an asset works once there are changes to save and they are valid; the reason why they are not is above it. The tab follows a file that changes on disk. If you have changes of your own, it says so and blocks saving until you press **Reload**, which takes the version on disk. A file that cannot be read stays selected and shows why.
 
 ### Pixel art and web size
 
@@ -981,7 +989,7 @@ On desktop, `App.SupportsRayMaterials` tells whether the renderer can use scene 
 
 ## Use the CLI and connect MCP
 
-`tools` returns the JSON schemas of the operations. `call` writes the JSON result to stdout. Errors go to stderr with a nonzero exit code.
+`tools` returns the JSON schemas of the operations. `call` writes the JSON result to stdout. Errors go to stderr with a nonzero exit code. Captured output is UTF-8.
 
 ```powershell
 & $editor tools
@@ -1087,7 +1095,7 @@ With several views and no contact sheet you get a file for each, such as `Crate-
 
 ## Export and run the player
 
-Open **Build settings** and choose the startup scene among the included ones. Set the configuration and the target runtime. **Save settings** saves the selection in the `.vulturedproj` file. **Export player** saves the settings and exports to a new folder. The export path and action buttons stay visible while you scroll the settings. Press **Esc** to cancel.
+Open **Build settings** and choose the startup scene among the included ones. Set the configuration and the target runtime. **Save settings** saves the selection in the `.vulturedproj` file. **Export player** saves the settings and exports to a new folder. The export path and action buttons stay visible while you scroll the settings, and what still prevents an export shows above them. When additive scenes are open in the editor, an export starts with those that the build includes. Otherwise it keeps the ones saved in the project. Press **Esc** to cancel.
 
 The product name sets the executable name and the window title. **Application icon** and **Startup splash** accept paths relative to `Assets/`. The splash is optional and keeps the image's aspect ratio during the initial load. If you leave **Bundle identifier** empty, the editor generates it from the name. For distributed versions, set a stable identifier such as `com.example.mygame`.
 

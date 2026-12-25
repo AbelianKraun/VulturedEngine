@@ -7,9 +7,10 @@ namespace Vultured.Editor;
 
 internal sealed partial class EditorApp
 {
-    private SpriteAtlas? _atlasDraft;
-    /// <summary>The explicit regions of the import draft as they are typed. Null until they are edited.</summary>
-    private string? _regionText;
+    /// <summary>The explicit regions of the import draft as they are typed, and what is wrong with the text.</summary>
+    private (SpriteRegion[] Regions, string Text, string? Error)? _regionText;
+    /// <summary>The regions and clips of the selected image as it was last imported.</summary>
+    private (string Key, SpriteSheet? Sheet)? _importSheet;
     private string[]? _sortingSource;
     private SortingLayers _sorting = new();
 
@@ -125,18 +126,14 @@ internal sealed partial class EditorApp
         EditorWidgets.Section(EditorIcon.Image, "Sprites");
         if (EditorWidgets.Action("Open Sprite slicer")) Try(() => OpenSlicer(key));
         ImGui.SetItemTooltip("Cut the image with a grid, around its opaque parts or by hand, and set pivots and nine-slice borders on it.");
-        if (EnumCombo("Slice into", ref slicing))
+        if (EnumCombo("Slice into", ref slicing)) Try(() => sprites = slicing switch
         {
-            _regionText = null;
-            sprites = slicing switch
-            {
-                SpriteSlicing.None => null,
-                SpriteSlicing.Grid => (sprites ?? new()) with { Regions = null, Aseprite = null, CellWidth = Math.Max(1, sprites?.CellWidth is > 0 and var width ? width : 16),
-                    CellHeight = Math.Max(1, sprites?.CellHeight is > 0 and var height ? height : 16) },
-                SpriteSlicing.Aseprite => (sprites ?? new()) with { Regions = null, Aseprite = Path.GetFileNameWithoutExtension(key) + ".json" },
-                _ => (sprites ?? new()) with { Aseprite = null, Regions = [.. _assets.ReadSprites(key)?.Regions ?? []] },
-            };
-        }
+            SpriteSlicing.None => null,
+            SpriteSlicing.Grid => (sprites ?? new()) with { Regions = null, Aseprite = null, CellWidth = Math.Max(1, sprites?.CellWidth is > 0 and var width ? width : 16),
+                CellHeight = Math.Max(1, sprites?.CellHeight is > 0 and var height ? height : 16) },
+            SpriteSlicing.Aseprite => (sprites ?? new()) with { Regions = null, Aseprite = Path.GetFileNameWithoutExtension(key) + ".json" },
+            _ => (sprites ?? new()) with { Aseprite = null, Regions = SpriteSlicer.Regions(_assets, key, sprites) },
+        });
         if (sprites?.Aseprite is { } sheet)
         {
             if (EditorWidgets.InputText("Aseprite JSON", ref sheet, 512)) sprites = sprites with { Aseprite = sheet };
@@ -163,20 +160,24 @@ internal sealed partial class EditorApp
         }
         else if (sprites?.Regions is { } regions)
         {
-            _regionText ??= JsonSerializer.Serialize(regions, RegionJson);
-            EditorWidgets.InputTextMultiline("Regions", ref _regionText, 1 << 20, new Vector2(-1, 160 * Scale));
-            try
-            {
-                var typed = JsonSerializer.Deserialize<SpriteRegion[]>(_regionText, RegionJson) ?? [];
-                if (!typed.SequenceEqual(regions)) sprites = sprites with { Regions = typed };
-            }
-            catch (JsonException error) { EditorWidgets.ErrorText(error.Message); }
+            // The slicer or a reimport may have brought other regions, and the text follows them.
+            if (_regionText is not { } typed || !ReferenceEquals(typed.Regions, regions)) typed = (regions, JsonSerializer.Serialize(regions, RegionJson), null);
+            if (EditorWidgets.InputTextMultiline("Regions", ref typed.Text, 1 << 20, new Vector2(-1, 160 * Scale)))
+                try
+                {
+                    typed = (JsonSerializer.Deserialize<SpriteRegion[]>(typed.Text, RegionJson) ?? [], typed.Text, null);
+                    sprites = sprites with { Regions = typed.Regions };
+                }
+                catch (JsonException error) { typed.Error = error.Message; }
+            if (typed.Error is { } wrong) EditorWidgets.ErrorText(wrong);
+            _regionText = typed;
         }
         if (sprites is not null)
         {
             // The frames to choose from are those of the last save.
             var clips = sprites.Clips ?? [];
-            var edited = DrawSpriteClips("Clips", clips, _assets.ReadSprites(key));
+            if (_importSheet?.Key != key) _importSheet = (key, _assets.ReadSprites(key));
+            var edited = DrawSpriteClips("Clips", clips, _importSheet!.Value.Sheet);
             edited = DrawImportPreview(key, edited);
             if (edited != clips) sprites = sprites with { Clips = edited.Length == 0 ? null : edited };
             sprites = sprites with
@@ -207,16 +208,12 @@ internal sealed partial class EditorApp
             Extrude = Whole("Extrude (px)", atlas.Extrude, 0, SpriteImport.MaxMargin), Padding = Whole("Padding (px)", atlas.Padding, 0, SpriteImport.MaxMargin),
             MaxSize = Whole("Largest side (px)", atlas.MaxSize, 16, SpritePacker.MaxSize),
         };
-        if (atlas.Images is { } only) ImGui.TextWrapped($"Packs {only.Length} chosen images: {string.Join(", ", only)}.");
+        if (atlas.Images is { } only) EditorWidgets.WrappedText($"Packs {only.Length} chosen images: {string.Join(", ", only)}.");
         if (atlas.Images is not null && EditorWidgets.Action("Pack the whole folder")) atlas = atlas with { Images = null };
         _atlasDraft = atlas;
         if (EditorWidgets.Action("Pivots and borders")) Try(() => OpenSlicer(key));
-        if (EditorWidgets.Action("Save atlas", EditorTone.Primary)) Try(() =>
-        {
-            using (_project.Lock()) _assets.WriteAtlas(key, atlas, overwrite: true);
-            RefreshAssetResources();
-            Report($"Saved {key} with {_assets.ReadSprites(key)?.Regions.Count ?? 0} regions");
-        });
+        DrawSaveDraft("Save atlas", key, _atlas, static changed => changed.Validate(), () => _assets.ReadAtlas(key),
+            changed => _assets.WriteAtlas(key, changed, overwrite: true), () => $"Saved {key} with {_assets.ReadSprites(key)?.Regions.Count ?? 0} regions");
     }
 
     private static int Whole(string label, int value, int min = 0, int max = 16384) =>

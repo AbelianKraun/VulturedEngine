@@ -4,7 +4,6 @@ namespace Vultured.Editor;
 
 internal sealed partial class EditorApp
 {
-    private InputActionMap? _inputMapDraft;
     private string _controlSearch = "";
 
     /// <summary>Edits the draft of the selected input actions asset. Nothing reaches the file before Save.</summary>
@@ -22,18 +21,7 @@ internal sealed partial class EditorApp
         if (EditorWidgets.Action("Add set")) map = map with { Sets = [.. map.Sets, new(FreeName("Set", map.Sets.Select(set => set.Name)))] };
         _inputMapDraft = map;
 
-        string? problem = null;
-        try { map.Validate(); }
-        catch (ArgumentException error) { problem = error.Message; }
-        if (problem is not null) EditorWidgets.ErrorText(problem);
-        ImGui.BeginDisabled(problem is not null);
-        if (EditorWidgets.Action("Save input actions", EditorTone.Primary)) Try(() =>
-        {
-            using (_project.Lock()) _assets.WriteInputMap(key, map, overwrite: true);
-            RefreshAssetResources();
-            Report($"Saved {key}");
-        });
-        ImGui.EndDisabled();
+        DrawSaveDraft("Save input actions", key, _inputMap, static changed => changed.Validate(), () => _assets.ReadInputMap(key), changed => _assets.WriteInputMap(key, changed, overwrite: true));
         if (EditorWidgets.Action("Use in this project")) Try(() =>
         {
             _projectHeader = _project.SetInputMap(key);
@@ -95,7 +83,7 @@ internal sealed partial class EditorApp
             if (EditorWidgets.Action("Add composite"))
                 action = action with { Bindings = [.. action.Bindings, parts.Aggregate(new InputBinding(), (binding, part) => binding.With(part, ""))] };
         }
-        return EditorWidgets.Action("Remove action") ? null : action;
+        return EditorWidgets.Action("Remove action", EditorTone.Danger) ? null : action;
     }
 
     private InputBinding? DrawInputBinding(InputActionSettings action, InputBinding binding)
@@ -112,7 +100,7 @@ internal sealed partial class EditorApp
         if (!automatic && EditorWidgets.DragFloat("Dead zone", ref zone, 0.005f, 0, 0.95f)) binding = binding with { DeadZone = zone };
         var scale = binding.Scale;
         if (EditorWidgets.DragFloat("Scale", ref scale, 0.01f, -100, 100)) binding = binding with { Scale = scale };
-        return EditorWidgets.Action("Remove binding") ? null : binding;
+        return EditorWidgets.Action("Remove binding", EditorTone.Danger) ? null : binding;
     }
 
     private bool DrawControlPicker(string label, InputActionType type, string? part, ref string? path)

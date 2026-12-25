@@ -261,12 +261,11 @@ internal sealed class PhysicsPlacement : IDisposable
 internal static class SurfaceSnap
 {
     /// <summary>The first drawn surface or terrain along a ray, except the nodes in <paramref name="without"/>. The normal faces the ray.</summary>
-    public static (Vector3 Point, Vector3 Normal, Node? Node)? Find(Scene scene, Ray ray, IReadOnlySet<Node> without, Func<Node, SceneQueries.RayGeometry?> geometry, Heightfield? terrain)
+    public static (Vector3 Point, Vector3 Normal, Node? Node)? Find(Scene scene, Ray ray, IReadOnlySet<Node> without, Func<Node, SceneQueries.RayGeometry?> geometry, Heightfield? terrain, float limit = 100_000)
     {
         ray = Ray.Create(ray.Origin, ray.Direction);
         (Vector3, Vector3, Node?)? found = null;
-        var limit = 100_000f;
-        if (terrain?.Raycast(ray.Origin, ray.Direction, 10_000, out var distance) == true)
+        if (terrain?.Raycast(ray.Origin, ray.Direction, MathF.Min(limit, 10_000), out var distance) == true)
         {
             limit = distance;
             var point = ray.GetPoint(distance);

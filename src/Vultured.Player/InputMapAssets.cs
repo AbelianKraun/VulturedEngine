@@ -29,9 +29,14 @@ internal sealed partial class Workspace
     public ProjectSettings SetInputMap(string? key)
     {
         using var locked = Lock();
-        if (key is not null) _ = new ProjectAssets(Assets).ReadInputMap(key);
-        var settings = Settings with { InputMap = key };
+        var settings = WithInputMap(Settings, key);
         SaveSettings(settings);
         return settings;
+    }
+
+    private ProjectSettings WithInputMap(ProjectSettings current, string? key)
+    {
+        if (key is not null) _ = new ProjectAssets(Assets).ReadInputMap(key);
+        return current with { InputMap = key };
     }
 }

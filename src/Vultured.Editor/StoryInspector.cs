@@ -39,12 +39,25 @@ internal sealed partial class EditorApp
         }
     }
 
+    private (string Key, DateTime Written, DialogueAsset? Dialogue, IReadOnlyList<DialogueProblem> Problems, SubtitleTrack? Track)? _story;
+
+    /// <summary>The dialogue or the subtitles in a file, read again only when the file was written or another is asked for.</summary>
+    private (string Key, DateTime Written, DialogueAsset? Dialogue, IReadOnlyList<DialogueProblem> Problems, SubtitleTrack? Track) ReadStory(string key)
+    {
+        var written = File.GetLastWriteTimeUtc(_assets.TextureFile(key));
+        if (_story is { } known && known.Key == key && known.Written == written) return known;
+        var story = ProjectAssets.IsDialogue(key) ? (key, written, _assets.ReadDialogue(key, out var problems), problems, null)
+            : (key, written, (DialogueAsset?)null, (IReadOnlyList<DialogueProblem>)[], (SubtitleTrack?)_assets.ReadSubtitles(key));
+        _story = story;
+        return story;
+    }
+
     private bool PickDialogueNode(string label, string? asset, ref string? value)
     {
         string[] names = [];
         // A file that is missing or damaged offers nothing; the Problems list names it.
         if (asset is { Length: > 0 } && _assetFiles.Contains(asset))
-            try { names = [.. _assets.ReadDialogue(asset, out _).Nodes.Select(node => node.Name)]; }
+            try { names = [.. ReadStory(asset).Dialogue!.Nodes.Select(node => node.Name)]; }
             catch (IOException) { }
         return NameCombo(label, "The first", ref value, names);
     }
@@ -81,7 +94,7 @@ internal sealed partial class EditorApp
         ImGui.TreePop();
 
         string? NameOf(string? id) => id is null ? null : id == owner.Id.ToString() ? owner.Name
-            : SceneEditing.Traverse(_editScene.Root).FirstOrDefault(node => node.Id.ToString() == id)?.Name;
+            : _nodeLookup.Find(_editScene.Root, id)?.Name;
     }
 
     private CutsceneStep DrawCutsceneStep(CutsceneStep step)
@@ -174,16 +187,16 @@ internal sealed partial class EditorApp
     {
         if (ProjectAssets.IsDialogue(key)) Try(() =>
         {
-            var dialogue = _assets.ReadDialogue(key, out var problems);
+            var (_, _, dialogue, problems, _) = ReadStory(key);
             EditorWidgets.Section(EditorIcon.MessageCircle, "Dialogue");
-            EditorWidgets.WrappedText(StoryEditing.Counts(dialogue));
+            EditorWidgets.WrappedText(StoryEditing.Counts(dialogue!));
             if (EditorWidgets.Action("Open the graph", EditorTone.Primary)) OpenDialogue(key);
             foreach (var problem in problems.Where(problem => problem.Level >= LogLevel.Warning))
                 if (EditorWidgets.TextButton(problem.ToString(), problem.Level == LogLevel.Error ? EditorPalette.Red : EditorPalette.Warning, "Show it in the graph")) OpenDialogue(key, problem.Line);
         });
         else if (ProjectAssets.IsSubtitleTrack(key)) Try(() =>
         {
-            var track = _assets.ReadSubtitles(key);
+            var track = ReadStory(key).Track!;
             EditorWidgets.Section(EditorIcon.Captions, "Subtitles");
             foreach (var cue in track.Cues) EditorWidgets.WrappedText(FormattableString.Invariant($"{cue.Start:0.00}–{cue.End:0.00}  {(cue.Speaker is { } speaker ? speaker + ": " : "")}{cue.Text}"));
         });

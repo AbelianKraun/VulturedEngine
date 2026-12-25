@@ -1451,6 +1451,13 @@ internal static class ComponentEditing
             : word.Length > 1 && word.All(char.IsUpper) ? word : word.ToLowerInvariant()));
     }
 
+    /// <summary>A label inside a sentence, such as the name of an undo step: "Max steer" reads "max steer", and "AO radius" stays.</summary>
+    public static string InSentence(string label) =>
+        label.Length > 1 && char.IsUpper(label[1]) ? label : char.ToLowerInvariant(label[0]) + label[1..];
+
+    /// <summary>The label of a field inside a sentence, without its unit.</summary>
+    public static string FieldInSentence(ComponentType type, string field) => InSentence(FieldLabel(type, field).Split(" (")[0]);
+
     /// <summary>A readable name for a Mesh Renderer mesh or material key: <c>builtin:Cube</c> reads "Cube (built-in)".</summary>
     public static string AssetKeyLabel(string? key) => key switch
     {

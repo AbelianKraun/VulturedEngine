@@ -44,8 +44,8 @@ Select the image and choose **Inspector → Asset → Open Sprite slicer**.
 - **Automatic** puts a region around each island of opaque pixels. **Join closer than** keeps the parts of one sprite together. **Grid** cuts cells with an offset and spacing, and skips the empty ones. **Slice** replaces the regions and numbers them from the top left.
 - Drag on the image to draw a region. Drag a region, its sides or its corners to change it, and the round handle to set its pivot, which lands on half pixels unless you hold **Ctrl**.
 - The panel holds the name, the rectangle, the pivot and the nine-slice **Borders**, for one region or for all selected ones. **Ctrl** and **Shift** in the list select several. **Delete** removes them.
-- The wheel zooms and the middle or right button pans. The window has its own undo.
-- **Apply** writes the import settings and imports the image again. Clips follow a region you rename. **Revert** goes back to what is saved.
+- The wheel zooms and the middle or right button pans. The window has its own undo, which starts over when you apply.
+- **Apply** writes the import settings and imports the image again. Clips follow a region you rename. **Revert** goes back to what is saved. Regions you did not apply follow an image that is moved or renamed in the project.
 
 Drag a region from the list into the scene view for a sprite, or several for an animation. On an atlas the slicer sets the pivots and borders of its images.
 

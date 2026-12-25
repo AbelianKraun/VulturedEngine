@@ -5,8 +5,8 @@ namespace Vultured.Editor;
 
 /// <summary>
 /// The inspector card of one component on the selected nodes, edited live: each field change is validated and written at once.
-/// The card shows the first node, the active one, and keeps no copy of the settings: it reads the nodes every frame, so undo,
-/// redo, CLI and script edits show at once.
+/// The card shows the first node, the active one, and looks every frame which settings it holds, so undo, redo, CLI and script
+/// edits show at once.
 /// </summary>
 internal sealed class ComponentCard(IReadOnlyList<Guid> nodes, ComponentType type)
 {
@@ -15,23 +15,35 @@ internal sealed class ComponentCard(IReadOnlyList<Guid> nodes, ComponentType typ
 
     private string? _gesture;
     private object?[] _compared = [];
+    private object? _read;
+    private JsonObject _shown = [];
     private IReadOnlySet<string> _mixed = new HashSet<string>();
 
     public IReadOnlyList<Guid> Nodes { get; } = nodes;
     public ComponentType Type { get; } = type;
     public Rejection? Rejected { get; private set; }
 
-    /// <summary>The settings the card shows: the first node's component, with a refused value over its field while nothing else changed.</summary>
+    /// <summary>The settings as the last <see cref="Read"/> gave them, before any widget wrote into them. Not to be changed.</summary>
+    public JsonObject Unedited { get; private set; } = [];
+
+    /// <summary>
+    /// The settings the card shows: the first node's component, with a refused value over its field while nothing else changed.
+    /// The widgets write into them. They stay the same object until the node holds other settings or something was written.
+    /// </summary>
     public JsonObject? Read(IReadOnlyList<Node> nodes)
     {
         if (Type.Get(nodes[0]) is not { } settings) return null;
-        var current = Type.Shown(settings);
         if (Rejected is { } rejected)
         {
-            if (rejected.Basis == Basis(nodes)) current[rejected.Field] = rejected.Value?.DeepClone();
+            _read = null;
+            Unedited = Type.Shown(settings);
+            if (rejected.Basis == Basis(nodes)) Unedited[rejected.Field] = rejected.Value?.DeepClone();
             else Rejected = null;
+            return _shown = Unedited.DeepClone().AsObject();
         }
-        return current;
+        if (!ReferenceEquals(settings, _read)) (_read, Unedited) = (settings, Type.Shown(settings));
+        else if (JsonNode.DeepEquals(_shown, Unedited)) return _shown;
+        return _shown = Unedited.DeepClone().AsObject();
     }
 
     /// <summary>
@@ -79,7 +91,7 @@ internal sealed class ComponentCard(IReadOnlyList<Guid> nodes, ComponentType typ
         }
 
         Rejected = null;
-        var name = $"Change {Type.Label} {ComponentEditing.FieldLabel(field).ToLowerInvariant()} of {MixedValues.Subject(nodes)}";
+        var name = $"Change {Type.Label} {ComponentEditing.FieldInSentence(Type, field)} of {MixedValues.Subject(nodes)}";
         var before = history is null ? null : SceneEditState.Capture(nodes);
         for (var index = 0; index < settings.Length; index++) Type.Assign(nodes[index], settings[index]);
         if (_gesture != field) history?.EndGesture();

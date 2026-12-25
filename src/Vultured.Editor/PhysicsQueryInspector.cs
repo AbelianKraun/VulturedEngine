@@ -43,7 +43,7 @@ internal sealed partial class EditorApp
         var target = _physicsQuery.Target;
         if (kind == PhysicsQueryKind.Closest)
         {
-            var name = target is { } id ? SceneEditing.Traverse(_editScene.Root).FirstOrDefault(node => node.Id == id)?.Name : null;
+            var name = target is { } id ? _nodeLookup.Find(_editScene.Root, id)?.Name : null;
             if (EditorWidgets.BeginCombo("Target collider", name ?? "Choose a collider"))
             {
                 foreach (var node in SceneEditing.Traverse(_editScene.Root).Where(node => node.Components is { Body: not null } or { Path.Collision: true }))

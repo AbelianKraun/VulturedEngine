@@ -7,13 +7,17 @@ internal sealed partial class Workspace
     {
         using var locked = Lock();
         var current = Settings;
-        var options = change(current.Options ?? new());
+        var settings = WithOptions(current, change(current.Options ?? new()));
+        SaveSettings(settings);
+        return settings;
+    }
+
+    private static ProjectSettings WithOptions(ProjectSettings current, PlayerOptionSettings? options)
+    {
         options?.Validate();
         // An unknown name that the file already had does not stand in the way of another change.
         if (options is not null && options.Quality != (current.Options ?? new()).Quality) new ProjectQuality { Tiers = current.Quality?.Tiers, Desktop = options.Quality }.Validate();
-        var settings = current with { Options = options == new PlayerOptionSettings() ? null : options };
-        SaveSettings(settings);
-        return settings;
+        return current with { Options = options == new PlayerOptionSettings() ? null : options };
     }
 
     /// <summary>
@@ -24,8 +28,14 @@ internal sealed partial class Workspace
     {
         using var locked = Lock();
         var current = Settings;
+        var settings = WithQuality(current, change(current.Quality ?? new()));
+        SaveSettings(settings);
+        return settings;
+    }
+
+    private static ProjectSettings WithQuality(ProjectSettings current, ProjectQuality? quality)
+    {
         var before = current.Quality ?? new();
-        var quality = change(before);
         if (quality is not null)
             quality = quality with { Desktop = Followed(quality.Desktop), Web = Followed(quality.Web) };
         if (quality?.Tiers is { } tiers && tiers.SequenceEqual(QualityTier.Standard)) quality = quality with { Tiers = null };
@@ -37,7 +47,6 @@ internal sealed partial class Workspace
         // The mobile preset of the web export names a tier too.
         if (current.Build?.Web is { } web && Followed(web.Mobile.Quality) is { } mobile && mobile != web.Mobile.Quality)
             settings = settings with { Build = current.Build with { Web = web with { Mobile = web.Mobile with { Quality = mobile } } } };
-        SaveSettings(settings);
         return settings;
 
         string? Followed(string? platform) => platform is null ? null : (quality ?? new()).Renamed(platform, before) ?? platform;

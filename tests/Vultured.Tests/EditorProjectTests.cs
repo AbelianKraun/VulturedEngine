@@ -23,7 +23,8 @@ public sealed class EditorProjectTests : IDisposable
             Build: new(Version: "1.2.3", Scenes: ["Main", "Level2"]), Layers: new(["Default", "Player"], ["Enemy"]));
         File.WriteAllText(original, JsonSerializer.Serialize(previous, Workspace.Json));
 
-        project.UpdateProject("New App", "2.0.0-beta.1", "Level2", new(1000, 800, 4), new() { ["Jump"] = Key.Space });
+        var basis = ProjectDraft.From(project.Settings);
+        project.UpdateProject(basis, basis with { Name = "New App", Version = "2.0.0-beta.1", Startup = "Level2", Window = new(1000, 800, 4), Bindings = "Jump=Space" });
         var updated = new Workspace(project.PathOnDisk).Settings;
         Assert.Equal(original, project.ProjectFile);
         Assert.Equal("New App", updated.Name);
@@ -32,6 +33,38 @@ public sealed class EditorProjectTests : IDisposable
         Assert.Equal(Key.Space, updated.Input!["Jump"]);
         Assert.Equal(previous.Build!.Scenes, updated.Build!.Scenes);
         Assert.Equal(previous.Layers!.Names, updated.Layers!.Names);
+    }
+
+    [Fact]
+    public void Saving_the_project_page_keeps_what_another_program_changed_since_it_was_opened()
+    {
+        var project = NewProject("Shared", demo: false);
+        var opened = ProjectDraft.From(project.Settings);
+        project.UpdateProject(opened, opened with { Version = "1.4.0", Window = opened.Window with { FrameRateCap = 60 } });
+        project.UpdateOptions(options => options with { HighContrast = true });
+
+        var saved = project.UpdateProject(opened, opened with { Name = "Mine", Window = opened.Window with { Width = 1000 } });
+
+        Assert.Equal(("Mine", "1.4.0", 1000, 60, true), (saved.Name, saved.ReleaseVersion, saved.Window!.Width, saved.Window.FrameRateCap, saved.Options!.HighContrast));
+    }
+
+    [Fact]
+    public void A_project_page_with_one_bad_value_writes_nothing()
+    {
+        var project = NewProject("Whole", demo: false);
+        var before = File.ReadAllText(project.ProjectFile);
+        var opened = ProjectDraft.From(project.Settings);
+        Assert.ThrowsAny<Exception>(() => project.UpdateProject(opened, opened with { Name = "Half", InputMap = "Input/Missing.input.json" }));
+        Assert.Equal(before, File.ReadAllText(project.ProjectFile));
+    }
+
+    [Fact]
+    public void Layer_edits_join_those_saved_by_another_program()
+    {
+        ProjectLayers opened = new(["Default", "", ""], []);
+        var merged = DraftMerge.Onto(opened, opened with { Names = ["Default", "Player", ""] }, new(["Default", "", "Enemy"], ["Boss"]));
+        Assert.Equal(["Default", "Player", "Enemy"], merged.Names);
+        Assert.Equal(["Boss"], merged.Tags);
     }
 
     [Fact]

@@ -38,7 +38,7 @@ internal sealed partial class ProjectAssets
         ? overridden & ~MaterialProperties.ShaderParameters : overridden | MaterialProperties.ShaderParameters;
 
     /// <summary>The document of a material file: every property, or for an instance its parent and what it overrides.</summary>
-    private static JsonObject MaterialDocument(SurfaceSettings settings)
+    internal static JsonObject MaterialDocument(SurfaceSettings settings)
     {
         var document = JsonSerializer.SerializeToNode(settings, Workspace.Json)!.AsObject();
         document.Remove(OverriddenField);

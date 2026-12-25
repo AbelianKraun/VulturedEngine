@@ -134,8 +134,40 @@ public sealed class AssetReferenceTests : IDisposable
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             while (cache.Get(key, Read) == AssetPreviewCache.Loading) await Task.Delay(2, timeout.Token);
         }
-        foreach (var key in new[] { "A", "B", "A", "C", "A", "B" }) await Load(key);
+        foreach (var key in new[] { "A", "B", "A", "C", "A", "B" })
+        {
+            await Load(key);
+            cache.NextFrame();
+            cache.NextFrame();
+        }
         Assert.Equal(4, reads);
+    }
+
+    [Fact]
+    public async Task PreviewCacheKeepsEveryPreviewOnScreen()
+    {
+        var cache = new AssetPreviewCache(2);
+        var reads = 0;
+        AssetPreview Read(string key) { Interlocked.Increment(ref reads); return new(key); }
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        string[] tiles = ["A", "B", "C", "D"];
+        while (tiles.Select(key => cache.Get(key, Read)).ToArray().Contains(AssetPreviewCache.Loading))
+        {
+            cache.NextFrame();
+            await Task.Delay(2, timeout.Token);
+        }
+        for (var frame = 0; frame < 3; frame++)
+        {
+            cache.NextFrame();
+            foreach (var key in tiles) cache.Get(key, Read);
+        }
+        Assert.Equal(4, reads);
+
+        // Scrolled away, they make room.
+        cache.NextFrame();
+        cache.NextFrame();
+        cache.Get("E", Read);
+        Assert.Equal(2, cache.Count);
     }
 
     [Fact]

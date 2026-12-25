@@ -37,14 +37,13 @@ internal sealed partial class EditorApp
             EditorWidgets.EmptyState("Every object of the game that uses this material shows the change. Stop asks whether to write it to the file.");
             return;
         }
-        if (EditorWidgets.Action("Save material")) Try(() =>
-        {
-            var settings = ProjectAssets.ParseMaterial(material);
-            _ = settings.Graph?.Compile();
-            using (_project.Lock()) _assets.WriteMaterial(key, settings, overwrite: true);
-            RefreshAssetResources();
-            Report($"Saved {key}");
-        });
+        DrawSaveDraft("Save material", key, _material, static changed => ProjectAssets.ValidateValues(ProjectAssets.ParseMaterial(changed)),
+            () => ProjectAssets.DescribeMaterial(_assets.ReadMaterial(key, out _)), changed =>
+            {
+                var settings = ProjectAssets.ParseMaterial(changed);
+                _ = settings.Graph?.Compile();
+                _assets.WriteMaterial(key, settings, overwrite: true);
+            });
         ImGui.SameLine();
         if (EditorWidgets.Action("Create instance")) Try(() =>
         {

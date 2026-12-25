@@ -10,7 +10,6 @@ internal sealed partial class EditorApp
     private sealed record Drop(PhysicsPlacement Placement, Scene Scene, Node[] Nodes, bool Copies);
     private Drop? _drop;
     private bool _placementOpen;
-    private bool _placeBrush;
     private PlacementOptions _placeOptions = new();
     private string? _placeAsset;
     private float _placeRadius = 1.5f;
@@ -118,11 +117,8 @@ internal sealed partial class EditorApp
     private bool HandlePlacementBrush(bool overView, Vector2 mouse, Vector2 size)
     {
         _sceneCursor = overView ? _viewCamera.ScreenPointToRay(mouse, size) : null;
-        if (!_placeBrush || !_placementOpen || !Editing || _sceneCursor is not { } ray) return false;
-        var surface = FirstHit(ray, new HashSet<Node>()) is { } hit ? (hit.Point, hit.Distance) : ((Vector3 Point, float Distance)?)null;
-        if (_editScene.Landscape is not null && Renderer.Terrain is { } terrain && terrain.Raycast(ray.Origin, ray.Direction, _viewCamera.Far, out var distance)
-            && (surface is not { } nearer || distance < nearer.Distance)) surface = (ray.GetPoint(distance), distance);
-        if ((surface?.Point ?? AssetDrop.Ground(ray)) is not { } center) return true;
+        if (_brushes.Active != SceneBrush.Placement || !_placementOpen || !Editing || _sceneCursor is not { } ray) return false;
+        if ((FirstHit(ray, new HashSet<Node>())?.Point ?? AssetDrop.Ground(ray)) is not { } center) return true;
         DebugDraw.Circle(center + new Vector3(0, 0.02f, 0), Vector3.UnitY, _placeRadius, Accent);
         if (ImGui.IsMouseClicked(ImGuiMouseButton.Left)) Scatter(center);
         return true;
@@ -141,7 +137,7 @@ internal sealed partial class EditorApp
         if (ImGui.BeginChild("##drop", new Vector2(MathF.Max(1, width), height), ImGuiChildFlags.Borders, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
         {
             ImGui.AlignTextToFramePadding();
-            ImGui.TextUnformatted(FormattableString.Invariant($"{drop.Placement.Elapsed:0.0} / {_placeOptions.Seconds:0.#} s"));
+            ImGui.TextUnformatted(DropTime(drop.Placement.Elapsed, _placeOptions.Seconds));
             if (rows == 1) ImGui.SameLine(120 * Scale);
             var typing = ImGui.GetIO().WantTextInput;
             var keep = EditorWidgets.Action("Keep (Enter)", EditorTone.Primary) || !typing && ImGui.IsKeyPressed(ImGuiKey.Enter, false);
@@ -151,6 +147,10 @@ internal sealed partial class EditorApp
         }
         ImGui.EndChild();
     }
+
+    /// <summary>The limit shows until it passes: copies that still fall may take longer.</summary>
+    internal static string DropTime(float elapsed, float limit) => elapsed <= limit
+        ? FormattableString.Invariant($"{elapsed:0.0} / {limit:0.#} s") : FormattableString.Invariant($"{elapsed:0.0} s");
 
     private void DrawPlacement()
     {
@@ -175,8 +175,9 @@ internal sealed partial class EditorApp
             EditorWidgets.DragFloat("Radius (m)", ref _placeRadius, 0.05f, 0, 1000);
             EditorWidgets.DragInt("Copies", ref _placeCount, 0.2f, 1, PhysicsPlacement.MaxCopies);
             (_placeRadius, _placeCount) = (Math.Clamp(_placeRadius, 0, 1000), Math.Clamp(_placeCount, 1, PhysicsPlacement.MaxCopies));
-            if (EditorWidgets.CheckProperty("Click to scatter", ref _placeBrush) && _placeBrush) (_terrainPaint, _texturePaintEnabled, _tileTool) = (false, false, null);
-            if (_placeBrush && _placeAsset is null) EditorWidgets.EmptyState("Choose a prefab or a model first.");
+            var placing = _brushes.Active == SceneBrush.Placement;
+            if (EditorWidgets.CheckProperty("Click to scatter", ref placing)) _brushes.Turn(SceneBrush.Placement, placing);
+            if (placing && _placeAsset is null) EditorWidgets.EmptyState("Choose a prefab or a model first.");
             ImGui.EndDisabled();
         }
         EditorWidgets.EndPanel();

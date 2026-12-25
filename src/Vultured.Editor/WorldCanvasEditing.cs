@@ -7,6 +7,7 @@ internal sealed partial class EditorApp
 {
     private static readonly Vector4 CanvasColor = new(0.55f, 0.72f, 1, 0.85f);
 
+    private readonly SceneNodeList _canvasNodes = new(node => node.Components is { WorldCanvas: not null } or { Widget: not null });
     private Scene? _canvasPreviewScene;
     private (Node Node, NodeComponents Components, Texture? Image, Texture? Skin, int Texts)[] _canvasPreview = [];
 
@@ -22,7 +23,7 @@ internal sealed partial class EditorApp
         }
         if (scene is null) return;
 
-        var parts = SceneEditing.Traverse(scene.Root).Where(node => node.VisibleInHierarchy && node.Components is { WorldCanvas: not null } or { Widget: not null })
+        var parts = _canvasNodes.Of(scene, SceneVersion).Where(node => node.VisibleInHierarchy)
             .Select(node => (Node: node, Components: node.Components!, Image: Resolve(node.Components!.Widget?.Image), Skin: Resolve(node.Components!.Widget?.Skin),
                 Texts: node.Components!.Widget?.HasKeys == true ? _previewTextsVersion : 0)).ToArray();
         if (parts.SequenceEqual(_canvasPreview)) return;

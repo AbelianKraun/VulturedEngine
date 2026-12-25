@@ -115,7 +115,7 @@ internal sealed partial class EditorApp
             _live!.ChangeSettings(tuned.Name, _editScene, tuned.Graphics, edit);
             if (_editScene.LightUiTheme != light && Scene == _editScene) Gui.Theme = light ? Vultured.Ui.Theme.Dark() : Vultured.Ui.Theme.Light();
         }
-        else throw new InvalidOperationException($"Stop Play to {char.ToLowerInvariant(name[0])}{name[1..]}.");
+        else throw new InvalidOperationException($"Stop Play to {ComponentEditing.InSentence(name)}.");
         Session.Touch(name);
     }
 
@@ -369,7 +369,7 @@ internal sealed partial class EditorApp
         foreach (var group in kept.Where(change => !change.IsMaterial).GroupBy(change => change.Scene, StringComparer.OrdinalIgnoreCase))
         {
             var changes = group.ToArray();
-            var name = changes.Length == 1 ? $"Keep {changes[0].Label.ToLowerInvariant()} of {changes[0].Name} from Play" : $"Keep {changes.Length} changes from Play";
+            var name = changes.Length == 1 ? $"Keep {ComponentEditing.InSentence(changes[0].Label)} of {changes[0].Name} from Play" : $"Keep {changes.Length} changes from Play";
             if (group.Key.Equals(_sceneName, StringComparison.OrdinalIgnoreCase))
             {
                 Mutate(name, () => Restore(PlayChanges.Apply(SceneSerializer.Save(_editScene), changes, _project.Prefabs.Relink)));

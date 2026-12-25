@@ -154,6 +154,14 @@ public sealed class ComponentMultiEditTests : IDisposable
     }
 
     [Fact]
+    public void Cards_can_tell_a_change_by_the_settings_object_because_none_is_written_in_place()
+    {
+        foreach (var type in ComponentEditing.Types)
+            Assert.DoesNotContain(type.DataType.GetProperties(), property => property.SetMethod is { IsPublic: true } set
+                && !set.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(System.Runtime.CompilerServices.IsExternalInit)));
+    }
+
+    [Fact]
     public void A_card_has_a_value_for_every_switch_and_number_that_a_scene_file_leaves_out()
     {
         foreach (var type in ComponentEditing.Types)
@@ -164,6 +172,28 @@ public sealed class ComponentMultiEditTests : IDisposable
             Assert.All(type.Fields.Where(field => field.Type.IsValueType && Nullable.GetUnderlyingType(field.Type) is null),
                 field => Assert.True(shown[field.Name] is not null, $"{type.Name}.{field.Name}"));
         }
+    }
+
+    [Fact]
+    public void A_card_reads_its_settings_again_only_after_a_change()
+    {
+        var scene = new Scene();
+        Node[] lamps = [scene.Root.Add(new Node("Lamp") { Components = new() { SpotLight = new() } })];
+        var card = new ComponentCard([lamps[0].Id], ComponentEditing.Find("spotLight"));
+
+        var shown = card.Read(lamps)!;
+        Assert.Same(shown, card.Read(lamps));
+        shown["intensity"] = 12f;
+        Assert.NotEqual(12f, card.Unedited["intensity"]!.GetValue<float>());
+        var unedited = card.Read(lamps)!;
+        Assert.True(JsonNode.DeepEquals(card.Unedited, unedited));
+
+        Assert.True(card.Edit(lamps, "intensity", 12f, _assets, history: null));
+        Assert.Equal(12f, card.Read(lamps)!["intensity"]!.GetValue<float>());
+        Assert.False(card.Edit(lamps, "shadowBias", 17f, _assets, history: null));
+        Assert.Equal(17f, card.Read(lamps)!["shadowBias"]!.GetValue<float>());
+        lamps[0].Components = new() { SpotLight = new() { Intensity = 3 } };
+        Assert.Equal((3f, null), (card.Read(lamps)!["intensity"]!.GetValue<float>(), card.Rejected));
     }
 
     [Fact]

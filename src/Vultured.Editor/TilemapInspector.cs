@@ -20,7 +20,6 @@ internal sealed partial class EditorApp
     ];
 
     private bool _tilePaletteOpen, _focusTilePalette;
-    private TileTool? _tileTool;
     private int _tileLayer;
     private int _tile;
     private string _tileSearch = "";
@@ -150,11 +149,11 @@ internal sealed partial class EditorApp
         }
         var settings = node.Components!.Tilemap!;
         _tileLayer = Math.Clamp(_tileLayer, 0, Math.Max(0, settings.Layers.Length - 1));
-        if (EditorWidgets.Segment("##select", EditorIcon.MousePointerClick, "Select objects instead of painting", _tileTool is null)) _tileTool = null;
+        if (EditorWidgets.Segment("##select", EditorIcon.MousePointerClick, "Select objects instead of painting", _brushes.Tile is null)) _brushes.Pick(null);
         foreach (var (tool, icon, tooltip) in TileTools)
         {
             EditorWidgets.NextSegment();
-            if (EditorWidgets.Segment($"##{tool}", icon, tooltip, _tileTool == tool)) SetTileTool(tool);
+            if (EditorWidgets.Segment($"##{tool}", icon, tooltip, _brushes.Tile == tool)) _brushes.Pick(tool);
         }
 
         EditorWidgets.Section(EditorIcon.Layers, "Layers");
@@ -186,12 +185,6 @@ internal sealed partial class EditorApp
         ImGui.EndChild();
     }
 
-    private void SetTileTool(TileTool tool)
-    {
-        _tileTool = tool;
-        _terrainPaint = _texturePaintEnabled = false;
-    }
-
     private void DrawTiles(Tileset tileset)
     {
         var image = TilePalette.Show(tileset.Texture, _assets);
@@ -208,7 +201,7 @@ internal sealed partial class EditorApp
             if (ImGui.InvisibleButton("##tile", new Vector2(side), ImGuiButtonFlags.EnableNav))
             {
                 _tile = tile.Id;
-                if (_tileTool is null or TileTool.Eraser or TileTool.Picker) SetTileTool(TileTool.Brush);
+                if (_brushes.Tile is null or TileTool.Eraser or TileTool.Picker) _brushes.Pick(TileTool.Brush);
             }
             if (ImGui.IsItemVisible()) DrawTile(ImGui.GetWindowDrawList(), tile, image ? TilePalette : null, start, side, _tile == tile.Id);
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort)) EditorWidgets.SetTooltip(DescribeTile(tile, image ? TilePalette.Sheet : null, image));
@@ -248,7 +241,7 @@ internal sealed partial class EditorApp
     /// <summary>Paints the selected tilemap with the palette's tool. True while the pointer belongs to it.</summary>
     private bool HandleTileBrush(Node? selected, bool overView, Vector2 mouse, Vector2 size)
     {
-        if (!Editing || !_tilePaletteOpen || _tileTool is not { } tool || selected?.Components?.Tilemap is not { } settings
+        if (!Editing || !_tilePaletteOpen || _brushes.Tile is not { } tool || selected?.Components?.Tilemap is not { } settings
             || _tileLayer >= settings.Layers.Length || selected.Runtime.Tilemap is not { } map || !overView && _tileStroke is null)
         {
             _tileStroke = null;
@@ -265,7 +258,9 @@ internal sealed partial class EditorApp
                 switch (tool)
                 {
                     case TileTool.Picker:
-                        if (TilemapEditing.Pick(settings, _tileLayer, at) is { } picked) (_tileLayer, _tile, _tileTool) = (picked.Layer, picked.Tile, TileTool.Brush);
+                        if (TilemapEditing.Pick(settings, _tileLayer, at) is not { } picked) break;
+                        (_tileLayer, _tile) = (picked.Layer, picked.Tile);
+                        _brushes.Pick(TileTool.Brush);
                         break;
                     case TileTool.Fill:
                         if (map.Bounds is not { } bounds || at.X < bounds.Min.X || at.Y < bounds.Min.Y || at.X > bounds.Max.X || at.Y > bounds.Max.Y)

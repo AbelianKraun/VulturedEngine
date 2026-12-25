@@ -66,7 +66,13 @@ internal sealed partial class Workspace
     {
         using var locked = Lock();
         var current = Settings;
-        var localization = edit(current.Localization ?? new());
+        var settings = WithLocalization(current, edit(current.Localization ?? new()));
+        SaveSettings(settings);
+        return settings;
+    }
+
+    private ProjectSettings WithLocalization(ProjectSettings current, LocalizationSettings localization)
+    {
         localization.Validate();
         var assets = new ProjectAssets(Assets);
         foreach (var table in localization.Tables ?? []) _ = assets.ReadStringTable(table);
@@ -76,8 +82,6 @@ internal sealed partial class Workspace
             try { _ = new FontFace(assets.ReadBytes(font), font); }
             catch (InvalidDataException error) { throw new ArgumentException($"The font '{font}' cannot be used. {error.Message}", error); }
         }
-        var settings = current with { Localization = localization };
-        SaveSettings(settings);
-        return settings;
+        return current with { Localization = localization };
     }
 }

@@ -9,7 +9,6 @@ internal sealed partial class EditorApp
     private static readonly string[] SculptModes = ["Raise", "Lower", "Smooth", "Flatten", "Set height", "Ramp", "Noise", "Sharpen", "Stamp"];
     private static readonly string[] FalloffCurves = ["Smooth", "Linear", "Dome", "Peak"];
 
-    private bool _sculptMode;
     private int _sculptBrush;
     private int _falloffCurve;
     private float _sculptSpeed = 2;
@@ -36,12 +35,7 @@ internal sealed partial class EditorApp
 
     private void DrawTerrainSculpt(LandscapeSettings current)
     {
-        if (EditorWidgets.CheckProperty("Sculpt the ground", ref _sculptMode) && _sculptMode)
-        {
-            (_scatterMode, _holeMode, _terrainPaint) = (false, false, true);
-            (_texturePaintEnabled, _tileTool) = (false, null);
-        }
-        if (_sculptMode)
+        if (GroundBrushToggle("Sculpt the ground", GroundBrush.Sculpt))
         {
             EditorWidgets.Combo("Sculpting brush", ref _sculptBrush, SculptModes);
             EditorWidgets.Combo("Falloff curve", ref _falloffCurve, FalloffCurves);
@@ -227,12 +221,13 @@ internal sealed partial class EditorApp
     /// <summary>Shows on the ground what the brush reaches, and inside it where it has its full strength.</summary>
     private void DrawTerrainBrushPreview(Heightfield field, Vector2 point, Vector2 origin, Vector2 screenSize, ImDrawListPtr draw)
     {
-        var square = _holeMode ? _squareHole : _sculptMode && SculptBrush == TerrainBrushMode.Stamp;
-        var turn = Matrix3x2.CreateRotation(square && !_holeMode ? _stampRotation * (MathF.PI / 180) : 0);
+        var hole = _brushes.Ground == GroundBrush.Holes;
+        var square = hole ? _squareHole : _brushes.Ground == GroundBrush.Sculpt && SculptBrush == TerrainBrushMode.Stamp;
+        var turn = Matrix3x2.CreateRotation(square && !hole ? _stampRotation * (MathF.PI / 180) : 0);
         var center = _ramp?.From ?? point;
         Outline(center, _brushRadius, Color(Accent), 2);
         var full = _brushRadius * (1 - _brushFalloff);
-        if (!_holeMode && full > 0) Outline(center, full, Color(Accent with { W = 0.45f }), 1);
+        if (!hole && full > 0) Outline(center, full, Color(Accent with { W = 0.45f }), 1);
         if (_ramp is not { } ramp || ramp.From == ramp.To) return;
         Outline(ramp.To, _brushRadius, Color(Accent), 2);
         var side = Vector2.Normalize(ramp.To - ramp.From);

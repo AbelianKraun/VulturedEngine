@@ -53,10 +53,8 @@ internal sealed class TerrainEdit(Scene scene)
 internal sealed partial class EditorApp
 {
     private TerrainEdit? _terrainEdit;
-    private bool _terrainPaint;
+    private readonly SceneBrushes _brushes = new();
     private int _paintLayer;
-    private bool _scatterMode;
-    private bool _holeMode;
     private bool _squareHole;
     private string _scatterSource = "Bush";
     private float _brushRadius = 3;
@@ -70,9 +68,10 @@ internal sealed partial class EditorApp
         if (edit.Owner != _editScene || _editScene.Landscape is null)
         {
             _terrainEdit = null;
-            _terrainPaint = false;
+            _brushes.LeaveTerrain();
             _lastPaint = null;
             _ramp = null;
+            (_resizeSamples, _resizeSize) = (0, 0);
             return;
         }
         if (edit.Changed && !active && Editing)
@@ -199,8 +198,7 @@ internal sealed partial class EditorApp
         current = layered;
         DrawTerrainBrush(current);
         DrawTerrainSculpt(current);
-        if (EditorWidgets.CheckProperty("Scatter foliage or prefab", ref _scatterMode) && _scatterMode) (_holeMode, _sculptMode) = (false, false);
-        if (_scatterMode)
+        if (GroundBrushToggle("Scatter foliage or prefab", GroundBrush.Scatter))
         {
             string? source = ProjectAssets.IsPrefab(_scatterSource) ? _scatterSource : $"builtin:{_scatterSource}";
             if (PickAsset("Scatter source", null, ref source, new[] { "builtin:Bush", "builtin:Conifer", "builtin:Broadleaf" }
@@ -240,8 +238,16 @@ internal sealed partial class EditorApp
         }
     }
 
+    /// <summary>A checkbox for one use of the terrain brush. Returns whether it is on.</summary>
+    private bool GroundBrushToggle(string label, GroundBrush ground)
+    {
+        var on = _brushes.Ground == ground;
+        if (EditorWidgets.CheckProperty(label, ref on)) _brushes.Use(ground, on);
+        return on;
+    }
+
     /// <summary>Why the selected edit layer takes no strokes of the brush in hand. Holes and scattered objects belong to no layer.</summary>
-    private string? GroundProblem(LandscapeSettings settings) => !_holeMode && !_scatterMode
+    private string? GroundProblem(LandscapeSettings settings) => _brushes.Ground is GroundBrush.Paint or GroundBrush.Sculpt
         ? TerrainPathEditing.BrushProblem(settings, ActiveEditLayer(settings)) : null;
 
     private static GrassSettings DrawGrassFieldSettings(GrassSettings grass)
@@ -301,12 +307,12 @@ internal sealed partial class EditorApp
             ReleaseTerrainStroke();
             _lastPaint = null;
         }
-        if (!Editing || !_terrainPaint || !overView || _terrainEdit?.Owner != _editScene ||
+        if (!Editing || _brushes.Active != SceneBrush.Terrain || !overView || _terrainEdit?.Owner != _editScene ||
             _editScene.Landscape is not { } settings || Renderer.Terrain is not { } terrain)
             return false;
         var ray = _viewCamera.ScreenPointToRay(mouse, screenSize);
         // The hole brush also aims at the ground a hole had, to give it back.
-        if (!terrain.Heightfield.Raycast(ray.Origin, ray.Direction, _viewCamera.Far, out var distance, throughHoles: !_holeMode)) return true;
+        if (!terrain.Heightfield.Raycast(ray.Origin, ray.Direction, _viewCamera.Far, out var distance, throughHoles: _brushes.Ground != GroundBrush.Holes)) return true;
         var world = ray.GetPoint(distance);
         var point = new Vector2(world.X, world.Z);
         DrawTerrainBrushPreview(terrain.Heightfield, point, origin, screenSize, draw);
@@ -315,19 +321,19 @@ internal sealed partial class EditorApp
             if (ImGui.IsMouseClicked(ImGuiMouseButton.Left)) Report(problem, error: true);
             return true;
         }
-        if (_sculptMode)
+        if (_brushes.Ground == GroundBrush.Sculpt)
         {
             Try(() => SculptGround(terrain, world, held));
             return true;
         }
         if (held && (_lastPaint is not { } previous || Vector2.Distance(previous, point) > MathF.Max(_brushRadius * 0.3f, 0.03f)))
         {
-            if (_holeMode)
+            if (_brushes.Ground == GroundBrush.Holes)
             {
                 StrokeHole(settings, point);
                 return true;
             }
-            if (_scatterMode)
+            if (_brushes.Ground == GroundBrush.Scatter)
             {
                 var erase = ImGui.GetIO().KeyCtrl;
                 Try(() =>
@@ -341,7 +347,7 @@ internal sealed partial class EditorApp
                     Func<Node> create = ProjectAssets.IsPrefab(_scatterSource) ? _project.Prefabs.InstanceFactory(_scatterSource)
                         : () => new(_scatterSource) { Components = new() { MeshRenderer = new() { Mesh = "builtin:" + _scatterSource } } };
                     var placed = _editScene.PaintScatter(terrain.Heightfield, point, _brushRadius, _scatterSource, create);
-                    try { _graphics.Bind(_editScene); }
+                    try { _graphics.Bind(_editScene, placed); }
                     catch
                     {
                         foreach (var node in placed) _editScene.Root.Remove(node);

@@ -32,6 +32,13 @@ internal sealed partial class EditorApp
     private string _buildIcon = "";
     private string _buildConfiguration = "Release";
     private string _buildTextureQuality = nameof(Bc7Quality.Balanced);
+    /// <summary>What went wrong in the build dialog, shown above its buttons.</summary>
+    private string _buildError = "";
+    /// <summary>Counts how often the dialog opened, so that the end of a check only reaches the one that started it.</summary>
+    private int _buildOpening;
+    private bool _buildChecking;
+    /// <summary>What the dialog does next, after a check of the scenes ended.</summary>
+    private Action? _buildChecked;
     private string _buildRuntime = "";
     private string _buildStartup = "";
     private readonly HashSet<string> _buildScenes = new(StringComparer.Ordinal);
@@ -42,7 +49,11 @@ internal sealed partial class EditorApp
     private bool _hierarchyVisible;
     private (EditorSelection? Source, long Revision) _presentedSelection;
     private Guid? _revealNode;
-    private readonly HashSet<Guid> _revealParents = [];
+    private readonly HierarchyRows _hierarchyRows = new(MembersOf);
+    private (Scene? Scene, long? Version, string Text) _filtered;
+    private HierarchyFilter? _filter;
+    /// <summary>A selected node under the pressed button. It becomes the only one when the button goes up without a drag.</summary>
+    private Guid? _pressedNode;
     private enum InspectorPage { Object, Scene, Project, Asset }
     private InspectorPage? _inspectorRequest;
     private InspectorPage? _visibleInspector;
@@ -84,7 +95,7 @@ internal sealed partial class EditorApp
         var start = ImGui.GetCursorPosX() + 16 * Scale;
         var available = width - start - 12 * Scale;
         if (available < 66 * Scale) return;
-        var state = _changedOnDisk ? "Changed on disk" : _dirty ? "Unsaved" : "";
+        var state = _history.FileMissing ? "Removed from disk" : _changedOnDisk ? "Changed on disk" : _dirty ? "Unsaved" : "";
         var trail = EditingPrefab ? [.. _prefabTrail, _sceneName] : new[] { _sceneName };
         var title = string.Join("   /   ", trail.Select(DocumentTitle).Prepend(_projectHeader.Name));
         var label = available < 250 * Scale ? DocumentTitle(_sceneName) : title;
@@ -95,7 +106,7 @@ internal sealed partial class EditorApp
         ImGui.SetCursorPosX(MathF.Max(start, (width - extent) * .5f));
         ImGui.TextUnformatted(visible);
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort)) EditorWidgets.SetTooltip(title);
-        if (state.Length > 0) ImGui.TextColored(_changedOnDisk ? Error : Warning, state);
+        if (state.Length > 0) EditorWidgets.ColoredText(_changedOnDisk ? Error : Warning, state);
         ImGui.PopFont();
     }
 
@@ -185,6 +196,8 @@ internal sealed partial class EditorApp
         if (fullBuild ? EditorWidgets.Toolbar(EditorIcon.Package, "Build settings", enabled: canEdit)
             : EditorWidgets.IconButton(EditorIcon.Package, $"Build settings ({ShortcutLabel(EditorCommand.BuildSettings)})", canEdit))
             RunCommand(EditorCommand.BuildSettings);
+        if (fullBuild && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled | ImGuiHoveredFlags.DelayShort))
+            EditorWidgets.SetTooltip($"Build settings ({ShortcutLabel(EditorCommand.BuildSettings)})");
         ImGui.SameLine();
         if (EditorWidgets.IconButton(EditorIcon.Settings, $"Preferences ({ShortcutLabel(EditorCommand.Preferences)})"))
             _preferencesOpen = !_preferencesOpen;
@@ -206,7 +219,8 @@ internal sealed partial class EditorApp
     private void SelectTool(TransformTool tool)
     {
         _transformTool = tool;
-        (_showColliderHandles, _showHitboxHandles, _showRagdollHandles) = (false, false, false);
+        // Each of these hides the gizmo that the tool is chosen for.
+        (_showColliderHandles, _showHitboxHandles, _showRagdollHandles, _paintAnchors, _outlineTool) = (false, false, false, false, null);
     }
 
     private void HandleShortcuts()
@@ -235,12 +249,11 @@ internal sealed partial class EditorApp
         if (_presentedSelection == (_selection, _selection.Revision)) return;
         _presentedSelection = (_selection, _selection.Revision);
         _revealNode = _selection.Active;
-        _revealParents.Clear();
         _activeField = null;
         if (_selection.Active is not { } id) return;
         _inspectorRequest = InspectorPage.Object;
         for (var parent = SceneEditing.Find(_editScene, id).Parent; parent is not null; parent = parent.Parent)
-            _revealParents.Add(parent.Id);
+            _hierarchyRows.Open(parent, true);
     }
 
     private void DrawHierarchy()
@@ -301,21 +314,21 @@ internal sealed partial class EditorApp
         var changed = EditorWidgets.Search("##hierarchySearch", "Find name, t:type, tag:tag", ref _hierarchySearch, 128, out var enter);
         if (_hierarchySearch.Length == 0 && ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort))
             EditorWidgets.SetTooltip("Search names, components or scripts (t:light), or tags (tag:player).");
-        var filter = HierarchyFilter.Create(_editScene.Root, _hierarchySearch);
+        var filter = CurrentFilter();
         if (enter && filter?.Matches.Count == 1) _selection.Replace(filter.Matches.Single());
         if (changed) ImGui.SetNextWindowScroll(new(0, 0));
         if (ImGui.BeginChild(filter is null ? "##tree" : "##filteredTree", Vector2.Zero))
         {
-            if (filter is null || filter.Shown.Count > 0) DrawNode(_editScene.Root, filter);
+            if (filter is null || filter.Shown.Count > 0) DrawRows(_hierarchyRows.Update(_editScene.Root, filter), filter);
             else EditorWidgets.EmptyState("No matching objects.");
             if (ImGui.IsWindowHovered() && !ImGui.IsAnyItemHovered() && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
                 _selection.Replace();
             _revealNode = null;
-            _revealParents.Clear();
         }
         ImGui.EndChild();
         DrawSortingPopup();
         if (_draggedNode is not null && ImGui.IsMouseReleased(ImGuiMouseButton.Left)) _draggedNode = null;
+        if (ImGui.IsMouseReleased(ImGuiMouseButton.Left)) _pressedNode = null;
         ImGui.EndDisabled();
         EditorWidgets.EndPanel();
     }
@@ -369,19 +382,39 @@ internal sealed partial class EditorApp
         _ => EditorIcon.CircleDashed,
     };
 
-    /// <param name="instance">The nodes that the prefab instance around this one has from its prefab; null outside of one.</param>
-    private unsafe void DrawNode(Node node, HierarchyFilter? filter, HashSet<Guid>? instance = null)
+    /// <summary>The filter typed over the hierarchy. The edited scene is searched again only after a change; in Play anything can change it.</summary>
+    private HierarchyFilter? CurrentFilter()
     {
-        var added = instance?.Contains(node.Id) == false;
-        if ((instance is null || added) && node.Prefab is { } link) instance = MembersOf(link);
-        var children = node.Children.Where(child => !child.Transient && (filter?.Shown.Contains(child.Id) ?? true)).ToArray();
+        var now = (_editScene, SceneVersion, _hierarchySearch);
+        if (now.SceneVersion is not null && _filtered == now) return _filter;
+        _filtered = now;
+        return _filter = HierarchyFilter.Create(_editScene.Root, _hierarchySearch);
+    }
+
+    /// <summary>Draws the rows in view, and those that need a widget wherever they are.</summary>
+    private unsafe void DrawRows(IReadOnlyList<HierarchyRow> rows, HierarchyFilter? filter)
+    {
+        var clipper = new ImGuiListClipperPtr(ImGuiNative.ImGuiListClipper_ImGuiListClipper());
+        clipper.Begin(rows.Count);
+        if ((_revealNode ?? _renaming ?? _draggedNode) is not null)
+            for (var index = 0; index < rows.Count; index++)
+                if (rows[index].Node.Id is var id && (id == _revealNode || id == _renaming || id == _draggedNode)) clipper.IncludeItemByIndex(index);
+        while (clipper.Step())
+            for (var index = clipper.DisplayStart; index < clipper.DisplayEnd; index++) DrawRow(rows[index], filter);
+        clipper.Destroy();
+    }
+
+    private unsafe void DrawRow(HierarchyRow row, HierarchyFilter? filter)
+    {
+        var (node, added) = (row.Node, row.Added);
+        var indent = row.Depth * ImGui.GetStyle().IndentSpacing;
+        if (indent > 0) ImGui.Indent(indent);
         var renaming = _renaming == node.Id;
-        var flags = ImGuiTreeNodeFlags.OpenOnArrow
+        var flags = ImGuiTreeNodeFlags.OpenOnArrow | ImGuiTreeNodeFlags.NoTreePushOnOpen
             | (renaming ? ImGuiTreeNodeFlags.None : ImGuiTreeNodeFlags.SpanAvailWidth)
             | (_selection.Ids.Contains(node.Id) ? ImGuiTreeNodeFlags.Selected : ImGuiTreeNodeFlags.None)
-            | (children.Length == 0 ? ImGuiTreeNodeFlags.Leaf : ImGuiTreeNodeFlags.None);
-        if (node.Parent is null) flags |= ImGuiTreeNodeFlags.DefaultOpen;
-        if (children.Length > 0 && (filter is not null || _revealParents.Contains(node.Id))) ImGui.SetNextItemOpen(true);
+            | (row.HasChildren ? ImGuiTreeNodeFlags.None : ImGuiTreeNodeFlags.Leaf);
+        if (row.HasChildren) ImGui.SetNextItemOpen(row.Open);
         var muted = !node.Visible || filter is not null && !filter.Matches.Contains(node.Id);
         if (muted) ImGui.PushStyleColor(ImGuiCol.Text, Muted);
         var label = renaming ? "" : added ? EditorWidgets.Label(EditorIcon.Plus, DisplayName(node.Name)) : DisplayName(node.Name);
@@ -392,6 +425,7 @@ internal sealed partial class EditorApp
         if (sortingWidth > ImGui.GetContentRegionAvail().X * 0.45f) (sorting, sortingWidth) = (null, 0);
         var expanded = EditorWidgets.TreeRow(NodeIcon(node), $"{label}###{node.Id}", flags, canHide ? EditorWidgets.RowHeight + sortingWidth / Scale : 0);
         if (muted) ImGui.PopStyleColor();
+        if (row.HasChildren && filter is null && expanded != row.Open) _hierarchyRows.Open(node, expanded);
         if (added && ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort)) EditorWidgets.SetTooltip("Added to this instance. The prefab does not have it.");
         if (_revealNode == node.Id && !ImGui.IsItemVisible()) ImGui.SetScrollHereY(.5f);
         var overEye = canHide && EditorWidgets.DrawVisibilityAndCheckHover(node.Visible);
@@ -400,8 +434,11 @@ internal sealed partial class EditorApp
         {
             if (overEye) ToggleVisibility(node);
             else if (overSorting && MouseSelectionMode() == SelectionMode.Replace) _sortingNode = node.Id;
+            else if (MouseSelectionMode() == SelectionMode.Replace && _selection.Ids.Count > 1 && _selection.Ids.Contains(node.Id)) _pressedNode = node.Id;
             else _selection.Apply([node.Id], MouseSelectionMode());
         }
+        // A press on a selected row can begin a drag of the whole selection.
+        if (_pressedNode == node.Id && _draggedNode is null && ImGui.IsMouseReleased(ImGuiMouseButton.Left) && ImGui.IsItemHovered()) _selection.Replace(node.Id);
         // Double-click frames the node in the Scene View, as in Unity; F2 renames.
         if (!overEye && !overSorting && MouseSelectionMode() == SelectionMode.Replace && node.Parent is not null && ImGui.IsItemHovered() && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
         {
@@ -413,14 +450,17 @@ internal sealed partial class EditorApp
         {
             _draggedNode = node.Id;
             ImGui.SetDragDropPayload("VULTURED_NODE", IntPtr.Zero, 0);
-            ImGui.TextUnformatted(node.Name);
+            ImGui.TextUnformatted(_selection.Ids.Count > 1 && _selection.Ids.Contains(node.Id) ? $"{_selection.Ids.Count} objects" : node.Name);
             ImGui.EndDragDropSource();
         }
         if (_draggedNode is { } moving && ImGui.BeginDragDropTarget())
         {
             var payload = ImGui.AcceptDragDropPayload("VULTURED_NODE");
-            if (payload.NativePtr != null && payload.IsDelivery() && moving != node.Id)
-                Try(() => Mutate($"Reparent {SceneEditing.Find(_editScene, moving).Name}", () => SceneEditing.Reparent(_editScene, moving, node.Id)));
+            if (payload.NativePtr != null && payload.IsDelivery())
+            {
+                var dropped = EditorSelection.Dropped(_editScene, _selection.Ids, moving, node);
+                Reparent(dropped, node, dropped.Length == 1 ? $"Reparent {dropped[0].Name}" : $"Reparent {dropped.Length} objects");
+            }
             ImGui.EndDragDropTarget();
         }
         AcceptScriptDrop([node]);
@@ -430,9 +470,7 @@ internal sealed partial class EditorApp
             ImGui.SameLine();
             DrawRenameField(node);
         }
-        if (!expanded) return;
-        foreach (var child in children) DrawNode(child, filter, instance);
-        ImGui.TreePop();
+        if (indent > 0) ImGui.Unindent(indent);
     }
 
     private void ToggleVisibility(Node node) => Try(() =>
@@ -584,7 +622,7 @@ internal sealed partial class EditorApp
         var start = ImGui.GetCursorScreenPos();
         var width = ImGui.GetContentRegionAvail().X;
         ImGui.AlignTextToFramePadding();
-        ImGui.TextColored(Accent, EditorWidgets.Glyph(NodeIcon(node)));
+        EditorWidgets.ColoredText(Accent, EditorWidgets.Glyph(NodeIcon(node)));
         ImGui.SameLine();
         ImGui.SetNextItemWidth(-EditorWidgets.RowHeight * Scale - ImGui.GetStyle().ItemSpacing.X);
         var name = node.Name;
@@ -747,7 +785,7 @@ internal sealed partial class EditorApp
         if (changed && nodes is not null && Escaped(nodes)) _cancelEdit |= _activeField == field;
         else if (changed)
         {
-            Try(() => Mutate(name ?? $"Change {char.ToLowerInvariant(field[0])}{field[1..]}", change,
+            Try(() => Mutate(name ?? $"Change {ComponentEditing.InSentence(field)}", change,
                 _activeField == field, nodes, settingsOnly: nodes is null));
             _activeField = field;
         }
@@ -815,7 +853,7 @@ internal sealed partial class EditorApp
         if (selectionWidth > 0)
         {
             ImGui.SameLine(right - branchWidth - selectionWidth);
-            ImGui.TextColored(Muted, mode);
+            EditorWidgets.ColoredText(Muted, mode);
         }
         if (branchWidth > 0)
         {
@@ -832,6 +870,9 @@ internal sealed partial class EditorApp
     private void LoadBuildSettings()
     {
         _webWarnings = null;
+        _buildError = "";
+        _buildOpening++;
+        _buildChecking = false;
         _scenes = _project.ListScenes();
         var settings = _project.Settings;
         var build = settings.Build ?? new();
@@ -849,7 +890,7 @@ internal sealed partial class EditorApp
         _buildRuntime = build.Runtime ?? PlayerPublish.DefaultRid;
         _buildScenes.Clear();
         _buildScenes.UnionWith((build.Scenes ?? [settings.StartupScene]).Where(_scenes.Contains));
-        _buildStartup = _buildScenes.Contains(build.Scenes?.FirstOrDefault() ?? "") ? build.Scenes![0] : settings.StartupScene;
+        _buildStartup = BuildChoices.Startup(build.Scenes, _buildScenes, settings.StartupScene);
     }
 
     private void DrawBuildPopup()
@@ -863,54 +904,65 @@ internal sealed partial class EditorApp
                 ImGui.OpenPopup("Build settings");
             });
         }
-        if (!ImGui.IsPopupOpen("Build settings")) return;
+        if (!ImGui.IsPopupOpen("Build settings"))
+        {
+            _buildChecked = null;
+            return;
+        }
         var display = ImGui.GetIO().DisplaySize;
         ImGui.SetNextWindowSize(Vector2.Min(new Vector2(510, 818) * Scale, display - new Vector2(24 * Scale)));
         ImGui.SetNextWindowPos(display / 2, ImGuiCond.Appearing, new(.5f));
         if (!EditorWidgets.BeginPopupModal("Build settings", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoSavedSettings)) return;
         ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, EditorStyle.Padding(EditorDensity.Form, ImGui.GetFontSize()));
+        if (_buildChecked is { } checkedScenes)
+        {
+            _buildChecked = null;
+            _buildChecking = false;
+            TryBuild(checkedScenes);
+        }
+        var missing = BuildMissing;
+        var note = _buildError.Length > 0 ? _buildError : missing ?? "";
         var footer = 2 * ImGui.GetFrameHeightWithSpacing();
+        if (note.Length > 0) footer += ImGui.CalcTextSize(note, false, ImGui.GetContentRegionAvail().X).Y + ImGui.GetStyle().ItemSpacing.Y;
+        // An export goes on with these settings when the check of its scenes ends.
+        ImGui.BeginDisabled(_buildChecking);
         if (ImGui.BeginChild("##buildForm", new(0, -footer))) DrawBuildForm();
         ImGui.EndChild();
 
         ImGui.SetNextItemWidth(-1);
         EditorWidgets.InputTextWithHint("##buildPath", "Export to a new directory (relative to project or absolute)", ref _buildPath, 1024);
-        var canSave = CanSaveBuild;
-        if (EditorWidgets.Dialog("Save settings", enabled: canSave)) Try(() =>
+        ImGui.EndDisabled();
+        if (_buildError.Length > 0) EditorWidgets.ErrorText(note);
+        else if (note.Length > 0) EditorWidgets.EmptyState(note);
+        var canSave = missing is null;
+        if (EditorWidgets.Dialog("Save settings", enabled: canSave)) TryBuild(() =>
         {
-            _project.SaveBuildSettings(BuildOptions());
+            var options = BuildOptions();
+            _project.SaveBuildSettings(options);
             Report("Build settings saved");
+            try { BuildExport.CheckOptions(_project, options); }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                _buildError = $"Saved, but not ready to export. {error.GetBaseException().Message}";
+                return;
+            }
             ImGui.CloseCurrentPopup();
         });
         ImGui.SameLine();
         var warned = _buildRuntime == PlayerPublish.WebRid && _webWarnings is { Length: > 0 };
         if (EditorWidgets.Dialog(warned ? "Export with warnings" : "Export player", EditorTone.Positive, canSave && !string.IsNullOrWhiteSpace(_buildPath)))
         {
-            Try(() =>
+            TryBuild(() =>
             {
-                SaveAllScenes();
-                var target = _buildPath.Trim();
                 var options = BuildOptions();
-                if (options.Runtime == PlayerPublish.WebRid)
+                BuildExport.CheckOptions(_project, options);
+                SaveAllScenes();
+                var seen = warned ? _webWarnings : null;
+                if (options.Runtime != PlayerPublish.WebRid) ExportPlayer(options);
+                else CheckWebScenes(options.Scenes!, () =>
                 {
-                    var warnings = BuildReport.Preflight(_project, options.Scenes);
-                    var confirmed = warned && warnings.SequenceEqual(_webWarnings!);
-                    _webWarnings = warnings;
-                    if (warnings.Length > 0 && !confirmed) return;
-                }
-                var additive = AdditiveSceneFiles().Select(file => file.Name)
-                    .Where(name => options.Scenes!.Skip(1).Contains(name, StringComparer.Ordinal)).ToArray();
-                options = options with { Additive = additive };
-                _project.SaveBuildSettings(options);
-                BeginJob(() => BuildExport.Build(_project, target, null, _shutdown.Token, options), _ =>
-                {
-                    var directory = Path.GetFullPath(target, _project.PathOnDisk);
-                    Report($"Player exported to {directory}");
-                    _lastBuildReport = System.Text.Json.JsonSerializer.Deserialize<BuildReport>(
-                        File.ReadAllText(Path.Combine(directory, BuildReport.FileName)), Workspace.Json);
-                    _showBuildReport = true;
-                }, "Exporting player…");
-                ImGui.CloseCurrentPopup();
+                    if (_webWarnings!.Length == 0 || seen is not null && _webWarnings.SequenceEqual(seen)) ExportPlayer(options);
+                });
             });
         }
         ImGui.SameLine();
@@ -919,12 +971,65 @@ internal sealed partial class EditorApp
         ImGui.EndPopup();
     }
 
+    /// <summary>Exports with <paramref name="options"/> and closes the dialog, which is the current popup.</summary>
+    private void ExportPlayer(BuildSettings options)
+    {
+        var target = _buildPath.Trim();
+        var open = BuildChoices.Additive(options.Scenes!, AdditiveSceneFiles().Select(file => file.Name));
+        if (open.Length > 0) options = options with { Additive = open };
+        _project.SaveBuildSettings(options);
+        BeginJob(() => BuildExport.Build(_project, target, null, _shutdown.Token, options), _ =>
+        {
+            var directory = Path.GetFullPath(target, _project.PathOnDisk);
+            Report($"Player exported to {directory}");
+            _lastBuildReport = System.Text.Json.JsonSerializer.Deserialize<BuildReport>(
+                File.ReadAllText(Path.Combine(directory, BuildReport.FileName)), Workspace.Json);
+            _showBuildReport = true;
+        }, "Exporting player…");
+        ImGui.CloseCurrentPopup();
+    }
+
+    /// <summary>Reads the saved scenes in the background, then sets <see cref="_webWarnings"/> and runs <paramref name="then"/> in the dialog, if it is still open.</summary>
+    private void CheckWebScenes(string[] scenes, Action? then = null)
+    {
+        var opening = _buildOpening;
+        _buildChecking = true;
+        BeginJob(async () =>
+        {
+            var check = Task.Run(() => BuildReport.Preflight(_project, scenes));
+            await Task.WhenAny(check);
+            return check;
+        }, check =>
+        {
+            Report("Checked the saved scenes");
+            if (opening != _buildOpening) return;
+            _buildChecked = () =>
+            {
+                _webWarnings = check.GetAwaiter().GetResult();
+                then?.Invoke();
+            };
+        }, "Checking the saved scenes…");
+    }
+
+    /// <summary>As <see cref="Try"/>, with the error in the dialog, which covers the status bar.</summary>
+    private void TryBuild(Action action)
+    {
+        _buildError = "";
+        try { action(); }
+        catch (Exception error)
+        {
+            _buildError = error.GetBaseException().Message;
+            Report(_buildError, error: true);
+        }
+    }
+
     private BuildSettings BuildOptions()
     {
+        var saved = _project.Settings.Build;
+        string[] scenes = [_buildStartup, .. _scenes.Where(scene => scene != _buildStartup && _buildScenes.Contains(scene))];
         return new(_buildName.Trim(), _buildVersion.Trim(),
             string.IsNullOrWhiteSpace(_buildIcon) ? null : _buildIcon.Trim(), _buildConfiguration, _buildRuntime,
-            [_buildStartup, .. _scenes.Where(scene => scene != _buildStartup && _buildScenes.Contains(scene))],
-            _project.Settings.Build?.ExtraAssets,
+            scenes, saved?.ExtraAssets, Additive: saved?.Additive is { } additive ? BuildChoices.Additive(scenes, additive) : null,
             Company: Optional(_buildCompany), BundleId: Optional(_buildBundleId), Copyright: Optional(_buildCopyright),
             Description: Optional(_buildDescription), Splash: Optional(_buildSplash),
             TextureQuality: Enum.Parse<Bc7Quality>(_buildTextureQuality), Web: WebBuildOptions());
@@ -932,7 +1037,12 @@ internal sealed partial class EditorApp
         static string? Optional(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }
 
-    private bool CanSaveBuild => _buildScenes.Contains(_buildStartup) && !string.IsNullOrWhiteSpace(_buildName);
+    /// <summary>Why the build can be neither saved nor exported now, or null when it can.</summary>
+    private string? BuildMissing => _buildChecking ? "Checking the saved scenes…"
+        : _job is not null ? "Wait for the current task to finish."
+        : _buildScenes.Count == 0 ? "Include a scene to save or export."
+        : !_buildScenes.Contains(_buildStartup) ? "Choose a startup scene to save or export."
+        : string.IsNullOrWhiteSpace(_buildName) ? "Enter a product name to save or export." : null;
 
     private void DrawBuildForm()
     {
@@ -987,12 +1097,12 @@ internal sealed partial class EditorApp
         Choice("##Startup scene", ref _buildStartup, _scenes.Where(_buildScenes.Contains));
         if (_buildRuntime == PlayerPublish.WebRid)
         {
-            if (EditorWidgets.Dialog("Check saved scenes", enabled: CanSaveBuild))
-                Try(() => _webWarnings = BuildReport.Preflight(_project, BuildOptions().Scenes));
+            if (EditorWidgets.Dialog("Check saved scenes", enabled: BuildMissing is null))
+                TryBuild(() => CheckWebScenes(BuildOptions().Scenes!));
             if (_webWarnings is not null)
             {
                 ImGui.SameLine();
-                ImGui.TextUnformatted($"{_webWarnings.Length} web warnings");
+                ImGui.TextUnformatted(_webWarnings.Length == 1 ? "1 web warning" : $"{_webWarnings.Length} web warnings");
                 if (_webWarnings.Length > 0)
                 {
                     if (ImGui.BeginChild("##webWarnings", new(-1, 124 * Scale)))
@@ -1015,8 +1125,8 @@ internal sealed partial class EditorApp
         foreach (var warning in warnings)
         {
             var location = warning.Node is null ? warning.Scene : $"{warning.Scene} / {warning.Node}";
-            ImGui.TextWrapped($"{location} · {warning.Feature}");
-            ImGui.TextWrapped(warning.Message);
+            EditorWidgets.WrappedText($"{location} · {warning.Feature}");
+            EditorWidgets.WrappedText(warning.Message);
             ImGui.Separator();
         }
     }
@@ -1027,9 +1137,9 @@ internal sealed partial class EditorApp
         ImGui.SetNextWindowSize(new(560 * Scale, 440 * Scale), ImGuiCond.FirstUseEver);
         if (EditorWidgets.BeginPanel("Build report", ref _showBuildReport))
         {
-            ImGui.TextUnformatted($"{report.Platform} · {report.PackBytes:N0} bytes in game.pack before transport compression");
+            ImGui.TextUnformatted($"{report.Platform} · {Count(report.PackBytes)} bytes in game.pack before transport compression");
             DrawBuildWarnings(report.Warnings);
-            ImGui.TextUnformatted($"{report.Assets.Length} assets · {report.AssetBytes:N0} cooked bytes");
+            ImGui.TextUnformatted($"{report.Assets.Length} assets · {Count(report.AssetBytes)} cooked bytes");
             if (ImGui.BeginTable("##buildAssets", 2, ImGuiTableFlags.RowBg | ImGuiTableFlags.Resizable))
             {
                 ImGui.TableSetupColumn("Cooked bytes", ImGuiTableColumnFlags.WidthFixed, 112 * Scale);
@@ -1039,7 +1149,7 @@ internal sealed partial class EditorApp
                 {
                     ImGui.TableNextRow();
                     ImGui.TableSetColumnIndex(0);
-                    ImGui.TextUnformatted($"{asset.Bytes:N0}");
+                    ImGui.TextUnformatted(Count(asset.Bytes));
                     ImGui.TableSetColumnIndex(1);
                     ImGui.TextUnformatted(asset.Asset);
                     if (ImGui.IsItemHovered()) EditorWidgets.SetTooltip(asset.Asset);
@@ -1048,6 +1158,8 @@ internal sealed partial class EditorApp
             }
         }
         EditorWidgets.EndPanel();
+
+        static string Count(long bytes) => bytes.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private void DrawConfirmations()
@@ -1057,8 +1169,8 @@ internal sealed partial class EditorApp
         if (_reloadTarget is not null) ImGui.OpenPopup("Unsaved scene");
         if (EditorWidgets.BeginDialog("Unsaved scene", 368))
         {
-            ImGui.TextWrapped($"Discard local changes to {_sceneName}?");
-            if (EditorWidgets.Dialog("Discard and open", EditorTone.Danger) && _reloadTarget is { } target)
+            EditorWidgets.WrappedText($"Discard local changes to {_sceneName}? Reloading also clears its undo history, so this cannot be undone.");
+            if (EditorWidgets.Dialog("Discard and reload", EditorTone.Danger) && _reloadTarget is { } target)
             {
                 Try(() => Load(target));
                 _reloadTarget = null;
@@ -1073,7 +1185,7 @@ internal sealed partial class EditorApp
         if (EditorWidgets.BeginDialog("Delete objects", 368))
         {
             var target = _pendingDelete is [var id] ? SceneEditing.Traverse(_editScene.Root).FirstOrDefault(n => n.Id == id) : null;
-            ImGui.TextWrapped(target is not null
+            EditorWidgets.WrappedText(target is not null
                 ? $"Delete “{target.Name}”{(target.Children.Count > 0 ? " and its children" : "")}?"
                 : $"Delete {_pendingDelete?.Length ?? 0} objects and their children?");
             if (EditorWidgets.Dialog("Delete", EditorTone.Danger) && _pendingDelete is { } ids)
@@ -1093,15 +1205,42 @@ internal sealed partial class EditorApp
         if (_confirmClose) ImGui.OpenPopup("Close editor?");
         if (EditorWidgets.BeginDialog("Close editor?", 410))
         {
-            ImGui.TextWrapped("Open scenes or prefabs have unsaved changes.");
-            if (EditorWidgets.Dialog("Save and close", EditorTone.Primary)) Try(() => { SaveAllScenes(); Close(); });
+            foreach (var unsaved in UnsavedWork()) EditorWidgets.WrappedText(unsaved);
+            foreach (var failure in _closeFailures) EditorWidgets.ErrorText(failure);
+            if (EditorWidgets.Dialog("Save and close", EditorTone.Primary))
+            {
+                _closeFailures = [.. SaveDocuments([_sceneName, .. _openScenes.Keys]).Failures];
+                Attempt(() => { if (SlicerDirty) ApplySlicer(); });
+                Attempt(SaveRig);
+                Attempt(SaveRagdolls);
+                Attempt(SaveProjectPage);
+                SaveWindowFiles();
+                _closeFailures.AddRange(UnsavedWindowFiles());
+                if (_closeFailures.Count == 0) Close();
+                else Report(string.Join(" ", _closeFailures), error: true);
+            }
             ImGui.SameLine();
             if (EditorWidgets.Dialog("Discard and close", EditorTone.Danger)) Close();
             ImGui.SameLine();
-            if (EditorWidgets.CancelDialog()) { NextProject = null; _confirmClose = false; ImGui.CloseCurrentPopup(); }
+            if (EditorWidgets.CancelDialog())
+            {
+                if (_createdProject) Report($"Created {NextProject!.Settings.Name} in {NextProject.PathOnDisk}. Open it with File, Open project.");
+                (NextProject, _createdProject, _confirmClose) = (null, false, false);
+                _closeFailures.Clear();
+                ImGui.CloseCurrentPopup();
+            }
             ImGui.EndPopup();
         }
+
+        void Attempt(Action save)
+        {
+            try { save(); }
+            catch (Exception error) when (error is not OutOfMemoryException) { _closeFailures.Add(error.GetBaseException().Message); }
+        }
     }
+
+    /// <summary>What the last try to save everything before closing could not save.</summary>
+    private List<string> _closeFailures = [];
 
     private void Close()
     {
@@ -1125,6 +1264,6 @@ internal sealed partial class EditorApp
         else Try(() => Load(name));
     }
 
-    private static string DisplayName(string name) => name.Replace("##", "# #");
+    private static string DisplayName(string name) => name.Replace("##", "# #").Replace("##", "# #");
 
 }

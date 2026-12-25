@@ -16,11 +16,16 @@ internal static class ProjectScan
     /// The assets that do not import. It cooks the ones that changed, like the editor when it opens, and reads the tilesets
     /// and compressed sounds, which ship as they are.
     /// </summary>
-    public static Problem[] Import(ProjectAssets assets) =>
-        [.. assets.WarmImportedAssets().Concat(assets.UnreadableAssets()).Select(failure => new Problem(ProblemOrigin.Import, ProblemSource.Assets, LogLevel.Error, $"Cannot import: {failure.Message}") { Asset = failure.Asset }),
+    public static Problem[] Import(ProjectAssets assets, CancellationToken cancel = default) =>
+        [.. assets.WarmImportedAssets(cancel).Concat(assets.UnreadableAssets()).Select(failure => new Problem(ProblemOrigin.Import, ProblemSource.Assets, LogLevel.Error, $"Cannot import: {failure.Message}") { Asset = failure.Asset }),
             .. ModelWarnings(assets),
             .. assets.UnstreamableTextures().Select(texture => new Problem(ProblemOrigin.Import, ProblemSource.Assets, LogLevel.Warning,
                 $"It is set to stream and stays whole: {texture.Reason}") { Asset = texture.Asset })];
+
+    /// <summary>The names, sizes and times of the files under <paramref name="folder"/>, without the scripts, which compile and do not import.</summary>
+    public static string State(string folder) => string.Join('\n', new DirectoryInfo(folder).EnumerateFiles("*", ProjectAssets.Recursive)
+        .Where(file => file.Extension.ToLowerInvariant() is not (".cs" or ".tmp"))
+        .Select(file => $"{file.FullName}|{file.Length}|{file.LastWriteTimeUtc.Ticks}").Order(StringComparer.Ordinal));
 
     private static IEnumerable<Problem> ModelWarnings(ProjectAssets assets)
     {

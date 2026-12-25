@@ -16,7 +16,7 @@ internal sealed partial class EditorApp
     private sealed record SlicerDrag(SlicerPart Part, int Index, int A, int B, Vector2 From, SlicerRegion[] Before);
 
     private bool _slicerOpen;
-    private bool _slicerFocused;
+    private bool _slicerFocused, _focusSlicer;
     private string? _slicerKey;
     private SlicerRegion[] _slicerRegions = [];
     private SlicerRegion[] _slicerSaved = [];
@@ -41,12 +41,10 @@ internal sealed partial class EditorApp
 
     private void OpenSlicer(string key)
     {
-        if (_slicerKey is not null && _slicerKey != key && SlicerDirty)
-        {
-            _slicerOpen = true;
-            throw new InvalidOperationException($"Apply or revert the regions of {_slicerKey} in the Sprite slicer first.");
-        }
-        _slicerOpen = true;
+        _slicerOpen = _focusSlicer = true;
+        // Edits of an image that is gone have nowhere to go.
+        if (_slicerKey is { } open && open != key && SlicerDirty && File.Exists(_assets.TextureFile(open)))
+            throw new InvalidOperationException($"Apply or revert the regions of {open} in the Sprite slicer first.");
         if (_slicerKey == key && SlicerDirty) return;
         ReadSlicer(key);
         _slicePrefix = Path.GetFileNameWithoutExtension(key) + "_";
@@ -60,7 +58,30 @@ internal sealed partial class EditorApp
         _slicerSelection.Clear();
         _slicerUndo.Clear();
         _slicerRedo.Clear();
+        _slicerDrag = null;
         SlicerImage.Invalidate();
+    }
+
+    /// <summary>Goes back to the saved regions, or closes the image when its file is gone.</summary>
+    private void RevertSlicer(string key)
+    {
+        if (File.Exists(_assets.TextureFile(key))) ReadSlicer(key);
+        else
+        {
+            (_slicerKey, _slicerOpen, _slicerDrag) = (null, false, null);
+            _slicerRegions = _slicerSaved = [];
+            _slicerSelection.Clear();
+            _slicerUndo.Clear();
+            _slicerRedo.Clear();
+        }
+    }
+
+    /// <summary>Follows a change of the project's files: the picture always, the regions unless they hold edits.</summary>
+    private void RefreshSlicer()
+    {
+        SlicerImage.Invalidate();
+        if (_slicerKey is not { } key || !_slicerOpen || SlicerDirty) return;
+        if (!File.Exists(_assets.TextureFile(key)) || !SpriteSlicer.Regions(_assets, key).SequenceEqual(_slicerSaved.Select(each => each.Region))) RevertSlicer(key);
     }
 
     private void EditSlicer(SlicerRegion[] next, SlicerRegion[]? before = null)
@@ -103,18 +124,22 @@ internal sealed partial class EditorApp
         if (!_slicerOpen || _slicerKey is not { } key) return;
         ImGui.SetNextWindowSize(new Vector2(900, 600) * Scale, ImGuiCond.FirstUseEver);
         ImGui.SetNextWindowPos(ImGui.GetIO().DisplaySize / 2, ImGuiCond.FirstUseEver, new(0.5f));
+        if (_focusSlicer) ImGui.SetNextWindowFocus();
+        _focusSlicer = false;
         var visible = EditorWidgets.BeginPanel("Sprite slicer", ref _slicerOpen, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
         try
         {
             if (!visible) return;
             _slicerFocused = ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows);
             var atlas = ProjectAssets.IsAtlas(key);
-            if (!SlicerImage.Show(key, _assets, source: !atlas))
+            var shown = SlicerImage.Show(key, _assets, source: !atlas);
+            // Revert has to stay in reach when the image is gone.
+            DrawSlicerBar(key);
+            if (!shown)
             {
                 EditorWidgets.EmptyState("The image cannot be shown.");
                 return;
             }
-            DrawSlicerBar(key);
             var side = 270 * Scale;
             var room = ImGui.GetContentRegionAvail();
             if (room.X < side + 80 * Scale || room.Y < 60 * Scale) return;
@@ -137,11 +162,11 @@ internal sealed partial class EditorApp
         ImGui.BeginDisabled(!SlicerDirty || !Editing);
         if (EditorWidgets.Action("Apply", EditorTone.Primary)) Try(ApplySlicer);
         ImGui.SameLine();
-        if (EditorWidgets.Action("Revert")) Try(() => ReadSlicer(key));
+        if (EditorWidgets.Action("Revert")) Try(() => RevertSlicer(key));
         ImGui.EndDisabled();
         ImGui.SameLine();
         ImGui.AlignTextToFramePadding();
-        ImGui.TextColored(Muted, $"{key}{(SlicerDirty ? " *" : "")}   {SlicerImage.Size.X:0} x {SlicerImage.Size.Y:0}   {_slicerRegions.Length} regions");
+        EditorWidgets.ColoredText(Muted, $"{key}{(SlicerDirty ? " *" : "")}   {SlicerImage.Size.X:0} x {SlicerImage.Size.Y:0}   {_slicerRegions.Length} regions");
     }
 
     private void ApplySlicer()
@@ -152,17 +177,22 @@ internal sealed partial class EditorApp
         if (!ProjectAssets.IsAtlas(key)) _ = new SpriteSheet((int)SlicerImage.Size.X, (int)SlicerImage.Size.Y, regions);
         using (_project.Lock()) SpriteSlicer.Save(_assets, key, regions, renamed);
         _slicerRegions = _slicerSaved = [.. regions.Select(region => new SlicerRegion(region, region.Name))];
-        // Steps from before the save hold names that the clips no longer use.
-        if (renamed.Count > 0)
-        {
-            _slicerUndo.Clear();
-            _slicerRedo.Clear();
-        }
+        // Steps from before the save do not know which of their regions are saved, nor under which names.
+        _slicerUndo.Clear();
+        _slicerRedo.Clear();
         if (_selectedAsset == key)
         {
-            _importDraft = ProjectAssets.CanImport(key) ? _assets.ImportSettings(key) : null;
-            _atlasDraft = ProjectAssets.IsAtlas(key) ? _assets.ReadAtlas(key) : null;
-            _regionText = null;
+            // What else the drafts hold may not be saved yet.
+            if (_atlasDraft is { } atlas)
+            {
+                _atlasDraft = atlas with { Sprites = _assets.ReadAtlas(key).Sprites };
+                _atlas.Rebase(_assets.ReadAtlas(key));
+            }
+            else if (_importDraft is { } draft)
+            {
+                _importDraft = draft with { Sprites = draft.Sprites is { } sprites ? SpriteSlicer.WithRegions(sprites, regions, renamed) : _assets.ImportSettings(key).Sprites };
+                _import.Rebase(_assets.ImportSettings(key));
+            }
         }
         RefreshAssetResources();
         Report($"Saved {regions.Length} regions of {key}");
@@ -456,9 +486,9 @@ internal sealed partial class EditorApp
             Change("Height", EditorWidgets.DragInt("Height (px)", ref tall, 0.2f), each => SpriteSlicer.Fit(each with { Height = Math.Min(tall, height - each.Y) }, width, height));
         }
         var pivot = region.Pivot;
-        Change("Pivot", EditorWidgets.DragFloat2("Pivot", ref pivot, 0.01f), each => each with { Pivot = pivot });
+        Change("Pivot", EditorWidgets.DragFloat2("Pivot", ref pivot, 0.01f), each => each with { Pivot = SpriteSlicer.Edited(each.Pivot, region.Pivot, pivot) });
         var borders = region.Borders;
-        Change("Borders", EditorWidgets.DragFloat4("Borders (px)", ref borders, 0.1f), each => SpriteSlicer.Fit(each with { Borders = Vector4.Max(Vector4.Zero, borders) }, width, height));
+        Change("Borders", EditorWidgets.DragFloat4("Borders (px)", ref borders, 0.1f), each => SpriteSlicer.Fit(each with { Borders = Vector4.Max(Vector4.Zero, SpriteSlicer.Edited(each.Borders, region.Borders, borders)) }, width, height));
         ImGui.SetItemTooltip("The left, top, right and bottom edges that a sliced sprite keeps at their size.");
         if (!atlas && EditorWidgets.Action(_slicerSelection.Count == 1 ? "Remove region" : "Remove regions", EditorTone.Danger)) RemoveSlicerRegions();
 

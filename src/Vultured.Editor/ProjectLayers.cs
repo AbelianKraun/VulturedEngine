@@ -7,26 +7,62 @@ namespace Vultured.Editor;
 internal sealed partial class EditorApp
 {
     private ProjectLayers? _layerDraft;
-    private ProjectLayers? _projectLayers;
+    private ProjectLayers? _layerBasis;
+    private ProjectSettings? _followedLayers;
     private string _tagDraft = "";
     private int _collisionRow;
     private int _layerSlot;
 
-    private ProjectLayers Layers => _projectLayers ??= _project.Settings.Layers ?? ProjectLayers.Default;
+    private ProjectLayers Layers => _projectHeader.Layers ?? ProjectLayers.Default;
+
+    private bool LayerDraftUnsaved => _layerDraft is not null && !DraftMerge.Same(_layerBasis, CurrentLayerDraft());
+
+    private ProjectLayers CurrentLayerDraft() => Tidy(_layerDraft! with
+    {
+        Tags = _tagDraft.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+    });
+
+    /// <summary>With a name for each slot, so that two versions compare slot by slot.</summary>
+    private static ProjectLayers Tidy(ProjectLayers layers)
+    {
+        var sorting = layers.SortingLayers?.Select(name => name.Trim()).ToArray();
+        return layers with
+        {
+            Names = [.. Enumerable.Range(0, PhysicsLayers.Count).Select(index => index < layers.Names.Length ? layers.Names[index].Trim() : "")],
+            SortingLayers = sorting is [SortingLayers.Default] ? null : sorting,
+        };
+    }
+
+    private void ShowLayerDraft(ProjectLayers layers)
+    {
+        // The names are edited in place.
+        _layerDraft = layers with { Names = [.. layers.Names] };
+        _tagDraft = string.Join('\n', layers.Tags);
+    }
+
+    /// <summary>Takes in what another program saved in the layers. What is edited here stays.</summary>
+    private void FollowLayers()
+    {
+        if (_layerDraft is not null && ReferenceEquals(_followedLayers, _projectHeader)) return;
+        _followedLayers = _projectHeader;
+        var file = Tidy(Layers);
+        if (_layerDraft is null) ShowLayerDraft(file);
+        else if (!DraftMerge.Same(_layerBasis, file)) ShowLayerDraft(DraftMerge.Onto(_layerBasis!, CurrentLayerDraft(), file));
+        _layerBasis = file;
+    }
+
+    private void SaveLayerDraft()
+    {
+        _projectHeader = _project.UpdateLayers(file => DraftMerge.Onto(_layerBasis!, CurrentLayerDraft(), Tidy(file)));
+        _layerDraft = null;
+    }
 
     private void DrawProjectLayers()
     {
         if (!EditorWidgets.SectionCard(EditorIcon.Layers, "Layers, tags, collision matrix and sprite sorting")) return;
-        if (_layerDraft is null)
-        {
-            _projectLayers = _project.Settings.Layers ?? ProjectLayers.Default;
-            _layerDraft = Layers with { Names = Enumerable.Range(0, PhysicsLayers.Count)
-                .Select(index => index < Layers.Names.Length ? Layers.Names[index] : "").ToArray() };
-            _tagDraft = string.Join('\n', Layers.Tags);
-        }
-
-        SelectLayer("Layer slot", _layerDraft, ref _layerSlot);
-        EditorWidgets.InputText("Layer name", ref _layerDraft.Names[_layerSlot], 65);
+        FollowLayers();
+        SelectLayer("Layer slot", _layerDraft!, ref _layerSlot);
+        EditorWidgets.InputText("Layer name", ref _layerDraft!.Names[_layerSlot], 65);
         EditorWidgets.InputTextMultiline("Tags", ref _tagDraft, 8192, new System.Numerics.Vector2(-1, 80 * Scale));
         EditorWidgets.Section(EditorIcon.Settings, "Collision matrix");
         SelectLayer("Collision layer", _layerDraft, ref _collisionRow);
@@ -49,11 +85,7 @@ internal sealed partial class EditorApp
         DrawSortingLayers();
         if (EditorWidgets.Action("Save layer settings")) Try(() =>
         {
-            var names = _layerDraft.Names.Select(name => name.Trim()).ToArray();
-            var tags = _tagDraft.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            var sorting = _layerDraft.SortingLayers?.Select(name => name.Trim()).ToArray();
-            _projectLayers = _project.UpdateLayers(_layerDraft with { Names = names, Tags = tags, SortingLayers = sorting is [SortingLayers.Default] ? null : sorting }).Layers;
-            _layerDraft = null;
+            SaveLayerDraft();
             Report("Saved project layers, tags, collision settings and sorting layers");
         });
     }

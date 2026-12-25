@@ -24,7 +24,6 @@ internal static class TextureBrush
 
 internal sealed partial class EditorApp
 {
-    private bool _texturePaintEnabled;
     private float _textureRadius = 12;
     private float _textureHardness = 0.65f;
     private float _textureOpacity = 0.9f;
@@ -37,7 +36,8 @@ internal sealed partial class EditorApp
     private void DrawTexturePaintControls(Node node)
     {
         if (node.Components?.Paint is not { } settings || !EditorWidgets.SectionCard(EditorIcon.Image, "Texture paint")) return;
-        if (EditorWidgets.CheckProperty("Paint texture in viewport", ref _texturePaintEnabled) && _texturePaintEnabled) (_terrainPaint, _tileTool) = (false, null);
+        var painting = _brushes.Active == SceneBrush.Texture;
+        if (EditorWidgets.CheckProperty("Paint texture in viewport", ref painting)) _brushes.Turn(SceneBrush.Texture, painting);
         EditorWidgets.ColorEdit4("Brush color", ref _textureColor);
         EnumCombo("Blend", ref _textureBlend);
         EditorWidgets.DragFloat("Radius in texels", ref _textureRadius, 0.25f, 1, settings.Resolution, flags: ImGuiSliderFlags.AlwaysClamp);
@@ -55,7 +55,7 @@ internal sealed partial class EditorApp
     {
         var held = ImGui.IsMouseDown(ImGuiMouseButton.Left);
         if (!held) (_textureSample, _textureStroke) = (null, null);
-        if (!Editing || !_texturePaintEnabled || !overView || selected?.Components?.Paint is null) return false;
+        if (!Editing || _brushes.Active != SceneBrush.Texture || !overView || selected?.Components?.Paint is null) return false;
         var ray = _viewCamera.ScreenPointToRay(mouse, size);
         if (!_editScene.Raycast(ray, out var hit, _viewCamera.Far) || hit.Node != selected || hit.Triangle < 0)
         {

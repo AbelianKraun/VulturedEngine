@@ -50,6 +50,17 @@ internal sealed class EditorSelection
         }
     }
 
+    /// <summary>What a drag of <paramref name="dragged"/> moves onto <paramref name="target"/>: the selection when it is part of it. Nothing when the target is moved too.</summary>
+    public static Node[] Dropped(Scene scene, IReadOnlySet<Guid> selected, Guid dragged, Node target)
+    {
+        var moving = SceneEditing.Traverse(scene.Root).Where(node => node.Parent is not null
+            && (selected.Contains(dragged) ? selected.Contains(node.Id) : node.Id == dragged)).ToArray();
+        var ids = moving.Select(node => node.Id).ToHashSet();
+        for (var node = target; node is not null; node = node.Parent)
+            if (ids.Contains(node.Id)) return [];
+        return [.. Roots(moving, ids)];
+    }
+
     public static string? GroupIssue(IReadOnlyList<Node> roots) =>
         roots.Count < 2 ? "Select at least two objects to group."
         : roots[0].Parent is null || roots.Any(node => node.Parent != roots[0].Parent)

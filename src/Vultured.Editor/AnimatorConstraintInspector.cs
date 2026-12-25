@@ -68,6 +68,7 @@ internal sealed partial class EditorApp
     private readonly ConditionalWeakTable<Node, ConstraintPreview> _constraintPreviews = new();
     private readonly Dictionary<Node, Animator> _previewAnimators = [];
     private readonly List<SpringBones> _previewSprings = [];
+    private readonly SceneNodeList _posedNodes = new(node => node.Components is { SpringBones: not null } or { Animator: not null });
     private WebPhysics? _previewGround;
 
     private sealed record ConstraintPreview(AnimatorSettings Settings, ModelInstance Model, Animator Animator);
@@ -80,9 +81,10 @@ internal sealed partial class EditorApp
     {
         _previewAnimators.Clear();
         _previewSprings.Clear();
-        foreach (var node in SceneEditing.Traverse(_editScene.Root))
+        var nodes = _posedNodes.Of(_editScene, SceneVersion);
+        foreach (var node in nodes)
             if (node.Runtime.SpringBones is { } springs && springs.Refresh()) _previewSprings.Add(springs);
-        foreach (var node in SceneEditing.Traverse(_editScene.Root))
+        foreach (var node in nodes)
         {
             if (node.Components?.Animator is not { } settings || _graphics.InstanceFor(node) is not { } model) continue;
             // An Animator that had springs a moment ago still has to take the swing off.
@@ -141,7 +143,7 @@ internal sealed partial class EditorApp
         foreach (var kind in Enum.GetValues<AnimatorConstraintKind>())
         {
             var label = ConstraintLabel(kind);
-            if (!EditorWidgets.Action($"Add {char.ToLowerInvariant(label[0])}{label[1..]}")) continue;
+            if (!EditorWidgets.Action($"Add {ComponentEditing.InSentence(label)}")) continue;
             if (AnimatorConstraintEditing.Suggest(kind, Unused(label, constraints.Select(constraint => constraint.Name)), instance!.Rig) is { } added)
                 next = [.. constraints, added];
             else Report("This model has no bones for that constraint.", error: true);
@@ -244,11 +246,10 @@ internal sealed partial class EditorApp
     private bool NodeCombo(string label, string none, ref string? value)
     {
         var id = value;
-        var nodes = SceneEditing.Traverse(_editScene.Root).Skip(1);
-        if (!EditorWidgets.BeginCombo(label, id is null ? none : nodes.FirstOrDefault(node => node.Id.ToString() == id)?.Name ?? $"Missing: {id}")) return false;
+        if (!EditorWidgets.BeginCombo(label, id is null ? none : _nodeLookup.Find(_editScene.Root, id)?.Name ?? $"Missing: {id}")) return false;
         var picked = id;
         if (EditorWidgets.SelectionRow(none, id is null)) picked = null;
-        foreach (var node in nodes)
+        foreach (var node in SceneEditing.Traverse(_editScene.Root).Skip(1))
             if (EditorWidgets.SelectionRow($"{node.Name}##{node.Id}", node.Id.ToString() == id)) picked = node.Id.ToString();
         ImGui.EndCombo();
         if (picked == id) return false;
