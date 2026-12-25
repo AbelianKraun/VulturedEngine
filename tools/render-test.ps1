@@ -442,9 +442,10 @@ try {
         'vehicles-chase' = @('--scene', 'vehicles', '--frames', '90',
             '--input-script', '"wait 0.1;key C down;wait 0.1;key C up"')
         'scripting'   = @('--scene', 'scripting', '--frames', '300')
-        # The Main flag moved to the overhead camera: the window shows the whole island from above.
+        # The Main flag moved to the overhead camera: the window shows the whole island from above. F1 prints the passes of a
+        # frame (checked in the log below).
         'scripting-overhead' = @('--scene', 'scripting', '--frames', '300',
-            '--input-script', '"wait 0.1;key C down;wait 0.1;key C up"')
+            '--input-script', '"wait 0.1;key C down;wait 0.1;key C up;wait 2;key F1 down;wait 0.1;key F1 up"')
         'scripting-terraced' = @('--scene', 'scripting', '--frames', '300',
             '--input-script', '"wait 0.5;key M down;wait 0.1;key M up"')
         # Y slows the launch sequence to a quarter and then pauses it with the ball in the air (checked in the log below).
@@ -838,6 +839,12 @@ try {
             ($name -eq 'weather-regions-swapped' -and $output -notmatch 'Weather demo: Peak snow in the valley, Valley rain on the peak') -or
             ($name -eq 'weather-schedule' -and $output -notmatch '(?s)Weather demo: forecast Rain in 0 s, Clear in \d+ s.*cloud shadows off.*Broken clouds to Rain over 5 s.*Rain to Clear over 6 s')) {
             Write-Host "FAIL $name : the Behaviour did not change the weather as its log should say"
+            return $false
+        }
+        if ($name -eq 'scripting-overhead' -and ($output -notmatch 'Frame breakdown: Frame 1280x720: \d+ passes, \d{3,} draw calls' -or
+                $output -notmatch '(?s)Shadow 0: .*Opaque: [\d.]+ ms, \d{2,} draw calls.*Tone map: .*Canvas 2D: ' -or
+                $output -notmatch 'Frame breakdown: .+ has the most triangles, in \d+ draws\.')) {
+            Write-Host "FAIL $name : F1 did not print the passes of the frame in order"
             return $false
         }
         if ($name -eq 'scripting-slow' -and

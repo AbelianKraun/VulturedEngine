@@ -86,6 +86,20 @@ internal static class DrawBatching
         && ReferenceEquals(a.Layers, b.Layers) && ReferenceEquals(a.Textures, b.Textures)
         && (a.Material is not CustomMaterial || SameValues(a, b) && ReferenceEquals(a.Parameters, b.Parameters));
 
+    /// <summary>Why <see cref="SameMeshAndMaterial"/> keeps two items that follow each other apart, for people; null when it does not.</summary>
+    public static string? SplitReason(in RenderItem a, in RenderItem b) =>
+        SameMeshAndMaterial(a, b) ? null
+        : !ReferenceEquals(a.Mesh, b.Mesh) ? "another mesh"
+        : a.Lod != b.Lod ? "another level of detail"
+        : !ReferenceEquals(a.Material, b.Material) ? "another material"
+        : !ReferenceEquals(a.Skin, b.Skin) || !ReferenceEquals(a.Morph, b.Morph) ? "a pose of its own"
+        : a.LayerMask != b.LayerMask ? "other layers"
+        : !ReferenceEquals(a.MirrorNode, b.MirrorNode) ? "a mirror"
+        : !ReferenceEquals(a.Lightmap, b.Lightmap) ? "another lightmap"
+        : !ReferenceEquals(a.Layers, b.Layers) ? "dynamic layers of its own"
+        : !ReferenceEquals(a.Textures, b.Textures) ? "textures of its own"
+        : "values of its own for a custom shader";
+
     /// <summary>A custom shader's own code reads the values as push constants, one set per draw.</summary>
     private static bool SameValues(in RenderItem a, in RenderItem b) =>
         ReferenceEquals(a.Source, b.Source) && ReferenceEquals(a.Overrides, b.Overrides) || a.Values == b.Values && a.Toon == b.Toon && a.Outline == b.Outline;

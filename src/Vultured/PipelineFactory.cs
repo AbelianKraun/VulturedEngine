@@ -109,6 +109,7 @@ internal static unsafe class PipelineFactory
             gd.Vk.CreateComputePipelines(gd.Device, gd.PipelineCache, 1, in info, null, out var pipeline)
                 .ThrowOnError("vkCreateComputePipelines");
             gd.SetName(pipeline, $"Pipeline {shader}");
+            gd.Objects.Add(pipeline, shader);
             return pipeline;
         }
         finally
@@ -496,6 +497,7 @@ internal static unsafe class PipelineFactory
             vk.CreateGraphicsPipelines(gd.Device, gd.PipelineCache, 1, in pipelineInfo, null, out var pipeline)
                 .ThrowOnError("vkCreateGraphicsPipelines");
             gd.SetName(pipeline, name ?? $"Pipeline {options.VertexShader} + {options.FragmentShader ?? "none"}");
+            gd.Objects.Add(pipeline, name ?? (options.FragmentShader is null ? options.VertexShader : $"{options.VertexShader} + {options.FragmentShader}"), options);
             return pipeline;
         }
         finally

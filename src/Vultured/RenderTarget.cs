@@ -142,6 +142,8 @@ internal sealed unsafe class RenderTarget : IDisposable
         gd.Vk.CreateImageView(gd.Device, in viewInfo, null, out var view).ThrowOnError("vkCreateImageView");
         View = view;
         gd.SetName(view, $"{name} view");
+        var known = new ViewInfo(name, image, format, extent.Width, extent.Height, 1, samples, viewInfo.SubresourceRange);
+        gd.Objects.Add(view, known);
 
         if (layers > 1)
         {
@@ -153,6 +155,7 @@ internal sealed unsafe class RenderTarget : IDisposable
                 layerInfo.SubresourceRange = new ImageSubresourceRange(AspectMask, 0, 1, i, 1);
                 gd.Vk.CreateImageView(gd.Device, in layerInfo, null, out LayerViews[i]).ThrowOnError("vkCreateImageView");
                 gd.SetName(LayerViews[i], $"{name} layer {i} view");
+                gd.Objects.Add(LayerViews[i], known with { Name = $"{name} {i}", Range = layerInfo.SubresourceRange });
             }
         }
         if (mipLevels > 1)
@@ -163,6 +166,7 @@ internal sealed unsafe class RenderTarget : IDisposable
                 viewInfo.SubresourceRange = new ImageSubresourceRange(AspectMask, mip, 1, 0, layers);
                 gd.Vk.CreateImageView(gd.Device, in viewInfo, null, out MipViews[mip]).ThrowOnError("vkCreateImageView");
                 gd.SetName(MipViews[mip], $"{name} mip {mip}");
+                gd.Objects.Add(MipViews[mip], known with { Name = $"{name} mip {mip}", Range = viewInfo.SubresourceRange });
             }
         }
     }
@@ -301,6 +305,7 @@ internal sealed unsafe class RenderTarget : IDisposable
         var (gd, layerViews, mipViews, view, image, allocation) = (_gd, LayerViews, MipViews, View, Image, _allocation);
         gd.DeferDestroy(() =>
         {
+            foreach (var known in (ReadOnlySpan<ImageView>)[.. layerViews, .. mipViews, view]) gd.Objects.Remove(known);
             foreach (var layerView in layerViews) gd.Vk.DestroyImageView(gd.Device, layerView, null);
             foreach (var mipView in mipViews) gd.Vk.DestroyImageView(gd.Device, mipView, null);
             gd.Vk.DestroyImageView(gd.Device, view, null);

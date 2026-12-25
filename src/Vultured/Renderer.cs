@@ -599,6 +599,7 @@ public sealed unsafe partial class Renderer : IDisposable
         lap = Timings.Lap("Wait for GPU", lap);
         _profiler.Collect(_frameIndex);
         DeliverReadbacks(_frameIndex);
+        DeliverFrame(_frameIndex);
         uint imageIndex = 0;
         var acquired = _swapchain.Khr.AcquireNextImage(
             _gd.Device, _swapchain.Handle, ulong.MaxValue, frame.ImageAvailable, default, ref imageIndex);
@@ -609,6 +610,7 @@ public sealed unsafe partial class Renderer : IDisposable
         }
         if (acquired != Result.SuboptimalKhr) acquired.ThrowOnError("vkAcquireNextImageKHR");
         lap = Timings.Lap("Acquire image", lap);
+        BeginRecorder(frame.Commands);
 
         BeginDecals(decals);
         _projectorCandidates.Clear();
@@ -685,8 +687,11 @@ public sealed unsafe partial class Renderer : IDisposable
         _weightedPass?.BeginFrame();
         _vk.ResetCommandBuffer(frame.Commands, 0);
         var capture = _pendingScreenshot is null ? null : BeginCapture();
-        if (!useViews) Record(in frame, imageIndex, capture, camera, items, in uniforms);
-        else RecordViews(in frame, imageIndex, capture, in lighting, items, pointLights, spotLights, rectLights, emitters, flames, worldTexts, electricArcs, trails);
+        using (ListenToFrame())
+        {
+            if (!useViews) Record(in frame, imageIndex, capture, camera, items, in uniforms);
+            else RecordViews(in frame, imageIndex, capture, in lighting, items, pointLights, spotLights, rectLights, emitters, flames, worldTexts, electricArcs, trails);
+        }
         lap = Timings.Lap("Record commands", lap);
 
         var waitStage = PipelineStageFlags.ColorAttachmentOutputBit;
@@ -706,6 +711,7 @@ public sealed unsafe partial class Renderer : IDisposable
         };
         _vk.QueueSubmit(_gd.Queue, 1, in submit, frame.InFlight).ThrowOnError("vkQueueSubmit");
         if (capture is not null) FinishCapture(capture, in frame);
+        FinishRecorder();
         lap = Timings.Lap("Submit", lap);
 
         var swapchain = _swapchain.Handle;
@@ -858,6 +864,7 @@ public sealed unsafe partial class Renderer : IDisposable
             instance.PreviousDisplacement = item.MotionKey is { } motionKey
                 && _previousDisplacement.TryGetValue(motionKey, out var relief) && ReferenceEquals(relief.Map, item.Material.HeightMap)
                     ? relief.Parameters : instance.Displacement;
+            _recorder?.Place(next, item);
             data[next++] = instance;
             _skinning.Packing.Add(item);
         }
@@ -1408,6 +1415,7 @@ public sealed unsafe partial class Renderer : IDisposable
     private void DrawBatch(CommandBuffer cmd, in DrawBatch<RenderItem> batch, bool bindMaterial, ref Material? boundMaterial, ref Mesh? boundMesh, int cascade = 0, bool layered = false,
         MirrorPlane? mirror = null)
     {
+        _recorder?.Describe(batch);
         var item = batch.Representative;
         var material = item.Material;
         var overrideSet = item.Layers?.Set ?? item.Lightmap?.Set ?? item.Textures?.Set;
@@ -1719,6 +1727,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _vk.DeviceWaitIdle(_gd.Device);
         DisposeCustomShaders();
         DisposeCaptures();
+        DisposeRecorders();
         _screenPasses?.Dispose();
         ReleaseBackdrop();
         _vk.DestroyPipeline(_gd.Device, _screenPrepass, null);

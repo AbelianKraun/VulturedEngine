@@ -250,6 +250,7 @@ internal sealed partial class EditorApp : Application
         DrawLogic();
         DrawConfirmations();
         DrawProfiler();
+        DrawFrameDebugger();
         ImGui.PopStyleVar();
 
         Audio.SetPaused(_playClock?.Paused == true);

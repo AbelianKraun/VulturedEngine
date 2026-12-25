@@ -237,7 +237,7 @@ In **Shortcuts**, search by command or key combination. Click an assignment and 
 | **Shift+F1** | Release the cursor during Play | Global |
 | **F11** | Full-window game during Play | Global |
 
-Open **Profiler** from **View**. The window shows FPS, drawn objects and draw calls, managed heap, bytes allocated per frame on the editor thread, and GPU allocations. The CPU and GPU sections report moving averages of the renderer timings in milliseconds.
+Open **Profiler** from **View**. The window shows FPS, drawn objects and draw calls, managed heap, bytes allocated per frame on the editor thread, and GPU allocations. The CPU and GPU sections report moving averages of the renderer timings in milliseconds. To see the passes and draw calls of a single frame and what each left in its targets, open the [Frame Debugger](FRAME_DEBUGGER.md).
 
 ## Use the gizmo and the scene camera
 
@@ -1057,7 +1057,7 @@ Use the absolute paths of your checkout and of the project. The stdio server wor
 
 ### Capture pictures of a scene
 
-`render_capture` plays a scene for the requested number of `frames` and returns the path of the PNG. On its own it shows what the player sees. Pass `"editor":true` to include the editor panels, and `"debugView":"Normals"` for one of the [debug views](DEBUG_VIEWS.md). With both, only the scene view shows the debug view. In MCP, `"includeImage":true` attaches every picture of at most 8 MiB to the response. Scene edits, geometry queries and PhysX queries work without a graphics card.
+`render_capture` plays a scene for the requested number of `frames` and returns the path of the PNG. On its own it shows what the player sees. Pass `"editor":true` to include the editor panels, and `"debugView":"Normals"` for one of the [debug views](DEBUG_VIEWS.md). With both, only the scene view shows the debug view. In MCP, `"includeImage":true` attaches every picture of at most 8 MiB to the response. [`frame_capture`](FRAME_DEBUGGER.md#capture-from-the-command-line) lists the passes and draw calls of a frame and saves any of its targets. Scene edits, geometry queries and PhysX queries work without a graphics card.
 
 You can also look at the scene from somewhere else:
 

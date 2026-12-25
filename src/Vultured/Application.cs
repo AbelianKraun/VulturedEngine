@@ -28,6 +28,12 @@ public sealed record ApplicationOptions
     /// <summary>Allow Vulkan ray-query features when the device supports them.</summary>
     public bool EnableRayQuery { get; init; } = true;
 
+    /// <summary>
+    /// Lets the editor's Frame Debugger show the images of a captured frame. Costs a little on every image and descriptor
+    /// the renderer makes; <see cref="AppServices.CaptureFrame"/> works without it.
+    /// </summary>
+    public bool FrameDebugger { get; init; }
+
     /// <summary>MSAA sample count, clamped to what the GPU supports.</summary>
     public int Samples { get; init; } = 4;
 
@@ -234,7 +240,7 @@ public abstract partial class Application : IDisposable
         Input = options.InputScript is { } script
             ? new ScriptedInput(script, Window) { FixedStep = options.Deterministic ? Time.FixedStep : null }
             : Window.CreateInput();
-        Device = new GraphicsDevice(Window, options.Validation, enableRayQuery: options.EnableRayQuery);
+        Device = new GraphicsDevice(Window, options.Validation, enableRayQuery: options.EnableRayQuery, frameDebugger: options.FrameDebugger);
         Device.Streaming.Api.Reset(options.Deterministic);
         Renderer = new Renderer(Device, Window, options.Samples, options.VSync) { ForcedDebugView = options.DebugView };
         _desktopWindow = new DesktopWindow(Window, Renderer, options);

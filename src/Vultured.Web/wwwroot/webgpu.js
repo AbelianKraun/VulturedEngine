@@ -1,3 +1,4 @@
+import { createFrameCapture } from "./frames.js";
 import { webGpuProblem } from "./page.js";
 
 const msPerNanosecond = 1e-6;
@@ -432,7 +433,8 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
         color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha" },
         alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
     };
-    const pipeline = descriptor => device.createRenderPipelineAsync(descriptor);
+    // A captured frame counts the triangles of a strip its own way.
+    const pipeline = async descriptor => Object.assign(await device.createRenderPipelineAsync(descriptor), { strip: descriptor.primitive?.topology === "triangle-strip" });
     const canvasShader = device.createShaderModule({ label: "Vultured Web Canvas2D", code: canvasCode });
     const canvasLayout = makeLayout([
         { binding: 0, visibility: vertex, buffer: { type: "uniform" } },
@@ -2606,6 +2608,7 @@ export async function createRenderer(canvas, code, videos, reportError, profile,
             device.destroy();
         },
         imports: {
+            ...createFrameCapture(device),
             pixelPicture(width, height, left, top, scale) {
                 picture = width > 0 ? { width, height, left, top, scale } : undefined;
                 fitTargets();

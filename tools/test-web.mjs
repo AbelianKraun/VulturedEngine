@@ -50,6 +50,7 @@ const { createRuntime, fetchFile, fetchPack, startPlayer } = await import(new UR
 const { nextMip } = await import(new URL("webgpu.js", site));
 await checkAudioGraph();
 await checkCaptures();
+await checkFrames();
 await checkPhonePage(site);
 const texels = new Uint8Array([0, 0, 0, 10, 255, 255, 255, 210, 0, 0, 0, 80]);
 assert.deepEqual([...nextMip(texels, 3, 1, false).rgba], [85, 85, 85, 100]);
@@ -1643,6 +1644,45 @@ async function checkAudioGraph() {
         assert.equal(element.currentTime, 30);
         assert.equal(imports.voicePosition(2), 30);
     } finally { [globalThis.AudioContext, globalThis.Audio] = saved; }
+}
+
+/** A captured frame over a stub of the device, which gets its own functions back afterwards. */
+async function checkFrames() {
+    const { createFrameCapture } = await import(new URL("frames.js", site));
+    const calls = [];
+    const pass = () => Object.fromEntries(["setPipeline", "draw", "drawIndexed", "dispatchWorkgroups", "end"].map(name => [name, (...args) => calls.push([name, ...args])]));
+    class Device { createCommandEncoder() { return { beginRenderPass: pass, beginComputePass: pass }; } }
+    const device = new Device();
+    const frames = createFrameCapture(device);
+    const record = () => {
+        const encoder = device.createCommandEncoder({});
+        const fog = encoder.beginComputePass({ label: "Fog" });
+        fog.setPipeline({ label: "fog" });
+        fog.dispatchWorkgroups(4, 4);
+        const scene = encoder.beginRenderPass({ label: "Scene" });
+        scene.setPipeline({ label: "mesh" });
+        scene.drawIndexed(36, 3);
+        scene.setPipeline({ label: "trail", strip: true });
+        scene.draw(6);
+        scene.end();
+    };
+    record();
+    const plain = calls.splice(0);
+    frames.finishFrame();
+    assert.equal(frames.takeFrame(), "");
+    frames.captureFrame();
+    record();
+    frames.finishFrame();
+    assert.deepEqual(calls, plain, "a captured frame draws what every frame draws");
+    assert(!Object.hasOwn(device, "createCommandEncoder"));
+    assert.deepEqual(JSON.parse(frames.takeFrame()), [
+        { name: "Fog", draws: [{ kind: "Dispatch", pipeline: "fog", instances: 1, triangles: 0, indirect: false }] },
+        { name: "Scene", draws: [
+            { kind: "Draw", pipeline: "mesh", instances: 3, triangles: 36, indirect: false },
+            { kind: "Draw", pipeline: "trail", instances: 1, triangles: 4, indirect: false },
+        ] },
+    ]);
+    assert.equal(frames.takeFrame(), "");
 }
 
 /** Clips and pictures over stubs of MediaRecorder and the canvas: their files, their pace and the last seconds. */

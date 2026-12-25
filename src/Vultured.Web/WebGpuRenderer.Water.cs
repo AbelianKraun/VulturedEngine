@@ -165,6 +165,7 @@ internal sealed partial class WebGpuRenderer
     {
         SubmitGraphs();
         Submit();
+        DeliverFrame();
         ReleaseUnusedTextures();
         ReleaseDisposedMeshes();
     }

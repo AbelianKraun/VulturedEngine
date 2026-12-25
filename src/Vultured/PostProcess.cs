@@ -413,7 +413,7 @@ internal sealed unsafe partial class PostProcess : IDisposable
 
     private void CreateTargets(Extent2D extent)
     {
-        Hdr = RenderTarget.SampledColor(_gd, extent, RenderTarget.HdrFormat, copySource: true);
+        Hdr = RenderTarget.SampledColor(_gd, extent, RenderTarget.HdrFormat, "HDR colour", copySource: true);
         WriteSet(_hdrSet, Hdr.View);
         _ldr = RenderTarget.SampledColor(_gd, extent, _outputFormat, "Tone mapped colour");
         WriteSet(_ldrSet, _ldr.View);
@@ -424,7 +424,7 @@ internal sealed unsafe partial class PostProcess : IDisposable
         {
             var levelExtent = new Extent2D(
                 Math.Max(1, extent.Width >> (i + 1)), Math.Max(1, extent.Height >> (i + 1)));
-            _bloom[i] = RenderTarget.SampledColor(_gd, levelExtent, RenderTarget.HdrFormat, copySource: i == BloomLevels - 1);
+            _bloom[i] = RenderTarget.SampledColor(_gd, levelExtent, RenderTarget.HdrFormat, $"Bloom level {i}", copySource: i == BloomLevels - 1);
             WriteSet(_bloomSets[i], _bloom[i].View);
         }
     }

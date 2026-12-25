@@ -20,7 +20,7 @@
     <EmbeddedResource Include="../Vultured/LightProfiles/*.ies" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="../Vultured/Animation/*.cs;../Vultured/SpriteRigs/*.cs;../Vultured/Ecs/*.cs;../Vultured/Geometry/*.cs;../Vultured/InputActions/*.cs;../Vultured/PlayerOptions/*.cs;../Vultured/Cameras/*.cs;../Vultured/PhotoMode/*.cs;
+    <Compile Include="../Vultured/Animation/*.cs;../Vultured/SpriteRigs/*.cs;../Vultured/Ecs/*.cs;../Vultured/Geometry/*.cs;../Vultured/InputActions/*.cs;../Vultured/PlayerOptions/*.cs;../Vultured/Cameras/*.cs;../Vultured/FrameDebugging/*.cs;../Vultured/PhotoMode/*.cs;
                       ../Vultured/Captures/AppServices.Captures.cs;../Vultured/Captures/CaptureFiles.cs;../Vultured/Captures/CaptureSettings.cs;
                       ../Vultured/Captures/Captures.cs;../Vultured/Captures/PhotoFrameArt.cs;../Vultured/Captures/PictureLimits.cs;../Vultured/Saves/*.cs;../Vultured/Splines/*.cs;
                       ../Vultured/Sprites/SpriteSheet.cs;../Vultured/Sprites/SortingLayers.cs;../Vultured/Sprites/SpriteSettings.cs;

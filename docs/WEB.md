@@ -272,6 +272,10 @@ Each particle costs about 0.4 µs of CPU per frame. At that rate this machine ke
 
 `Scene.Rendering.DebugView` and `View.DebugView` have the same names as on desktop ([DEBUG_VIEWS.md](DEBUG_VIEWS.md)). The browser draws `Unlit`, `Normals`, `Roughness`, `Metallic`, `AmbientOcclusion`, `Depth`, `LightingOnly`, `GroundMarks`, `MeshLod` and `LightComplexity`, which counts the lights the browser selected, at most 16. The others do nothing: the lit scene stays and the player logs a warning. `Wireframe` and `LitWireframe` need line polygons, which WebGPU does not have; `MotionVectors` needs a velocity pass; `ShadowCascades` needs cascades, and the browser has one sun shadow map; `Overdraw`, `MipLevel`, `TexelDensity`, `TextureStreaming` and `LightmapDensity` need pipelines or values the web shaders do not have.
 
+### Frame captures
+
+`App.CaptureFrame()` works, with fewer details than on desktop. See [Frame Debugger](FRAME_DEBUGGER.md#in-the-browser).
+
 ### Texture streaming
 
 The browser loads every texture whole, at the size of the export. `App.Textures` has the members of the [desktop player](TEXTURE_STREAMING.md#in-the-browser) and does nothing: `Available` is false, and waits and requests complete at once. `TextureWaitSeconds` of a scene has no effect.

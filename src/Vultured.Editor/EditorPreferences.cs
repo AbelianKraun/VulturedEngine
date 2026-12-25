@@ -53,6 +53,7 @@ internal sealed class EditorPreferences
     public bool DialogueOpen { get; set; }
     public bool LogicOpen { get; set; }
     public bool ProfilerOpen { get; set; }
+    public bool FrameDebuggerOpen { get; set; }
     public bool SourceControlOpen { get; set; } = true;
     internal const int MinimumAutosaveSeconds = 5;
     internal const int MaximumAutosaveSeconds = 3600;

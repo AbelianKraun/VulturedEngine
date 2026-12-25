@@ -3,7 +3,7 @@ using Vultured;
 using Vultured.Editor;
 
 // The log of these goes to the process that started them.
-if (args is not ["run-test" or "run-session" or "capture-views", ..]) EditorLogFile.Open();
+if (args is not ["run-test" or "run-session" or "capture-views" or "capture-frame", ..]) EditorLogFile.Open();
 Log.Sink = (level, message) =>
 {
     Console.Error.WriteLine($"[{level}] {message}");
@@ -63,6 +63,8 @@ try
             return SessionRunner.RunSpec(new Workspace(args[1]), args[2]);
         case "capture-views" when args.Length == 3:
             return await CaptureApp.RunSpec(new Workspace(args[1]), args[2]);
+        case "capture-frame" when args.Length == 3:
+            return await FrameCaptureApp.RunSpec(new Workspace(args[1]), args[2]);
         case "mcp" when args.Length == 2:
             await new EditorTools(new Workspace(args[1])).Serve();
             return 0;
@@ -117,7 +119,7 @@ try
                 var console = new EditorConsole();
                 using var capture = console.Capture();
                 using var editor = new EditorApp(workspace, startup, console,
-                    LaunchOptions.Create($"{settings.Name} — Vultured Editor", flags, settings.Window, maximized: true) with { ConfigureDebugFontAtlas = EditorFonts.Load },
+                    LaunchOptions.Create($"{settings.Name} — Vultured Editor", flags, settings.Window, maximized: true) with { ConfigureDebugFontAtlas = EditorFonts.Load, FrameDebugger = true },
                     AdditiveScenes(flags), playOnStart: flags.ContainsKey("--play-on-start"),
                     bakeReflections: flags.GetValueOrDefault("--bake-reflections"), language: flags.GetValueOrDefault("--language"))
                 { SessionFile = flags.GetValueOrDefault("--record") };

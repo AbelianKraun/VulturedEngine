@@ -424,6 +424,32 @@ internal sealed partial class EditorTools(Workspace project)
                 Flag("isolate", "Draw only nodes, in the scene's light.", false),
                 Flag("editor", "Include the editor UI.", false), Flag("validation", "Enable Vulkan validation layers when available.", false),
                 Flag("includeImage", "Attach every picture of at most 8 MiB to the MCP reply.", false)]),
+        Async("frame_capture", "Capture how the renderer draws one deterministic frame of a scene: its passes in order with GPU milliseconds, and their draw calls with pipeline, targets, mesh, "
+            + "material, nodes, instances, triangles and why each was not batched with the one before. With output, also save an image of the frame as it is after a draw, "
+            + "such as a depth, normal, shadow, reflection or bloom target or a bound texture. Requires a Vulkan display.", false,
+            (a, token) => FrameCaptureCommand.Run(project, new(a.TextOrNull("scene") ?? project.Settings.StartupScene, a.Strings("additive") ?? [], a.Index("frames") ?? 12,
+                a.Flag("validation") ?? false, "")
+            {
+                Language = a.TextOrNull("language"), DebugView = a.TextOrNull("debugView") is { } debugView ? DebugViews.Parse(debugView) : null,
+                PassesOnly = a.Flag("passesOnly") ?? false, Output = a.TextOrNull("output"), Draw = a.Index("draw"), Pass = a.TextOrNull("pass"),
+                Target = a.TextOrNull("target"), Texture = a.TextOrNull("texture"), Slice = a.Index("slice") ?? 0, Channel = Choice(a, "channel", PictureChannel.Rgb),
+                Min = a.Number("min"), Max = a.Number("max"), Gamma = a.Flag("gamma"),
+            }, token),
+            [Scene(required: false), Additive(), new Parameter("frames", "integer", "Deterministic frame from 1 to 600 to stop the scene at.", false),
+                Flag("passesOnly", "Leave out the draw calls, which can be thousands.", false),
+                Value("output", "New .png path for an image of the frame, absolute or relative to this project.", false),
+                new Parameter("draw", "integer", "Index of the draw to show the image after. Defaults to the last one that wrote it.", false),
+                Value("pass", "Name of the pass to take the image from, such as Opaque or Shadow 0.", false),
+                Value("target", "Name of the target to save, from images in the result. Defaults to the first of the draw.", false),
+                Value("texture", "Name or slot of a texture bound for the draw to save in place of a target, such as Base colour.", false),
+                new Parameter("slice", "integer", "Layer of an array or cube, or depth of a volume. Defaults to 0.", false),
+                Value("channel", "What to save: Rgb, R, G, B or A. A single channel is grey.", false),
+                new Parameter("min", "number", "Value to show black. Defaults to 0, and to the nearest depth in a depth target.", false),
+                new Parameter("max", "number", "Value to show white. Defaults to 1, and to the farthest depth in a depth target.", false),
+                Flag("gamma", "Encode the values for the screen. Defaults to true for colours that hold light.", false),
+                Value("debugView", $"What to show in place of the lit picture: {DebugViews.Names}.", false),
+                Value("language", "Language to show the game's strings in.", false),
+                Flag("validation", "Enable Vulkan validation layers when available.", false)]),
     ];
 
     public Tool[] Schemas() => Catalog.Select(operation => operation.Schema).ToArray();

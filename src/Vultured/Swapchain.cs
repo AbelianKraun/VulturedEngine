@@ -128,12 +128,17 @@ public sealed unsafe class Swapchain : IDisposable
                 SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1),
             };
             _gd.Vk.CreateImageView(_gd.Device, in viewInfo, null, out Views[i]).ThrowOnError("vkCreateImageView");
+            _gd.Objects.Add(Views[i], new("Window", Images[i], Format, Extent.Width, Extent.Height, 1, SampleCountFlags.Count1Bit, viewInfo.SubresourceRange));
         }
     }
 
     private void DestroyViews()
     {
-        foreach (var view in Views) _gd.Vk.DestroyImageView(_gd.Device, view, null);
+        foreach (var view in Views)
+        {
+            _gd.Objects.Remove(view);
+            _gd.Vk.DestroyImageView(_gd.Device, view, null);
+        }
         Views = [];
     }
 

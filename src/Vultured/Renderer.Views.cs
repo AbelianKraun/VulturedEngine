@@ -258,6 +258,7 @@ public sealed unsafe partial class Renderer
                 LightmappedObjects = total.LightmappedObjects + Stats.LightmappedObjects,
             };
 
+            var group = _profiler.BeginGroup(cmd, view.Owner?.Name is { Length: > 0 } owner ? $"View {owner}" : $"View {viewIndex + 1}");
             RecordAtmosphere(cmd);
             _vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, _pipelineLayout, 0, 1, in frameSet, 0, null);
             if (viewIndex == 0)
@@ -272,7 +273,7 @@ public sealed unsafe partial class Renderer
             RecordProjectorShadows(cmd, in data, in uniforms, terrainVisible);
             if (viewIndex == 0)
             {
-                scope = _profiler.Begin(cmd, "Views");
+                scope = _profiler.Begin(cmd, "Views", listed: false);
                 _profiler.SuppressPasses = true;
             }
             RecordDdgi(cmd, frameSet, uniforms.RayEffects.Y != 0f);
@@ -343,6 +344,7 @@ public sealed unsafe partial class Renderer
                     GetCustomPostFrame(depthResolve ?? depth), pixels, lut, MeterFor(view));
             target?.BeginRead(cmd);
             if (view.ShowCanvas) canvasTarget = planned;
+            _profiler.End(cmd, group);
         }
         _screenPasses = primaryScreen;
         _profiler.SuppressPasses = false;

@@ -1,6 +1,6 @@
 # Debug views
 
-A debug view shows one value of the scene in place of the lit picture. Use it to find a wrong normal map, an oversized texture, too many layers of particles or too many lights. The scene view's toolbar, scripts, `render_capture` and the command line use the same names.
+A debug view shows one value of the scene in place of the lit picture. Use it to find a wrong normal map, an oversized texture, too many layers of particles or too many lights. The scene view's toolbar, scripts, `render_capture` and the command line use the same names. To follow a frame draw by draw and look into its targets, use the [Frame Debugger](FRAME_DEBUGGER.md).
 
 | Name | What it shows |
 | --- | --- |

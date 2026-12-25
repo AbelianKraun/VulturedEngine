@@ -13,6 +13,9 @@ public sealed unsafe partial class GraphicsDevice : IDisposable
     public bool SupportsWireframe { get; private set; }
 
     public Vk Vk { get; }
+    /// <summary>What a frame capture knows of the images and pipelines.</summary>
+    internal GpuObjects Objects { get; }
+    internal VulkanHooks Hooks { get; }
     public Instance Instance { get; }
     public KhrSurface KhrSurface { get; }
     public SurfaceKHR Surface { get; }
@@ -53,8 +56,10 @@ public sealed unsafe partial class GraphicsDevice : IDisposable
     private readonly DeferredDestroyQueue _deferred = new(Renderer.FramesInFlight);
 
     /// <param name="pipelineCachePath">File the pipeline cache is loaded from and saved to; null for the per-user default.</param>
-    public GraphicsDevice(IWindow window, bool validation = false, string? pipelineCachePath = null, bool enableRayQuery = true)
+    /// <param name="frameDebugger">Follows every image and descriptor, so that a frame capture can show them.</param>
+    public GraphicsDevice(IWindow window, bool validation = false, string? pipelineCachePath = null, bool enableRayQuery = true, bool frameDebugger = false)
     {
+        Objects = new(frameDebugger);
         PipelineCachePath = pipelineCachePath ?? PipelineCacheFile.DefaultPath;
         var vkSurface = window.VkSurface
             ?? throw DeviceRequirements.NoDriver();
@@ -85,6 +90,7 @@ public sealed unsafe partial class GraphicsDevice : IDisposable
 
         (PhysicalDevice, QueueFamily, GraphicsQueueSupportsCompute, AdapterName) = PickPhysicalDevice();
         Device = CreateDevice(enableRayQuery);
+        Hooks = new(Vk, Objects);
         if (_enableRayQuery)
         {
             if (!Vk.TryGetDeviceExtension(Instance, Device, out KhrAccelerationStructure accelerationStructures))
@@ -214,6 +220,7 @@ public sealed unsafe partial class GraphicsDevice : IDisposable
     /// <summary>Gives a Vulkan object a name shown in validation messages and RenderDoc. No-op without VK_EXT_debug_utils.</summary>
     public void SetName(ObjectType type, ulong handle, string name)
     {
+        Objects.SetName(type, handle, name);
         if (_debugUtils is null) return;
         fixed (byte* pName = System.Text.Encoding.UTF8.GetBytes(name + "\0"))
         {

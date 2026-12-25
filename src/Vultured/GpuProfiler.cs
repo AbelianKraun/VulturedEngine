@@ -134,7 +134,9 @@ internal sealed unsafe class GpuProfiler : IDisposable
 
     private sealed class Slot
     {
-        public readonly List<(string Name, bool IncludeInTotal, bool IncludeWarmup)> Scopes = [];
+        public readonly List<(string Name, bool IncludeInTotal, bool IncludeWarmup, bool CaptureOnly)> Scopes = [];
+        /// <summary>The capture of the frame, which gets the times.</summary>
+        public FrameRecorder? Recorder;
         public bool Pending;
         public long Number;
     }
@@ -152,6 +154,9 @@ internal sealed unsafe class GpuProfiler : IDisposable
     private long _submitted;
     private Slot? _recording;
     public bool SuppressPasses { get; set; }
+
+    /// <summary>Hears of every pass of the frame, also of suppressed ones, which are then timed for it alone.</summary>
+    public FrameRecorder? Recorder { get; set; }
 
     public GpuProfiler(GraphicsDevice gd, int slots, FrameTimings timings)
     {
@@ -201,17 +206,20 @@ internal sealed unsafe class GpuProfiler : IDisposable
             if (read != Result.Success) return; // Not ready: cannot happen after the fence, but never block on it.
         }
         _timings.Add("GPU", "Frame", Ms(0));
-        var events = _timings.Recording ? new GpuEvent[s.Scopes.Count] : null;
+        s.Recorder?.Measured((float)Ms(0), scope => (float)Ms(2 + 2 * scope));
+        s.Recorder = null;
+        var events = _timings.Recording ? new List<GpuEvent>(s.Scopes.Count) : null;
         _passTotals.Clear();
         var sum = 0.0;
         for (var i = 0; i < s.Scopes.Count; i++)
         {
             var ms = Ms(2 + 2 * i);
-            var (name, includeInTotal, includeWarmup) = s.Scopes[i];
+            var (name, includeInTotal, includeWarmup, captureOnly) = s.Scopes[i];
+            if (captureOnly) continue;
             if (events is not null)
             {
                 var offset = ((_results[2 + 2 * i] - _results[0]) & _validMask) * _msPerTick;
-                events[i] = new(name, (float)offset, (float)ms);
+                events.Add(new(name, (float)offset, (float)ms));
             }
             if (includeInTotal) sum += ms;
             var pass = (name, includeWarmup);
@@ -219,7 +227,7 @@ internal sealed unsafe class GpuProfiler : IDisposable
         }
         foreach (var (pass, ms) in _passTotals) _timings.Add("GPU", pass.Name, ms, pass.IncludeWarmup);
         _timings.Add("GPU", "Sum of passes", sum);
-        if (events is not null) _timings.Publish(new(s.Number, (float)Ms(0), Array.AsReadOnly(events)));
+        if (events is not null) _timings.Publish(new(s.Number, (float)Ms(0), events.AsReadOnly()));
     }
 
     private double Ms(int begin) => ((_results[begin + 1] - _results[begin]) & _validMask) * _msPerTick;
@@ -231,6 +239,7 @@ internal sealed unsafe class GpuProfiler : IDisposable
         _recording = _slots[slot];
         _recording.Number = ++_submitted;
         _recording.Scopes.Clear();
+        _recording.Recorder = Recorder;
         _recording.Pending = true;
         _base = (uint)slot * QueriesPerSlot;
         _vk.CmdResetQueryPool(cmd, _pool, _base, QueriesPerSlot);
@@ -246,10 +255,24 @@ internal sealed unsafe class GpuProfiler : IDisposable
     }
 
     /// <summary>Starts a pass. Returns the handle for <see cref="End"/>, or -1 when not timed.</summary>
-    public int Begin(CommandBuffer cmd, string name, bool includeInTotal = true, bool includeWarmup = false)
+    /// <param name="listed">False keeps it out of a capture, for a pass that only adds up others.</param>
+    public int Begin(CommandBuffer cmd, string name, bool includeInTotal = true, bool includeWarmup = false, bool listed = true)
     {
-        if (SuppressPasses || _recording is not { } slot || slot.Scopes.Count == MaxScopes) return -1;
-        slot.Scopes.Add((name, includeInTotal, includeWarmup));
+        var scope = SuppressPasses && Recorder is null ? -1 : Time(cmd, name, includeInTotal, includeWarmup, captureOnly: SuppressPasses);
+        return Recorder is { } recorder && listed ? FirstRecorded - recorder.BeginPass(name, scope) : scope;
+    }
+
+    /// <summary>Starts a pass that only a capture shows, such as the view that the passes in it belong to.</summary>
+    public int BeginGroup(CommandBuffer cmd, string name) => Recorder is { } recorder
+        ? FirstRecorded - recorder.BeginPass(name, Time(cmd, name, includeInTotal: false, includeWarmup: false, captureOnly: true)) : -1;
+
+    /// <summary>Handles from here down are passes of the capture.</summary>
+    private const int FirstRecorded = -2;
+
+    private int Time(CommandBuffer cmd, string name, bool includeInTotal, bool includeWarmup, bool captureOnly)
+    {
+        if (_recording is not { } slot || slot.Scopes.Count == MaxScopes) return -1;
+        slot.Scopes.Add((name, includeInTotal, includeWarmup, captureOnly));
         var scope = slot.Scopes.Count - 1;
         _vk.CmdWriteTimestamp2(cmd, PipelineStageFlags2.AllCommandsBit, _pool, _base + 2 + 2 * (uint)scope);
         return scope;
@@ -257,6 +280,11 @@ internal sealed unsafe class GpuProfiler : IDisposable
 
     public void End(CommandBuffer cmd, int scope)
     {
+        if (scope <= FirstRecorded && Recorder is { } recorder)
+        {
+            recorder.EndPass(FirstRecorded - scope);
+            scope = recorder.ScopeOf(FirstRecorded - scope);
+        }
         if (scope < 0 || _recording is null) return;
         _vk.CmdWriteTimestamp2(cmd, PipelineStageFlags2.AllCommandsBit, _pool, _base + 3 + 2 * (uint)scope);
     }

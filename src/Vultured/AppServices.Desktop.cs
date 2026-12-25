@@ -68,6 +68,7 @@ public sealed partial class AppServices
         foreach (var child in node.Children) MoveBodies(child, rise);
     }
     public Renderer Renderer => Desktop.Renderer;
+    private void RequestFrame(Action<FrameReport> taken) => Desktop.Renderer.CaptureFrame(taken);
     /// <summary>Frame timings and independent GPU pass captures for this application.</summary>
     public FrameTimings Profiler { get; }
     public bool SupportsTessellation => _application?.Device.SupportsTessellation ?? false;

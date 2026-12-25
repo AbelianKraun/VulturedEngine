@@ -50,6 +50,7 @@ internal sealed partial class EditorApp
         _dialogueOpen = _preferences.DialogueOpen;
         _logicOpen = _preferences.LogicOpen;
         _profilerOpen = _preferences.ProfilerOpen;
+        _frameDebuggerOpen = _preferences.FrameDebuggerOpen;
         _sourceControlOpen = _preferences.SourceControlOpen;
         _historyStepLimit = _preferences.HistoryStepLimit;
         _historyMemoryMiB = _preferences.HistoryMemoryMiB;
@@ -84,6 +85,7 @@ internal sealed partial class EditorApp
         _preferences.DialogueOpen = _dialogueOpen;
         _preferences.LogicOpen = _logicOpen;
         _preferences.ProfilerOpen = _profilerOpen;
+        _preferences.FrameDebuggerOpen = _frameDebuggerOpen;
         _preferences.SourceControlOpen = _sourceControlOpen;
         Try(() => _preferences.Save(PreferencesPath));
     }
@@ -138,7 +140,7 @@ internal sealed partial class EditorApp
     private void ResetLayout()
     {
         _hierarchyOpen = _inspectorOpen = _assetsOpen = _viewportOpen = _historyOpen = _bakeOpen = _sourceControlOpen = true;
-        _profilerOpen = _consoleOpen = _problemsOpen = _testsOpen = _sessionsOpen = _mixerOpen = _stringsOpen = _dialogueOpen = _logicOpen = false;
+        _profilerOpen = _frameDebuggerOpen = _consoleOpen = _problemsOpen = _testsOpen = _sessionsOpen = _mixerOpen = _stringsOpen = _dialogueOpen = _logicOpen = false;
         _assetTreeWidth = 220;
         _resetDock = true;
     }
@@ -162,6 +164,7 @@ internal sealed partial class EditorApp
         ImGui.MenuItem(LogicWindow, "", ref _logicOpen);
         ImGui.MenuItem(EditorDock.SourceControl, "", ref _sourceControlOpen);
         ImGui.MenuItem("Profiler", "", ref _profilerOpen);
+        ImGui.MenuItem(FrameDebuggerWindow, "", ref _frameDebuggerOpen);
         ImGui.MenuItem("GUI layout", "", ref _guiLayoutOpen, Editing);
         ImGui.MenuItem("Tile palette", "", ref _tilePaletteOpen, Editing);
         if (_play is not null) ImGui.MenuItem("Custom shaders", "", ref _shaderPanelOpen);
@@ -357,7 +360,7 @@ internal sealed partial class EditorApp
             {
                 DrawTimingTab("CPU");
                 DrawTimingTab("GPU");
-                if (EditorWidgets.Tab("Frame debugger"))
+                if (EditorWidgets.Tab("GPU history"))
                 {
                     _gpuDebugger.Draw(Renderer.Timings);
                     ImGui.EndTabItem();

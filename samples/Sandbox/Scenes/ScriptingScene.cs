@@ -89,7 +89,9 @@ internal sealed class ScriptingScene : DemoScene
             Scenes = _loader,
         });
         var game = _runtime.App;
-        game.AddBehaviour<FrameProfileScript>(Station("Frame debugger", EcsStation));
+        var profiling = Station("Frame debugger", EcsStation);
+        game.AddBehaviour<FrameProfileScript>(profiling);
+        game.AddBehaviour<FrameBreakdownScript>(profiling);
         game.AddBehaviour<SecondViewScript>(Scene.Root.Add(new Node("Second view")));
         game.AddBehaviour<SkyClockScript>(Scene.Root.Add(new Node("Sky clock")));
         game.AddBehaviour<EffectsScript>(Scene.Root.Add(new Node("Effects")));

@@ -86,6 +86,7 @@ internal sealed partial class WebGpuRenderer(PackedAssets assets) : IDisposable
     /// <param name="camera">The main camera, or the one <see cref="FitPicture"/> gives in its place.</param>
     internal static void BeginFrame(PackedAssets assets, Scene active, IEnumerable<Scene> scenes, Camera camera, int width, int height, double time)
     {
+        _frameSize = (width, height);
         var elapsed = (float)Math.Clamp(time - _seconds, 0, 0.1);
         _seconds = time;
         RefreshVolumes(active, scenes);

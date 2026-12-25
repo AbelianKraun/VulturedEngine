@@ -386,6 +386,7 @@ internal sealed partial class BrowserSession : IDisposable
                 item.Renderer.MaterialAsset, _project.Open, _project.OpenTexture)
             {
                 Session = _play, Window = Window, Options = _options, SettingsMenu = _menu, Localization = _localization, WorldUi = _worldUi, Captures = _captures, PhotoMode = _photo,
+                FrameRequests = WebGpuRenderer.RequestFrame,
                 InputBindings = _bindings, Input = _actions, Problems = _problems, Scenes = _loading, Physics = _physics, Ground = _physics.ProbeGround, Clearance = _physics.CameraRoom, Shakes = _shakes, Videos = item.Videos, Nodes = new(nodes => AddNodes(item, nodes), nodes => RemoveNodes(item, nodes), ReadPrefab), Time = _time, SaveStore = _saves,
                 SceneAudio = item.Sounds, OpenStream = OpenAudioStream, SharedSurfaces = _physics.Surfaces, SurfaceProbe = _physics.ProbeSurface,
                 TerrainGround = item.Terrain.Current, ApplyLandscape = () => item.Terrain.Current(),
