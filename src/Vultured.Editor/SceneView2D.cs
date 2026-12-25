@@ -106,9 +106,21 @@ internal static class SceneView2D
     }
 
     /// <summary>The pixels per unit most of the scene's sprites use, or the default without any.</summary>
-    public static float PixelsPerUnit(Scene scene) => SceneEditing.Traverse(scene.Root)
-        .Select(node => node.Components?.Sprite).Where(sprite => sprite is { Texture.Length: > 0, PixelsPerUnit: > 0 })
-        .GroupBy(sprite => sprite!.PixelsPerUnit).OrderByDescending(group => group.Count()).FirstOrDefault()?.Key ?? SpriteSettings.DefaultPixelsPerUnit;
+    public static float PixelsPerUnit(Scene scene)
+    {
+        // The scene view asks in every frame, so this walks the scene once and makes nothing per node.
+        var counts = new Dictionary<float, int>();
+        Visit(scene.Root);
+        return counts.Count == 0 ? SpriteSettings.DefaultPixelsPerUnit : counts.MaxBy(entry => entry.Value).Key;
+
+        void Visit(Node node)
+        {
+            if (node.Components?.Sprite is { Texture.Length: > 0, PixelsPerUnit: > 0 and var density })
+                counts[density] = counts.GetValueOrDefault(density) + 1;
+            for (var index = 0; index < node.Children.Count; index++)
+                if (!node.Children[index].Transient) Visit(node.Children[index]);
+        }
+    }
 
     /// <summary>The cells of the tilemap on <paramref name="selected"/> or above it, or of the scene's first tilemap. Null without one.</summary>
     public static Grid2D? Tiles(Scene scene, Node? selected)

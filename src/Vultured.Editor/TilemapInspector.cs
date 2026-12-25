@@ -118,8 +118,22 @@ internal sealed partial class EditorApp
         finally { EditorWidgets.EndPanel(); }
     }
 
-    private Node? SelectedTilemap => _selection.Ids.Count == 1 && _selection.Active is { } id
-        && SceneEditing.Traverse(_editScene.Root).FirstOrDefault(node => node.Id == id) is { Components.Tilemap: not null } node ? node : null;
+    private Node? _activeNode;
+
+    /// <summary>The active node of the selection in the edited scene, looked up again only when it is another or has left the scene.</summary>
+    private Node? ActiveNode
+    {
+        get
+        {
+            if (_selection.Active is not { } id) return null;
+            var top = _activeNode;
+            while (top?.Parent is { } parent) top = parent;
+            if (_activeNode?.Id != id || top != _editScene.Root) _activeNode = SceneEditing.Traverse(_editScene.Root).FirstOrDefault(node => node.Id == id);
+            return _activeNode;
+        }
+    }
+
+    private Node? SelectedTilemap => _selection.Ids.Count == 1 && ActiveNode is { Components.Tilemap: not null } node ? node : null;
 
     private void DrawTilePaletteContent()
     {

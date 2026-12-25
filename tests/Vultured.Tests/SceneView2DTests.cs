@@ -61,6 +61,18 @@ public sealed class SceneView2DTests
     }
 
     [Fact]
+    public void Asking_for_the_pixels_per_unit_in_every_frame_makes_no_garbage_per_node()
+    {
+        var scene = new Scene();
+        for (var index = 0; index < 2000; index++) scene.CreateSprite("Tile", Vector3.Zero, new() { Texture = "a.png", PixelsPerUnit = index % 3 == 0 ? 32 : 16 });
+        Assert.Equal(16, SceneView2D.PixelsPerUnit(scene));
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        _ = SceneView2D.PixelsPerUnit(scene);
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 2000);
+    }
+
+    [Fact]
     public void Clicking_again_goes_to_the_sprite_below_and_starts_over()
     {
         var scene = new Scene { SortingLayers = new(["Back", "Default"]) };

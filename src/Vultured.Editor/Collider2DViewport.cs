@@ -37,13 +37,13 @@ internal sealed partial class EditorApp
                 return true;
             case "bodyA" or "bodyB":
                 var id = settings[name]?.GetValue<string>();
-                var bodies = Scene.AuthoredNodes(_editScene.Root).Where(node => node.Components?.RigidBody2D is not null).ToArray();
+                var bodies = Scene.AuthoredNodes(_editScene.Root).Where(node => node.Components?.RigidBody2D is not null);
                 var none = name == "bodyA" ? "This node, or the world" : "World";
-                var chosen = bodies.FirstOrDefault(node => node.Id.ToString() == id)?.Name ?? (id is null ? none : "Missing body");
+                var chosen = id is null ? none : Guid.TryParse(id, out var body) && bodies.FirstOrDefault(node => node.Id == body) is { } found ? found.Name : "Missing body";
                 if (!EditorWidgets.BeginCombo(ComponentEditing.FieldLabel(type, name), chosen)) return true;
                 if (EditorWidgets.SelectionRow(none, id is null)) settings[name] = null;
-                foreach (var body in bodies)
-                    if (EditorWidgets.SelectionRow($"{body.Name}##{body.Id}", id == body.Id.ToString())) settings[name] = body.Id.ToString();
+                foreach (var each in bodies)
+                    if (EditorWidgets.SelectionRow($"{each.Name}##{each.Id}", id == each.Id.ToString())) settings[name] = each.Id.ToString();
                 ImGui.EndCombo();
                 return true;
             case "lower" or "upper" or "motorSpeed" or "maxMotorForce":
