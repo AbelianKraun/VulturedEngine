@@ -37,10 +37,11 @@ public class EditorDesignTests
         while (!File.Exists(Path.Combine(root.FullName, "Vultured.slnx"))) root = root.Parent!;
         const string literal = @"""(?:[^""\\%]|\\.)*""";
         const string safe = $@"{literal}(?:\s*\+\s*{literal})*\s*\)";
-        var formatted = new Regex($@"\bImGui\.(?:TextColored\((?![^""]*?,\s*{safe})|(?:Text|TextWrapped|TextDisabled|BulletText|SetTooltip|SetItemTooltip)\((?!\s*{safe}))");
+        var formatted = new Regex($@"\bImGui\.(?:TextColored\((?![^"";]*?,\s*{safe})|(?:Text|TextWrapped|TextDisabled|BulletText|SetTooltip|SetItemTooltip)\((?!\s*{safe}))");
         Assert.Matches(formatted, "ImGui.TextWrapped($\"{language}: {shown}\");");
         Assert.Matches(formatted, "ImGui.TextColored(Muted, \"Half of \" + name);");
         Assert.Matches(formatted, "ImGui.SetItemTooltip(\"100% of it.\");");
+        Assert.Matches(formatted, "ImGui.TextColored(Muted, text); Draw(text, \"Live\");");
         Assert.DoesNotMatch(formatted, "ImGui.TextColored(Muted, \"Live\");");
         var violations = Directory.EnumerateFiles(Path.Combine(root.FullName, "src", "Vultured.Editor"), "*.cs").SelectMany(path =>
         {

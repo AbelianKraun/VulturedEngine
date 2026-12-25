@@ -121,7 +121,7 @@ internal sealed class PortableUpdatePanel
                 ImGui.TextDisabled("·");
                 ImGui.SameLine();
                 var text = _check is not null && !_quietCheck ? "Checking GitHub Releases…" : _status ?? "";
-                if (_candidate is not null) ImGui.TextColored(EditorPalette.Green, text);
+                if (_candidate is not null) EditorWidgets.ColoredText(EditorPalette.Green, text);
                 else EditorWidgets.DisabledText(text);
             }
         }
