@@ -39,6 +39,14 @@ public readonly record struct RenderStats(int Submitted, int Drawn, int ShadowCa
     public int ProjectorShadowMaps { get; init; }
     public int OcclusionCulled { get; init; }
     public int LightmappedObjects { get; init; }
+
+    /// <summary>Every value by name, with the counts of <see cref="ParticlesPerEmitter"/> as a list.</summary>
+    public override string ToString()
+    {
+        var text = new System.Text.StringBuilder("RenderStats { ");
+        PrintMembers(text);
+        return text.Append(" }").Replace(ParticlesPerEmitter.ToString(), $"[{string.Join(", ", ParticlesPerEmitter.ToArray())}]").ToString();
+    }
 }
 
 /// <summary>

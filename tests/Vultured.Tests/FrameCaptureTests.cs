@@ -11,6 +11,16 @@ public sealed class FrameCaptureTests
     }
 
     [Fact]
+    public void The_statistics_print_the_particles_of_every_emitter()
+    {
+        var text = new RenderStats(5, 4, 3) { LiveParticles = 9, ParticlesPerEmitter = new[] { 2, 7 }, LightmappedObjects = 1 }.ToString();
+        Assert.StartsWith("RenderStats { Submitted = 5, Drawn = 4, ShadowCasters = 3,", text);
+        Assert.Contains("ParticlesPerEmitter = [2, 7], ", text);
+        Assert.EndsWith("LightmappedObjects = 1 }", text);
+        Assert.Contains("ParticlesPerEmitter = [], ", default(RenderStats).ToString());
+    }
+
+    [Fact]
     public void ScriptCanPauseResumeAndStopIndependentFrameRecordings()
     {
         var scene = new Scene();
