@@ -240,6 +240,10 @@ internal sealed partial class EditorApp
         }
     }
 
+    /// <summary>Why the selected edit layer takes no strokes of the brush in hand. Holes and scattered objects belong to no layer.</summary>
+    private string? GroundProblem(LandscapeSettings settings) => !_holeMode && !_scatterMode
+        ? TerrainPathEditing.BrushProblem(settings, ActiveEditLayer(settings)) : null;
+
     private static GrassSettings DrawGrassFieldSettings(GrassSettings grass)
     {
         var (gpu, hiZ, debug) = (grass.GpuDriven, grass.OcclusionCulling, grass.ShowLod);
@@ -306,6 +310,11 @@ internal sealed partial class EditorApp
         var world = ray.GetPoint(distance);
         var point = new Vector2(world.X, world.Z);
         DrawTerrainBrushPreview(terrain.Heightfield, point, origin, screenSize, draw);
+        if (GroundProblem(settings) is { } problem)
+        {
+            if (ImGui.IsMouseClicked(ImGuiMouseButton.Left)) Report(problem, error: true);
+            return true;
+        }
         if (_sculptMode)
         {
             Try(() => SculptGround(terrain, world, held));

@@ -96,7 +96,7 @@ The eye turns a layer off and on, and the arrows move it. **Opacity** weakens it
 | Min | Cuts the ground down to the layer where it is higher |
 | Replace | Takes the layer's height |
 
-A brush works on the selected row and sees the ground up to it. On a layer at half its opacity it still moves the ground as far as you ask. A layer that is off, or that makes its own ground, cannot be sculpted. **Reset sculpting** clears the selected row alone. Holes belong to the terrain and not to a layer.
+A brush works on the selected row and sees the ground up to it. On a layer at half its opacity it still moves the ground as far as you ask. A layer that is off or has no opacity, or that makes its own ground, cannot be painted or sculpted in the editor, and **Terrain brush** says why. **Reset sculpting** clears the selected row alone. Holes belong to the terrain and not to a layer.
 
 Do not confuse an edit layer (`TerrainEditLayer`) with a layer of material (`LandscapeLayer`).
 

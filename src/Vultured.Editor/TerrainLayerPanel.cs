@@ -124,6 +124,7 @@ internal sealed partial class EditorApp
     {
         EditorWidgets.Section(EditorIcon.Image, "Terrain brush");
         if (EditorWidgets.CheckProperty("Paint with left mouse", ref _terrainPaint) && _terrainPaint) (_texturePaintEnabled, _tileTool) = (false, null);
+        if (GroundProblem(current) is { } problem) EditorWidgets.WrappedText(problem);
         LayerCombo("Paint layer", ref _paintLayer, current);
         EditorWidgets.DragFloat("Brush radius (m)", ref _brushRadius, 0.1f, 0.01f, 1000, flags: ImGuiSliderFlags.AlwaysClamp);
         if (!_holeMode)

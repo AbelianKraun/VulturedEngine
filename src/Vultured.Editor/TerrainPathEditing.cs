@@ -6,6 +6,16 @@ namespace Vultured.Editor;
 /// <summary>What the inspector, the scene view and the commands do to edit layers, roads, rivers and the points of splines.</summary>
 internal static class TerrainPathEditing
 {
+    /// <summary>Why an edit layer takes no strokes that anybody would see, or null when it does. The base, for a null layer, always does.</summary>
+    public static string? BrushProblem(LandscapeSettings settings, Guid? layer)
+    {
+        if (layer is not { } id) return null;
+        var edit = settings.EditLayers![TerrainEditLayers.Find(settings.EditLayers, id)];
+        if (edit.Kind != TerrainLayerKind.Sculpt) return $"The edit layer '{edit.Name}' makes its own ground. Select the base or a sculpt layer to paint or sculpt.";
+        if (!edit.Enabled) return $"The edit layer '{edit.Name}' is turned off. Turn it on to paint or sculpt on it.";
+        return edit.Opacity > 0 ? null : $"The edit layer '{edit.Name}' has no opacity. Raise it to paint or sculpt on it.";
+    }
+
     /// <summary>The settings with a stroke painted on an edit layer, or on the base for null.</summary>
     public static LandscapeSettings Painted(LandscapeSettings settings, Guid? layer, LandscapeBrush brush)
     {
