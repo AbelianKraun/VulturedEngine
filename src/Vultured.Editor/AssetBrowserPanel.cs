@@ -712,6 +712,8 @@ internal sealed partial class EditorApp
         var settings = ProjectAssets.CanImport(key) ? _assets.ImportSettings(key) : null;
         string? broken = null;
         var material = ProjectAssets.IsMaterial(key) ? ProjectAssets.DescribeMaterial(_assets.ReadMaterial(key, out broken)) : null;
+        // The running game shows what was changed since it started, and the next edit begins there.
+        if (_play is not null && _tunedMaterials.TryGetValue(key, out var tuned)) material = tuned.DeepClone().AsObject();
         var inputMap = ProjectAssets.IsInputMap(key) ? _assets.ReadInputMap(key) : null;
         var atlas = ProjectAssets.IsAtlas(key) ? _assets.ReadAtlas(key) : null;
         var tileset = ProjectAssets.IsTileset(key) ? _assets.ReadTileset(key) : null;

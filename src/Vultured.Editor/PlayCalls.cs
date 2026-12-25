@@ -63,14 +63,14 @@ internal sealed partial class EditorApp
             throw new ArgumentException("action is start, stop, pause, resume, step or step_fixed.");
         if (action == "start" && !Tuning)
         {
-            if (call.StartedAt is null)
+            if (!call.Starting)
             {
                 if (_play is null)
                 {
                     if (CommandUnavailable(EditorCommand.PlayStop) is { } reason) throw new InvalidOperationException(reason);
                     StartPlay();
                 }
-                call.StartedAt = 0;
+                call.Starting = true;
             }
             else if (_play is null && _job is null) throw new InvalidOperationException(_status);
             return null;

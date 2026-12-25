@@ -289,10 +289,12 @@ internal sealed partial class EditorApp
             RefreshAssetResources();
         }
         if (changes?.List() is not { Count: > 0 } found) return;
+        // Changes that cannot be written stay on offer, so nothing is lost.
+        _offered = [.. found.Select(change => (change, true))];
         var pinned = found.Where(changes.Pinned).ToArray();
         if (pinned.Length > 0) KeepChanges(pinned);
-        var rest = found.Where(change => !changes.Pinned(change)).Select(change => (change, true)).ToList();
-        if (rest.Count > 0) _offered = rest;
+        _offered.RemoveAll(item => pinned.Contains(item.Change));
+        if (_offered.Count == 0) _offered = null;
     }
 
     private void DrawKeepDialog()
@@ -319,9 +321,12 @@ internal sealed partial class EditorApp
         var kept = offered.Where(item => item.Keep).Select(item => item.Change).ToArray();
         if (EditorWidgets.Dialog($"Keep {kept.Length}###keepChanges", EditorTone.Primary, kept.Length > 0))
         {
-            _offered = null;
             ImGui.CloseCurrentPopup();
-            Try(() => KeepChanges(kept));
+            Try(() =>
+            {
+                KeepChanges(kept);
+                _offered = null;
+            });
         }
         ImGui.SameLine();
         if (EditorWidgets.Dialog("Discard all", EditorTone.Danger))

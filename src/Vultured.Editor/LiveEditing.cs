@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Reflection;
 using System.Text.Json.Nodes;
 
 namespace Vultured.Editor;
@@ -139,15 +140,37 @@ internal sealed class LiveEditing(PlayChanges changes, IReadOnlyDictionary<strin
         node.BehaviourFields = shown;
     }
 
-    /// <summary>Runs an edit of a running scene's settings. Its systems read them as they run.</summary>
+    /// <summary>Runs an edit of a running scene's settings. Its systems read them as they run. An edit that fails leaves them as they were.</summary>
     /// <param name="graphics">Null without a window.</param>
     public void ChangeSettings(string name, Scene scene, SceneGraphics? graphics, Action edit)
     {
         var before = PlayChanges.Settings(scene);
         var skybox = scene.Rendering.SkyboxKey;
-        edit();
+        try { edit(); }
+        catch
+        {
+            Restore(scene, before);
+            throw;
+        }
         if (scene.Rendering.SkyboxKey != skybox) graphics?.BindSkybox(scene);
         changes.Record(name, PlayChanges.SettingDifferences(before, PlayChanges.Settings(scene)));
+    }
+
+    /// <summary>Puts back the settings that differ from <paramref name="before"/>, and leaves the others to the systems that run with them.</summary>
+    private static void Restore(Scene scene, JsonObject before)
+    {
+        var changed = PlayChanges.SettingDifferences(before, PlayChanges.Settings(scene)).Select(change => change.Path.Split('/')[0]).Distinct().ToArray();
+        if (changed.Length == 0) return;
+        before["root"] = Save(new Node("Root"));
+        var saved = Workspace.Decode(before.ToJsonString());
+        foreach (var name in changed)
+        {
+            if (typeof(Scene).GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.IgnoreCase) is not { } setting) continue;
+            var (from, to) = (setting.GetValue(saved), setting.GetValue(scene));
+            // The wind, the cameras and the like keep running and take their settings.
+            if (setting.PropertyType.GetProperty("Settings") is { CanWrite: true } settings) settings.SetValue(to, settings.GetValue(from));
+            else setting.SetValue(scene, from);
+        }
     }
 
     public static JsonObject Save(Node node) => JsonNode.Parse(SceneSerializer.SaveNodeFields(node))!.AsObject();

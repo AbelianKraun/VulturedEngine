@@ -22,6 +22,8 @@ internal sealed class PlayLink : IDisposable
 
         /// <summary>What a command that takes several frames remembers of its start.</summary>
         public long? StartedAt { get; set; }
+        /// <summary>This call started the game and waits until it runs.</summary>
+        public bool Starting { get; set; }
 
         internal Task<string> Answered => _answer.Task;
         public void Answer(object result) => _answer.TrySetResult(JsonSerializer.Serialize(new { result }, Compact));

@@ -76,8 +76,8 @@ internal sealed class PlayChanges(Func<string, Scene> authored, Func<string, Jso
     // Values changed on spawned nodes, which are kept with their object and not by themselves.
     private readonly HashSet<(string Scene, Guid Node, string Path)> _edited = [];
 
-    /// <summary>Whether a value is kept when Play stops without being asked about.</summary>
-    public bool Pinned(string scene, Guid node, string path) => _pins.Any(pin => pin.Scene == scene && pin.Node == node && Covers(pin.Path, path));
+    /// <summary>Whether a value is kept when Play stops without being asked about. A value of a spawned object is, when the object is.</summary>
+    public bool Pinned(string scene, Guid node, string path) => SpawnedRoot(scene, node) is { } root ? _pins.Contains((scene, root, PrefabTree.Node)) : _pins.Any(pin => pin.Scene == scene && pin.Node == node && Covers(pin.Path, path));
 
     public bool Pinned(PlayChange change) => Pinned(change.Scene, change.Node, change.Path);
 
@@ -107,6 +107,8 @@ internal sealed class PlayChanges(Func<string, Scene> authored, Func<string, Jso
         while (root.Parent is { } above && !tree.Contains(above.Id)) root = above;
         if (root.Parent is null || root.Transient) return;
         _spawned[(scene, node.Id)] = root.Id;
+        // A value pinned before anything changed goes with its object from here on.
+        if (_pins.RemoveWhere(pin => pin.Scene == scene && pin.Node == node.Id) > 0) _pins.Add((scene, root.Id, PrefabTree.Node));
         foreach (var (path, _) in values) _edited.Add((scene, node.Id, path));
         var index = _changes.FindIndex(change => change.Scene == scene && change.Node == root.Id);
         var spawned = new PlayChange(index < 0 ? ++_last : _changes[index].Id, scene, root.Id, PrefabTree.Node, root.Name, null)
@@ -160,12 +162,16 @@ internal sealed class PlayChanges(Func<string, Scene> authored, Func<string, Jso
     {
         var scene = JsonNode.Parse(document)!.AsObject();
         var root = scene["root"]!.AsObject();
+        // The game may have hung a node of the scene, or another spawned object, below this one. No node can be there twice.
+        var known = Ids(root).ToHashSet();
         foreach (var change in kept)
-            if (change.Spawned is { } spawned && Find(root, change.Node) is null)
+            if (change.Spawned is { } spawned && !known.Contains(change.Node))
             {
                 var parent = Find(root, change.Parent) ?? root;
                 if (parent["children"] is not JsonArray children) parent["children"] = children = [];
-                children.Add(link(spawned));
+                var added = link(Without(spawned, known));
+                children.Add(added);
+                known.UnionWith(Ids(added));
             }
         var tree = new PrefabTree(root);
         foreach (var change in kept)
@@ -194,6 +200,25 @@ internal sealed class PlayChanges(Func<string, Scene> authored, Func<string, Jso
     /// <summary>What differs between two versions of a material's settings. The parent and the list of overrides change with Play stopped.</summary>
     public static List<(string Path, JsonNode? Value)> MaterialDifferences(JsonObject before, JsonObject after) =>
         [.. ProjectAssets.MaterialFields.Keys.Where(field => !JsonNode.DeepEquals(before[field], after[field])).Select(field => (field, after[field]))];
+
+    private static IEnumerable<Guid> Ids(JsonObject node) =>
+        (node["children"] as JsonArray ?? []).OfType<JsonObject>().SelectMany(Ids).Prepend(PrefabAssets.Id(node));
+
+    private static JsonObject Without(JsonObject node, HashSet<Guid> ids)
+    {
+        var copy = node.DeepClone().AsObject();
+        Prune(copy);
+        return copy;
+
+        void Prune(JsonObject parent)
+        {
+            if (parent["children"] is not JsonArray children) return;
+            for (var index = children.Count - 1; index >= 0; index--)
+                if (children[index] is not JsonObject child) continue;
+                else if (ids.Contains(PrefabAssets.Id(child))) children.RemoveAt(index);
+                else Prune(child);
+        }
+    }
 
     private static JsonObject? Find(JsonObject node, Guid id) => PrefabAssets.Id(node) == id ? node
         : (node["children"] as JsonArray ?? []).OfType<JsonObject>().Select(child => Find(child, id)).FirstOrDefault(found => found is not null);

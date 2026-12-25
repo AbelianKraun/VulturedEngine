@@ -281,6 +281,59 @@ public sealed class PlayTuningTests : IDisposable
     }
 
     [Fact]
+    public void Spawned_objects_that_hold_a_node_of_the_scene_or_each_other_are_kept_without_doubles()
+    {
+        using var play = new Play(this);
+        var crate = play.Runtime.App.Prefabs.Spawn(Crate, new(1, 2, 3));
+        var other = play.Runtime.App.Spawn(new Node("Other"));
+        play.Edit(other, () => other.Transform.Position = new(4, 0, 0));
+        // The game picks the guard and the other object up.
+        crate.Add(play.Guard);
+        crate.Add(other);
+        play.Edit(crate, () => crate.Transform.Position = new(5, 0, 0));
+        play.Stop(_ => true);
+
+        var saved = Scene.AuthoredNodes(Saved.Root).ToArray();
+        Assert.Equal(saved.Length, saved.Select(node => node.Id).Distinct().Count());
+        Assert.Single(saved, node => node.Name == "Guard");
+        Assert.Equal(4, Assert.Single(saved, node => node.Name == "Other").Transform.Position.X);
+        Assert.Equal(5, Assert.Single(saved, node => node.Name == "Crate").Transform.Position.X);
+    }
+
+    [Fact]
+    public void A_value_of_a_spawned_object_that_was_pinned_first_keeps_the_object()
+    {
+        using var play = new Play(this);
+        var crate = play.Runtime.App.Prefabs.Spawn(Crate, new(1, 2, 3));
+        var lamp = crate.Children[0];
+        play.Changes.Pin("Main", lamp.Id, "components/pointLight/intensity", true);
+        play.Edit(lamp, () => lamp.Components = lamp.Components! with { PointLight = lamp.Components!.PointLight! with { Intensity = 40 } });
+        Assert.True(play.Changes.Pinned(Assert.Single(play.Changes.List())));
+        Assert.True(play.Changes.Pinned("Main", lamp.Id, "components/pointLight/intensity"));
+        play.Changes.Pin("Main", lamp.Id, "components/pointLight/intensity", false);
+        Assert.False(play.Changes.Pinned(Assert.Single(play.Changes.List())));
+    }
+
+    [Fact]
+    public void Settings_that_fail_to_change_stay_as_they_were()
+    {
+        using var play = new Play(this);
+        var wind = play.Scene.Wind;
+        var strength = play.Scene.Rendering.Exposure;
+        Assert.Throws<ArgumentException>(() => play.EditSettings(() =>
+        {
+            play.Scene.Rendering.Exposure = strength + 1;
+            play.Scene.MirrorBudget = 1;
+            play.Scene.Wind.Settings = play.Scene.Wind.Settings with { Gustiness = 0.33f };
+            throw new ArgumentException("no");
+        }));
+        Assert.Equal((strength, 3), (play.Scene.Rendering.Exposure, play.Scene.MirrorBudget));
+        Assert.Same(wind, play.Scene.Wind);
+        Assert.NotEqual(0.33f, wind.Settings.Gustiness);
+        Assert.Empty(play.Changes.List());
+    }
+
+    [Fact]
     public void An_edit_that_fails_leaves_the_running_node_as_it_was()
     {
         using var play = new Play(this);
