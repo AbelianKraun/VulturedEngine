@@ -200,7 +200,7 @@ try
 catch (Exception error)
 {
     Console.Error.WriteLine(error.Message);
-    var interactive = args.FirstOrDefault() is null or "edit" or "launcher" or "play" && !args.Contains("--frames");
+    var interactive = !Console.IsErrorRedirected && args.FirstOrDefault() is null or "edit" or "launcher" or "play" && !args.Contains("--frames");
     EditorLogFile.Crash(error, gui: interactive);
     return 1;
 }
