@@ -169,21 +169,6 @@ public class CharacterControllerTests
     }
 
     [PhysXFact]
-    public void Destroyed_character_is_gone_and_the_world_still_disposes()
-    {
-        var before = PhysicsWorld.LiveNativeObjects;
-        using (var world = new PhysicsWorld())
-        {
-            var first = world.CreateCharacter(footPosition: new Vector3(0, 1, 0));
-            world.CreateCharacter(footPosition: new Vector3(3, 1, 0));
-            first.Destroy();
-            Assert.True(first.IsDestroyed);
-            Assert.Throws<ObjectDisposedException>(() => first.Move(Vector3.Zero, Frame));
-        }
-        Assert.Equal(before, PhysicsWorld.LiveNativeObjects);
-    }
-
-    [PhysXFact]
     public void Rides_a_platform_moving_horizontally_and_vertically()
     {
         using var world = new PhysicsWorld();

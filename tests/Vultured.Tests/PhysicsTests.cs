@@ -230,20 +230,6 @@ public class PhysicsTests
         Assert.False(world.Raycast(new Vector3(0, 5, 0), -Vector3.UnitY, 100, out _));
         Assert.Throws<ObjectDisposedException>(() => body.SetPose(Vector3.One, Quaternion.Identity));
     }
-
-    [PhysXFact]
-    public void Worlds_can_coexist_and_dispose_in_any_order()
-    {
-        var first = new PhysicsWorld();
-        var second = new PhysicsWorld();
-        first.CreateStatic(new ColliderShape.Sphere(1f), Vector3.Zero);
-        first.Dispose();
-        second.CreateDynamic(new ColliderShape.Sphere(1f), Vector3.Zero);
-        second.Advance(0.1f);
-        second.Dispose();
-        second.Dispose();
-        Assert.Equal(0, PhysicsWorld.LiveNativeObjects);
-    }
 }
 
 /// <summary>

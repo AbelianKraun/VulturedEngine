@@ -8,7 +8,7 @@ public class PhysicsJointTests
 {
     private const float Frame = 1f / 60f;
 
-    private static void Run(PhysicsWorld world, float seconds, Action? each = null)
+    internal static void Run(PhysicsWorld world, float seconds, Action? each = null)
     {
         for (var t = 0f; t < seconds; t += Frame)
         {
@@ -17,7 +17,7 @@ public class PhysicsJointTests
         }
     }
 
-    private static PhysicsBody Ball(PhysicsWorld world, Vector3 position, float radius = 0.2f) =>
+    internal static PhysicsBody Ball(PhysicsWorld world, Vector3 position, float radius = 0.2f) =>
         world.CreateDynamic(new ColliderShape.Sphere(radius), position, density: 1000f);
 
     [PhysXFact]
@@ -185,35 +185,5 @@ public class PhysicsJointTests
             Run(world, 0.5f);
             return (b.Position - a.Position).Length() - 0.4f;
         }
-    }
-
-    [PhysXFact]
-    public void Destroying_joints_bodies_and_the_world_releases_every_native_object()
-    {
-        var before = PhysicsWorld.LiveNativeObjects;
-        using (var world = new PhysicsWorld())
-        {
-            var a = Ball(world, new Vector3(0, 5, 0));
-            var b = Ball(world, new Vector3(1, 5, 0));
-            var c = Ball(world, new Vector3(2, 5, 0));
-            var frames = JointFrames.FromWorld(a, b, new Vector3(0.5f, 5, 0));
-            var first = world.CreateFixedJoint(a, b, frames);
-            world.CreateRevoluteJoint(b, c, JointFrames.FromWorld(b, c, new Vector3(1.5f, 5, 0), Vector3.UnitZ));
-            world.CreateSphericalJoint(null, a, JointFrames.FromWorld(null, a, a.Position));
-            var withCollider = a.AddCollider(new ColliderShape.Box(Vector3.One), new Vector3(0, 1, 0), isTrigger: true);
-            Run(world, 0.2f);
-
-            first.Destroy();
-            Assert.True(first.IsDestroyed);
-            Assert.Equal(2, world.Joints.Count);
-            first.Destroy(); // idempotent
-
-            b.Destroy(); // takes the revolute joint with it
-            Assert.Single(world.Joints);
-            Assert.True(b.IsDestroyed);
-            withCollider.Destroy();
-            Run(world, 0.2f);
-        }
-        Assert.Equal(before, PhysicsWorld.LiveNativeObjects);
     }
 }

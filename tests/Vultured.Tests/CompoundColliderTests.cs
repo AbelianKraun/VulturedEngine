@@ -414,25 +414,6 @@ public sealed class CompoundColliderTests : IDisposable
         Assert.Equal(2, speeds[0], 0.01f);
     }
 
-    [PhysXFact]
-    public void Nothing_native_outlives_the_shapes()
-    {
-        var before = PhysicsWorld.LiveNativeObjects;
-        using (var world = new PhysicsWorld())
-        {
-            var materials = world.MaterialCount;
-            var body = world.CreateCompound(default);
-            for (var i = 0; i < 3; i++) body.AddCollider(new ColliderSettings { Name = $"{i}", Offset = new(i, 0, 0) });
-            body.FindCollider("1")!.Destroy();
-            Assert.Equal(materials + 2, world.MaterialCount);
-            body.Destroy();
-            Assert.Equal(materials, world.MaterialCount);
-            Assert.Throws<ArgumentException>(() => world.CreateCompound(default).AddCollider(new ColliderSettings { Shape = BodyShape.None }));
-            Assert.Throws<InvalidOperationException>(() => world.CreateCompound(default).AddCollider(new ColliderSettings { Shape = BodyShape.ConvexPieces }));
-        }
-        Assert.Equal(before, PhysicsWorld.LiveNativeObjects);
-    }
-
     [Fact]
     public void Scenes_keep_the_shapes_and_an_old_body_reads_and_writes_as_before()
     {
