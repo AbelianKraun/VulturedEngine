@@ -396,9 +396,16 @@ public sealed class TerrainEditLayerTests(ITestOutputHelper output)
         Assert.Empty(stage.Scene.Root.Children);
         stage.Terrain.CreateRoad("Lane", [new(-20, 1, 0), new(20, 1, 0)]);
         for (var i = 0; i < 5; i++) stage.Terrain.Update();
-        var mark = Garbage.Mark();
-        for (var i = 0; i < 100; i++) stage.Terrain.Update();
-        Assert.Equal(0, Garbage.Since(mark));
+        var other = new Node("Other");
+        Assert.Equal(0, Garbage.Of(() =>
+        {
+            for (var i = 0; i < 100; i++)
+            {
+                // The terrain looks again for what its roads clear whenever a node changes, also one elsewhere.
+                other.Name = "Another";
+                stage.Terrain.Update();
+            }
+        }));
     }
 
     [Fact]

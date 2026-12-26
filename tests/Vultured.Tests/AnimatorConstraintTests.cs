@@ -597,8 +597,6 @@ public sealed class AnimatorConstraintTests
             for (var i = 0; i < 100; i++) animator.SolveConstraints(1 / 60f);
         }
         Solve();
-        var before = Garbage.Mark();
-        Solve();
-        Assert.Equal(0, Garbage.Since(before));
+        Assert.Equal(0, Garbage.Of(Solve));
     }
 }

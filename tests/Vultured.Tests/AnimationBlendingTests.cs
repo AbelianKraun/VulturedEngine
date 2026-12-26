@@ -480,9 +480,7 @@ public class AnimationBlendingTests
             }
         }
         Run();
-        var before = Garbage.Mark();
-        Run();
-        Assert.Equal(0, Garbage.Since(before));
+        Assert.Equal(0, Garbage.Of(Run));
     }
 
     [Fact]

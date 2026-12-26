@@ -73,9 +73,7 @@ public sealed class SceneView2DTests
         for (var index = 0; index < 2000; index++) scene.CreateSprite("Tile", Vector3.Zero, new() { Texture = "a.png", PixelsPerUnit = index % 3 == 0 ? 32 : 16 });
         Assert.Equal(16, SceneView2D.PixelsPerUnit(scene));
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        _ = SceneView2D.PixelsPerUnit(scene);
-        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 2000);
+        Assert.InRange(Garbage.Of(() => _ = SceneView2D.PixelsPerUnit(scene)), 0, 2000);
     }
 
     [Fact]

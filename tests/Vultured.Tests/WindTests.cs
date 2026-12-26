@@ -293,9 +293,11 @@ public sealed class WindTests
         for (var i = 0; i < 500; i++) scene.Root.Add(new Node("Group")).Add(new Node("Leaf"));
         var fan = scene.CreateWindZone("Fan", Vector3.Zero, Steady);
         scene.Wind.Refresh();
-        var before = Garbage.Mark();
-        for (var i = 0; i < 10; i++) scene.Wind.Refresh();
-        Assert.True(Garbage.Since(before) < 10_000);
+        var allocated = Garbage.Of(() =>
+        {
+            for (var i = 0; i < 10; i++) scene.Wind.Refresh();
+        });
+        Assert.True(allocated < 10_000);
         fan.Visible = false;
         scene.Wind.Refresh();
         Assert.True(scene.Wind.Zones.IsEmpty);

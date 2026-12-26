@@ -486,14 +486,16 @@ public sealed class CableTests
         crane.Rope.Draw(0.1f);
         loose.Draw(0.1f);
         crane.Load.Transform.Position += new Vector3(0.1f, 0, 0);
-        var before = Garbage.Mark();
-        for (var step = 0; step < 60; step++)
+        var allocated = Garbage.Of(() =>
         {
-            stage.Scene.Cables.Step(1f / 60);
-            crane.Rope.Draw(step / 60f);
-            loose.Draw(step / 60f);
-        }
-        Assert.InRange(Garbage.Since(before), 0, 60 * 64);
+            for (var step = 0; step < 60; step++)
+            {
+                stage.Scene.Cables.Step(1f / 60);
+                crane.Rope.Draw(step / 60f);
+                loose.Draw(step / 60f);
+            }
+        });
+        Assert.InRange(allocated, 0, 60 * 64);
     }
 
     [Fact]

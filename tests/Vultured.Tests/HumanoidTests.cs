@@ -348,9 +348,10 @@ public sealed class HumanoidTests
         animator.Advance(0.1f);
         animator.Play("travel", 0.5f);
         for (var frame = 0; frame < 130; frame++) animator.Advance(0.01f);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var frame = 0; frame < 100; frame++) animator.Advance(0.01f);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(0, Garbage.Of(() =>
+        {
+            for (var frame = 0; frame < 100; frame++) animator.Advance(0.01f);
+        }));
     }
 
     [Fact]

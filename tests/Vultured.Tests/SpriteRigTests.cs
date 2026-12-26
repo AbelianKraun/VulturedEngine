@@ -453,15 +453,16 @@ public sealed class SpriteRigTests
         stage.Scene.ResolveSceneTexture = null;
         rig.Refresh(stage.Scene);
         var other = new Node("Other");
-        var mark = Garbage.Mark();
-        for (var frame = 0; frame < 100; frame++)
+        Assert.Equal(0, Garbage.Of(() =>
         {
-            // The rig looks for its bones again whenever a node changes, also one elsewhere.
-            other.Name = "Another";
-            node.Transform.Position = new(frame, 0, 0);
-            Assert.True(rig.Refresh(stage.Scene));
-        }
-        Assert.Equal(0, Garbage.Since(mark));
+            for (var frame = 0; frame < 100; frame++)
+            {
+                // The rig looks for its bones again whenever a node changes, also one elsewhere.
+                other.Name = "Another";
+                node.Transform.Position = new(frame, 0, 0);
+                Assert.True(rig.Refresh(stage.Scene));
+            }
+        }));
     }
 
     [Fact]

@@ -403,9 +403,7 @@ public class WeatherProfileTests
         var least = long.MaxValue;
         for (var call = 0; call < 20; call++)
         {
-            var before = Garbage.Mark();
-            weather.SetPreset(WeatherPreset.Rain, 1);
-            least = Math.Min(least, Garbage.Since(before));
+            least = Math.Min(least, Garbage.Of(() => weather.SetPreset(WeatherPreset.Rain, 1)));
         }
         Assert.InRange(least, 0, 8_000);
         weather.Sounds(sounds);
@@ -423,9 +421,10 @@ public class WeatherProfileTests
         var regions = new GpuWeatherRegion[WeatherRendering.MaxRegions];
         var sounds = new List<(WeatherSound, float)>();
         for (var frame = 0; frame < 30; frame++) Step();
-        var before = Garbage.Mark();
-        for (var frame = 0; frame < 100; frame++) Step();
-        Assert.Equal(0, Garbage.Since(before));
+        Assert.Equal(0, Garbage.Of(() =>
+        {
+            for (var frame = 0; frame < 100; frame++) Step();
+        }));
 
         void Step()
         {

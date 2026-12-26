@@ -374,9 +374,7 @@ public sealed class HitboxTests : IDisposable
         for (var shot = 0; shot < 5; shot++)
         {
             if (shot % 2 == 0) _scene.Root.Remove(gone); else _scene.Root.Add(gone);
-            var before = Garbage.Mark();
-            Hitboxes.Raycast(Vector3.UnitY, -Vector3.UnitZ, 10, out _);
-            allocated = Math.Min(allocated, Garbage.Since(before));
+            allocated = Math.Min(allocated, Garbage.Of(() => Hitboxes.Raycast(Vector3.UnitY, -Vector3.UnitZ, 10, out _)));
         }
         // The bones of twelve hitboxes would be several kilobytes.
         Assert.InRange(allocated, 0, 1000);

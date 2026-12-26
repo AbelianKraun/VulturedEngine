@@ -477,9 +477,10 @@ public class InputActionsTests
     {
         using var rig = new Rig(InputActionMap.Starter());
         for (var frame = 0; frame < 100; frame++) rig.Input.Update(Frame);
-        var before = Garbage.Mark();
-        for (var frame = 0; frame < 100; frame++) rig.Input.Update(Frame);
-        Assert.Equal(0, Garbage.Since(before));
+        Assert.Equal(0, Garbage.Of(() =>
+        {
+            for (var frame = 0; frame < 100; frame++) rig.Input.Update(Frame);
+        }));
     }
 
     /// <summary>Makes its action, moves its node with it and drops the action again.</summary>

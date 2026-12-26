@@ -545,11 +545,13 @@ public sealed class LogicGraphTests
             settings => ((BehaviourTreeSettings)settings).With("target", thief));
         stage.Step(5);
         for (var step = 0; step < 100; step++) tree.Step(Frame);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var step = 0; step < 1000; step++) tree.Step(Frame);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        var steps = 105;
+        Assert.Equal(0, Garbage.Of(() =>
+        {
+            for (var step = 0; step < 1000; step++, steps++) tree.Step(Frame);
+        }));
         Assert.True(tree.IsRunning);
-        Assert.Equal(1105, tree.Blackboard.Get<int>("count"));
+        Assert.Equal(steps, tree.Blackboard.Get<int>("count"));
     }
 
     // ---- Beginnings ------------------------------------------------------------------------------------------------
