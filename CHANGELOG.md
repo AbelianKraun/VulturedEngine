@@ -2,6 +2,11 @@
 
 Notable changes to Vultured, newest first. Each release on GitHub carries its section of this file as its notes. Add new entries under **Unreleased**; when you tag a version, rename that heading to the version and its date.
 
+## Unreleased
+
+### Terrain
+- A terrain with roads or rivers no longer allocates memory in each frame in which a node changes somewhere.
+
 ## v0.3.0 — 2026-12-26
 
 ### Frame Debugger

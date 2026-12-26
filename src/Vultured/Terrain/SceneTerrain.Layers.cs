@@ -164,8 +164,11 @@ public sealed partial class SceneTerrain
     /// <param name="cleared">The objects that are hidden now, brought up to date.</param>
     internal static void ClearPlaced(Scene scene, Heightfield? field, HashSet<Node> cleared, Action<Node, bool>? changed = null)
     {
-        foreach (var node in scene.Root.Children)
+        // By index: an enumerator of the interface is garbage, and a node that changed anywhere asks for this.
+        var children = scene.Root.Children;
+        for (var i = 0; i < children.Count; i++)
         {
+            var node = children[i];
             if (node.ScatterGroup is null) continue;
             var (x, z) = (node.Transform.Position.X, node.Transform.Position.Z);
             var bare = field is { HasBare: true } && field.IsBare(x, z) && !field.Holes.Contains(x, z);
