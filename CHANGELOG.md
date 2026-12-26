@@ -2,7 +2,7 @@
 
 Notable changes to Vultured, newest first. Each release on GitHub carries its section of this file as its notes. Add new entries under **Unreleased**; when you tag a version, rename that heading to the version and its date.
 
-## Unreleased
+## v0.3.0 — 2026-12-26
 
 ### Frame Debugger
 - **View > Frame Debugger** captures a frame and lists its passes and draw calls in order, with GPU times, triangles and instances. Step through the draws to see the target as it was after each one. See [Frame Debugger](docs/FRAME_DEBUGGER.md).
@@ -80,6 +80,7 @@ Notable changes to Vultured, newest first. Each release on GitHub carries its se
 - `init` takes the address in `--template`, with `--ref` and `--folder`. The CLI and MCP `project_create` takes `ref` and `folder`, and `template_source_add`, `template_source_refresh` and `template_source_remove` are new.
 
 ### Editor fixes
+- A wrong option to `edit` or `play` no longer opens an error box when the error output is captured, so a script or CI run that passes a bad option ends at once with the message.
 - The editor no longer closes when a project name holds a percent sign, when you select a UI widget or a water body, or when a material gets a number that a file cannot hold.
 - **Saving.** **Ctrl+S** works while you type in a field and saves what you typed. **Save all** and closing name the scenes that could not be saved. A scene whose file was deleted counts as unsaved. A damaged preferences file is kept as `.bak`, and the layout survives a crash.
 - **Files that change on disk.** A scene that another program broke is reported once and read again when it or a missing asset arrives. The Project page, dialogues, logic graphs, animator controllers and sprite rigs keep both your edits and those of another program: the project merges them by name, and in the other windows **Undo** brings yours back.
